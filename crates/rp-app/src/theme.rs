@@ -1,0 +1,256 @@
+//! rustypad's look: rustyfiles' palette (Windows 11 Fluent surfaces over Mica, soft corners, calm
+//! secondary text), the window material, and the gpui-component theme kept in step with both.
+
+use gpui_kit::component::{Theme, ThemeMode};
+use gpui_kit::*;
+use rp_core::settings::{BackdropPref, ThemePref};
+
+pub const RADIUS: Pixels = px(8.);
+pub const RADIUS_SM: Pixels = px(6.);
+/// Height of the title bar that holds the tabs (rustyfiles: 40, 32 in the compact window).
+pub const TITLEBAR_H: f32 = 40.;
+pub const TITLEBAR_H_COMPACT: f32 = 32.;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Palette {
+    pub dark: bool,
+    /// Window background drawn over the material (see-through so Mica shows).
+    pub window_bg: Hsla,
+    pub titlebar_bg: Hsla,
+    /// The editor's surface.
+    pub content_bg: Hsla,
+    /// Opaque surface for menus, dialogs and popups.
+    pub card_bg: Hsla,
+    pub tile_bg: Hsla,
+    pub border: Hsla,
+    pub divider: Hsla,
+    pub text: Hsla,
+    pub text_secondary: Hsla,
+    pub text_tertiary: Hsla,
+    pub accent: Hsla,
+    pub accent_text: Hsla,
+    pub hover: Hsla,
+    pub pressed: Hsla,
+    pub selection: Hsla,
+    pub tab_active: Hsla,
+    pub danger: Hsla,
+    // change markers (Notepad Pro's colours)
+    pub added: Hsla,
+    pub modified: Hsla,
+    pub removed: Hsla,
+}
+
+fn hex(c: u32) -> Hsla {
+    rgb(c).into()
+}
+
+fn hexa(c: u32, a: f32) -> Hsla {
+    let mut h: Hsla = rgb(c).into();
+    h.a = a;
+    h
+}
+
+/// 0xRRGGBB from "#rrggbb".
+pub fn parse_hex(s: &str) -> Option<u32> {
+    let s = s.trim().strip_prefix('#')?;
+    (s.len() == 6).then(|| u32::from_str_radix(s, 16).ok()).flatten()
+}
+
+/// The accent: the colour chosen in Settings (or rustyfiles'), else Windows' accent, else Fluent blue.
+fn accent(dark: bool, cx: &App) -> Hsla {
+    let chosen = parse_hex(&crate::settings::look(cx).accent_color);
+    match chosen.or_else(rp_win::system::accent_color) {
+        // a lighter tone on dark surfaces, a deeper one on light ones (Fluent's light2 / dark1)
+        Some(c) => {
+            let mut h = hex(c);
+            if dark {
+                h.l = (h.l + 0.18).min(0.82);
+            } else {
+                h.l = (h.l - 0.06).max(0.25);
+            }
+            h
+        }
+        None => hex(if dark { 0x60CDFF } else { 0x005FB8 }),
+    }
+}
+
+impl Palette {
+    pub fn light(accent: Hsla) -> Self {
+        Self {
+            dark: false,
+            window_bg: hexa(0xF3F3F3, 0.30),
+            titlebar_bg: hexa(0xEBEBEB, 0.0),
+            content_bg: hexa(0xFFFFFF, 0.62),
+            card_bg: hex(0xF9F9F9),
+            tile_bg: hexa(0xFFFFFF, 0.70),
+            border: hexa(0x000000, 0.07),
+            divider: hexa(0x000000, 0.07),
+            text: hexa(0x000000, 0.90),
+            text_secondary: hexa(0x000000, 0.62),
+            text_tertiary: hexa(0x000000, 0.45),
+            accent,
+            accent_text: hex(0xFFFFFF),
+            hover: hexa(0x000000, 0.04),
+            pressed: hexa(0x000000, 0.07),
+            selection: hexa(0x000000, 0.06),
+            tab_active: hexa(0xFFFFFF, 0.70),
+            danger: hex(0xC42B1C),
+            added: hex(0x34A048),
+            modified: hex(0xDC8214),
+            removed: hex(0xD23C3C),
+        }
+    }
+
+    pub fn dark(accent: Hsla) -> Self {
+        Self {
+            dark: true,
+            window_bg: hexa(0x202020, 0.40),
+            titlebar_bg: hexa(0x1C1C1C, 0.0),
+            content_bg: hexa(0x141414, 0.45),
+            card_bg: hex(0x2C2C2C),
+            tile_bg: hexa(0xFFFFFF, 0.0512),
+            border: hexa(0xFFFFFF, 0.08),
+            divider: hexa(0xFFFFFF, 0.07),
+            text: hexa(0xFFFFFF, 0.94),
+            text_secondary: hexa(0xFFFFFF, 0.70),
+            text_tertiary: hexa(0xFFFFFF, 0.46),
+            accent,
+            accent_text: hexa(0x000000, 0.90),
+            hover: hexa(0xFFFFFF, 0.06),
+            pressed: hexa(0xFFFFFF, 0.10),
+            selection: hexa(0xFFFFFF, 0.085),
+            tab_active: hexa(0xFFFFFF, 0.06),
+            danger: hex(0xFF99A4),
+            added: hex(0x60AA60),
+            modified: hex(0xE0963C),
+            removed: hex(0xE05C5C),
+        }
+    }
+
+    /// Pure black for OLED screens: every surface black and opaque.
+    pub fn black(accent: Hsla) -> Self {
+        Self {
+            window_bg: hex(0x000000),
+            content_bg: hex(0x000000),
+            card_bg: hex(0x0A0A0A),
+            tile_bg: hexa(0xFFFFFF, 0.04),
+            border: hexa(0xFFFFFF, 0.14),
+            divider: hexa(0xFFFFFF, 0.12),
+            text: hex(0xFFFFFF),
+            text_secondary: hexa(0xFFFFFF, 0.72),
+            text_tertiary: hexa(0xFFFFFF, 0.50),
+            hover: hexa(0xFFFFFF, 0.08),
+            pressed: hexa(0xFFFFFF, 0.12),
+            selection: hexa(0xFFFFFF, 0.11),
+            tab_active: hexa(0xFFFFFF, 0.08),
+            ..Self::dark(accent)
+        }
+    }
+
+    /// The palette for a window, from the theme setting and the system's light/dark mode.
+    pub fn for_window(window: &Window, cx: &App) -> Self {
+        let look = crate::settings::look(cx);
+        let dark = match look.theme {
+            ThemePref::Light => false,
+            ThemePref::Dark | ThemePref::Black => true,
+            ThemePref::System => matches!(window.appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark),
+        };
+        let a = accent(dark, cx);
+        let mut p = match look.theme {
+            ThemePref::Black => return Self::black(a),
+            _ if dark => Self::dark(a),
+            _ => Self::light(a),
+        };
+        if solid(cx) {
+            // no material: Windows 11's plain window colour
+            p.window_bg = if p.dark { hex(0x202020) } else { hex(0xF3F3F3) };
+            p.content_bg = if p.dark { hex(0x1C1C1C) } else { hex(0xFBFBFB) };
+        }
+        p
+    }
+
+    pub fn selection_bg(&self) -> Hsla {
+        self.accent.opacity(if self.dark { 0.38 } else { 0.28 })
+    }
+}
+
+/// Whether windows are drawn without a material (chosen, black theme, or not available).
+pub fn solid(cx: &App) -> bool {
+    let look = crate::settings::look(cx);
+    look.backdrop == BackdropPref::Solid || look.theme == ThemePref::Black || !materials_available()
+}
+
+pub fn materials_available() -> bool {
+    rp_win::system::materials_available()
+}
+
+/// The window background GPUI asks the system for.
+pub fn background_appearance(cx: &App) -> WindowBackgroundAppearance {
+    if solid(cx) {
+        return WindowBackgroundAppearance::Opaque;
+    }
+    match crate::settings::look(cx).backdrop {
+        BackdropPref::Mica => WindowBackgroundAppearance::MicaBackdrop,
+        BackdropPref::MicaAlt => WindowBackgroundAppearance::MicaAltBackdrop,
+        BackdropPref::Acrylic => WindowBackgroundAppearance::Blurred,
+        BackdropPref::Solid => WindowBackgroundAppearance::Opaque,
+    }
+}
+
+/// The editor font: the chosen one when it is installed, else the first monospace font the
+/// system has (Cascadia Mono ships with Windows 11; the fallbacks cover older Windows and the ports).
+pub fn editor_font(window: &Window, chosen: &str) -> String {
+    use std::sync::OnceLock;
+    static NAMES: OnceLock<Vec<String>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| window.text_system().all_font_names());
+    let has = |n: &str| names.iter().any(|f| f.eq_ignore_ascii_case(n));
+    if has(chosen) {
+        return chosen.to_string();
+    }
+    ["Cascadia Mono", "Cascadia Code", "Consolas", "SF Mono", "Menlo", "JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Courier New"]
+        .into_iter()
+        .find(|n| has(n))
+        .unwrap_or(chosen)
+        .to_string()
+}
+
+/// Puts the palette, font and zoom into gpui-component's theme (menus, inputs, the editor).
+pub fn apply(window: &mut Window, cx: &mut App) {
+    let p = Palette::for_window(window, cx);
+    let s = crate::settings::get(cx).clone();
+    let mode = if p.dark { ThemeMode::Dark } else { ThemeMode::Light };
+    if Theme::global(cx).mode != mode {
+        Theme::change(mode, None, cx);
+    }
+    Theme::update(cx, |t| {
+        t.mono_font_family = editor_font(window, &s.font_family).into();
+        t.mono_font_size = px(s.zoomed_font_size());
+        t.radius = RADIUS_SM;
+        t.radius_lg = RADIUS;
+        t.background = p.window_bg;
+        t.foreground = p.text;
+        t.muted_foreground = p.text_secondary;
+        t.border = p.border;
+        t.popover = p.card_bg;
+        t.popover_foreground = p.text;
+        t.accent = p.hover;
+        t.accent_foreground = p.text;
+        t.primary = p.accent;
+        t.primary_hover = p.accent.opacity(0.9);
+        t.primary_active = p.accent.opacity(0.8);
+        t.primary_foreground = p.accent_text;
+        t.ring = p.accent;
+        t.caret = p.text;
+        t.selection = p.selection_bg();
+        t.title_bar = p.titlebar_bg;
+        t.title_bar_border = gpui_kit::transparent_black();
+        t.list_hover = p.hover;
+        t.list_active = p.selection;
+        t.list_active_border = p.accent;
+        t.switch = p.text_tertiary;
+        t.input = p.border;
+        t.window_border = p.border;
+        t.link = p.accent;
+    });
+    window.set_background_appearance(background_appearance(cx));
+}

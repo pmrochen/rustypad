@@ -1,0 +1,21 @@
+<!-- rustypad logo for 16–32 px (the app's corner, the tray): the same sheet and brackets without the faint lines -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a3a40"/><stop offset="1" stop-color="#0c0c0e"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#77777e"/><stop offset="1" stop-color="#46464c"/>
+    </linearGradient>
+    <linearGradient id="code" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#ffd2a6"/><stop offset="1" stop-color="#ff6a1a"/>
+    </linearGradient>
+  </defs>
+  <path d="M200 32h432l232 232v600c0 70.7-57.3 128-128 128H200c-70.7 0-128-57.3-128-128V160c0-70.7 57.3-128 128-128z" fill="url(#front)"/>
+  <path d="M632 32v168c0 35.3 28.7 64 64 64h168z" fill="url(#fold)"/>
+  <g fill="none" stroke="url(#code)" stroke-width="88" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M340 432 200 572l140 140"/>
+    <path d="M596 432l140 140-140 140"/>
+    <path d="M522 392 414 752"/>
+  </g>
+</svg>

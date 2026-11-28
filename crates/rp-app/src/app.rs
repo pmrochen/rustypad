@@ -1,0 +1,153 @@
+//! App-wide state: the open windows, the session file, reopening closed tabs, and what happens
+//! when the settings change or the last window closes (quit, or stay in the background).
+
+use std::time::Duration;
+
+use gpui_kit::*;
+use rp_core::session::{Session, TabSession, WindowSession};
+
+use crate::theme::Palette;
+use crate::workspace::Workspace;
+
+#[derive(Default)]
+pub struct AppState {
+    pub windows: Vec<WindowHandle<gpui_kit::base::Root>>,
+    pub workspaces: Vec<WeakEntity<Workspace>>,
+    /// Recently closed tabs (newest last), for Ctrl+Shift+T.
+    pub closed: Vec<TabSession>,
+    pub next_id: u64,
+    session_save_pending: bool,
+    /// The palette of the last drawn window (used by code that has no window at hand).
+    pub palette: Option<Palette>,
+    pub quitting: bool,
+}
+
+impl Global for AppState {}
+
+pub fn state(cx: &mut App) -> &mut AppState {
+    if !cx.has_global::<AppState>() {
+        cx.set_global(AppState::default());
+    }
+    cx.global_mut::<AppState>()
+}
+
+pub fn take_id(cx: &mut App) -> u64 {
+    let s = state(cx);
+    s.next_id = s.next_id.max(1);
+    let id = s.next_id;
+    s.next_id += 1;
+    id
+}
+
+pub fn palette(cx: &App) -> Palette {
+    cx.try_global::<AppState>().and_then(|s| s.palette).unwrap_or_else(|| Palette::light(rgb(0x005FB8).into()))
+}
+
+/// The workspaces of all open windows.
+pub fn workspaces(cx: &mut App) -> Vec<Entity<Workspace>> {
+    let s = state(cx);
+    s.workspaces.retain(|w| w.upgrade().is_some());
+    s.workspaces.iter().filter_map(|w| w.upgrade()).collect()
+}
+
+/// The lowest "Untitled N" number not in use.
+pub fn next_untitled(cx: &mut App) -> u32 {
+    let used: Vec<u32> = workspaces(cx).iter().flat_map(|w| w.read(cx).untitled_numbers(cx)).collect();
+    (1..).find(|n| !used.contains(n)).unwrap_or(1)
+}
+
+/// Asks for the session to be written soon (coalesced).
+pub fn session_dirty(cx: &mut App) {
+    if state(cx).session_save_pending || state(cx).quitting {
+        return;
+    }
+    state(cx).session_save_pending = true;
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(Duration::from_millis(800)).await;
+        let session = cx.update(|cx| {
+            state(cx).session_save_pending = false;
+            collect_session(cx)
+        });
+        cx.background_executor()
+            .spawn(async move {
+                if let Err(e) = session.save() {
+                    log::error!("saving the session: {e}");
+                }
+            })
+            .await;
+    })
+    .detach();
+}
+
+pub fn collect_session(cx: &mut App) -> Session {
+    let next_id = state(cx).next_id;
+    let windows: Vec<WindowSession> = workspaces(cx).iter().map(|w| w.read(cx).session(cx)).filter(|w| !w.tabs.is_empty()).collect();
+    Session { windows, next_id }
+}
+
+/// Writes the session and every pending recovery copy now (quit, Windows shutting down).
+pub fn save_session_now(cx: &mut App) {
+    for w in workspaces(cx) {
+        w.update(cx, |w, cx| w.flush_backups(cx));
+    }
+    let session = collect_session(cx);
+    if let Err(e) = session.save() {
+        log::error!("saving the session: {e}");
+    }
+    crate::settings::save_now(cx);
+}
+
+/// Something in the settings changed: windows, editors and the theme follow. Deferred: a change
+/// usually comes from inside a window's own handler, which cannot be updated again from there.
+pub fn settings_changed(before: &rp_core::settings::Settings, cx: &mut App) {
+    let before = before.clone();
+    cx.defer(move |cx| apply_settings_change(&before, cx));
+}
+
+fn apply_settings_change(before: &rp_core::settings::Settings, cx: &mut App) {
+    let after = crate::settings::get(cx).clone();
+    let windows = state(cx).windows.clone();
+    for handle in windows {
+        let _ = handle.update(cx, |_, window, cx| {
+            crate::theme::apply(window, cx);
+        });
+    }
+    let editor_changed = before.word_wrap != after.word_wrap
+        || before.line_numbers != after.line_numbers
+        || before.folding != after.folding
+        || before.indent_guides != after.indent_guides
+        || before.auto_close_brackets != after.auto_close_brackets
+        || before.smart_indent != after.smart_indent
+        || before.show_whitespace != after.show_whitespace
+        || before.scroll_beyond_last_line != after.scroll_beyond_last_line
+        || before.highlight_current_line != after.highlight_current_line
+        || before.syntax_highlighting != after.syntax_highlighting
+        || before.change_markers != after.change_markers
+        || before.large_file_mb != after.large_file_mb;
+    for w in workspaces(cx) {
+        w.update(cx, |w, cx| w.settings_changed(editor_changed, cx));
+    }
+    if before.run_in_background != after.run_in_background {
+        crate::background::sync(cx);
+    }
+    cx.refresh_windows();
+}
+
+/// The last window closed: quit, or stay in the notification area.
+pub fn last_window_closed(cx: &mut App) {
+    if state(cx).quitting {
+        return;
+    }
+    if crate::settings::get(cx).run_in_background && cfg!(windows) {
+        crate::background::went_background(cx);
+    } else {
+        quit(cx);
+    }
+}
+
+pub fn quit(cx: &mut App) {
+    state(cx).quitting = true;
+    crate::settings::save_now(cx);
+    rp_win::tray::hide();
+    cx.quit();
+}

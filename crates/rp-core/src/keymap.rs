@@ -1,0 +1,256 @@
+//! Every command that can have a keyboard shortcut, with its default keys.
+//!
+//! Keys use GPUI's keystroke syntax: `secondary-s` is Ctrl+S on Windows and Linux and Cmd+S on
+//! macOS (so the table is ready for the ports), chords are separated by a space
+//! (`secondary-k secondary-0`). The user's own keys are kept in `settings.toml` under
+//! `[keybindings]` (action name → keys; an empty string removes the shortcut) and replace the
+//! default of that command.
+
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Group {
+    File,
+    Edit,
+    Selection,
+    Search,
+    View,
+    Tabs,
+    Developer,
+}
+
+impl Group {
+    pub fn label(self) -> &'static str {
+        match self {
+            Group::File => "File",
+            Group::Edit => "Edit",
+            Group::Selection => "Selection",
+            Group::Search => "Find",
+            Group::View => "View",
+            Group::Tabs => "Tabs",
+            Group::Developer => "Developer",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Command {
+    /// The GPUI action's name (namespace `rustypad`, or `input` for the editor's own actions).
+    pub action: &'static str,
+    /// English label, translated in the UI.
+    pub label: &'static str,
+    pub group: Group,
+    /// Default keys ("" = none). Several alternatives are separated by `|`.
+    pub keys: &'static str,
+}
+
+const fn c(action: &'static str, label: &'static str, group: Group, keys: &'static str) -> Command {
+    Command { action, label, group, keys }
+}
+
+/// The commands, in the order the Actions page lists them.
+pub static COMMANDS: &[Command] = &[
+    // File
+    c("NewTab", "New tab", Group::File, "secondary-n|secondary-t"),
+    c("NewWindow", "New window", Group::File, "secondary-shift-n"),
+    c("Open", "Open…", Group::File, "secondary-o"),
+    c("Save", "Save", Group::File, "secondary-s"),
+    c("SaveAs", "Save as…", Group::File, "secondary-shift-s"),
+    c("SaveAll", "Save all", Group::File, "secondary-alt-s"),
+    c("Revert", "Revert to saved", Group::File, ""),
+    c("CloseTab", "Close tab", Group::File, "secondary-w|secondary-f4"),
+    c("CloseWindow", "Close window", Group::File, "secondary-shift-w"),
+    c("OpenContainingFolder", "Open containing folder", Group::File, ""),
+    c("CopyFilePath", "Copy file path", Group::File, ""),
+    c("Quit", "Exit", Group::File, ""),
+    // Edit (the editor's own)
+    c("Undo", "Undo", Group::Edit, "secondary-z"),
+    c("Redo", "Redo", Group::Edit, "secondary-y|secondary-shift-z"),
+    c("Cut", "Cut", Group::Edit, "secondary-x"),
+    c("Copy", "Copy", Group::Edit, "secondary-c"),
+    c("Paste", "Paste", Group::Edit, "secondary-v"),
+    c("InsertTimeDate", "Time/Date", Group::Edit, "f5"),
+    c("DuplicateLine", "Duplicate line", Group::Edit, "secondary-shift-d|alt-shift-down"),
+    c("DeleteLine", "Delete line", Group::Edit, "secondary-shift-k"),
+    c("MoveLineUp", "Move line up", Group::Edit, "alt-up"),
+    c("MoveLineDown", "Move line down", Group::Edit, "alt-down"),
+    c("JoinLines", "Join lines", Group::Edit, "secondary-j"),
+    c("ToggleComment", "Toggle comment", Group::Edit, "secondary-/"),
+    c("UpperCase", "UPPERCASE", Group::Edit, "secondary-shift-u"),
+    c("LowerCase", "lowercase", Group::Edit, "secondary-u"),
+    c("TitleCase", "Title Case", Group::Edit, ""),
+    c("SortLinesAscending", "Sort lines ascending", Group::Edit, ""),
+    c("SortLinesDescending", "Sort lines descending", Group::Edit, ""),
+    c("RemoveDuplicateLines", "Remove duplicate lines", Group::Edit, ""),
+    c("ReverseLines", "Reverse lines", Group::Edit, ""),
+    c("TrimTrailingWhitespace", "Trim trailing whitespace", Group::Edit, ""),
+    // Selection
+    c("SelectAll", "Select all", Group::Selection, "secondary-a"),
+    c("SelectLine", "Select line", Group::Selection, "secondary-l"),
+    // Find
+    c("Find", "Find", Group::Search, "secondary-f"),
+    c("FindNext", "Find next", Group::Search, "f3"),
+    c("FindPrevious", "Find previous", Group::Search, "shift-f3"),
+    c("Replace", "Replace", Group::Search, "secondary-h"),
+    c("GoToLine", "Go to line…", Group::Search, "secondary-g"),
+    c("SearchWeb", "Search with Bing", Group::Search, "secondary-e"),
+    // View
+    c("ZoomIn", "Zoom in", Group::View, "secondary-=|secondary-+|secondary-shift-="),
+    c("ZoomOut", "Zoom out", Group::View, "secondary--"),
+    c("ZoomReset", "Restore default zoom", Group::View, "secondary-0"),
+    c("ToggleWordWrap", "Word wrap", Group::View, "alt-z"),
+    c("ToggleStatusBar", "Status bar", Group::View, ""),
+    c("ToggleLineNumbers", "Line numbers", Group::View, ""),
+    c("ToggleMinimap", "Minimap", Group::View, "secondary-shift-m"),
+    c("TogglePreview", "Preview", Group::View, "secondary-shift-v"),
+    c("ToggleWhitespace", "Show whitespace", Group::View, ""),
+    c("ToggleFullScreen", "Full screen", Group::View, "f11"),
+    c("FoldAll", "Fold all", Group::View, "secondary-k secondary-0"),
+    c("UnfoldAll", "Unfold all", Group::View, "secondary-k secondary-j"),
+    c("OpenSettings", "Settings", Group::View, "secondary-,"),
+    // Tabs
+    c("NextTab", "Next tab", Group::Tabs, "secondary-tab|secondary-pagedown"),
+    c("PrevTab", "Previous tab", Group::Tabs, "secondary-shift-tab|secondary-pageup"),
+    c("ReopenClosedTab", "Reopen closed tab", Group::Tabs, "secondary-shift-t"),
+    // Developer
+    c("CommandPalette", "Command palette", Group::Developer, "secondary-shift-p|f1"),
+    c("ChangeLanguage", "Change language mode", Group::Developer, "secondary-k m"),
+    c("ToggleEol", "Change line ending", Group::Developer, ""),
+    c("FormatJson", "Format JSON", Group::Developer, ""),
+    c("MinifyJson", "Minify JSON", Group::Developer, ""),
+];
+
+pub fn command(action: &str) -> Option<&'static Command> {
+    COMMANDS.iter().find(|c| c.action == action)
+}
+
+/// The keys in effect for each command: the user's (when set) or the default.
+pub fn effective(user: &BTreeMap<String, String>) -> Vec<(&'static Command, Vec<String>)> {
+    COMMANDS
+        .iter()
+        .map(|cmd| {
+            let keys = match user.get(cmd.action) {
+                Some(k) => k.clone(),
+                None => cmd.keys.to_string(),
+            };
+            (cmd, keys.split('|').map(str::trim).filter(|k| !k.is_empty()).map(String::from).collect())
+        })
+        .collect()
+}
+
+/// Pairs of commands that end up with the same keys: action → the other action.
+pub fn conflicts(user: &BTreeMap<String, String>) -> BTreeMap<&'static str, &'static str> {
+    let mut seen: BTreeMap<String, &'static str> = BTreeMap::new();
+    let mut out = BTreeMap::new();
+    for (cmd, keys) in effective(user) {
+        for k in keys {
+            let norm = normalize(&k);
+            if let Some(other) = seen.get(&norm) {
+                out.insert(cmd.action, *other);
+                out.insert(*other, cmd.action);
+            } else {
+                seen.insert(norm, cmd.action);
+            }
+        }
+    }
+    out
+}
+
+/// One spelling for comparing keys: `secondary` is `ctrl` on this platform.
+fn normalize(keys: &str) -> String {
+    let ctrl = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
+    keys.to_ascii_lowercase().replace("secondary", ctrl)
+}
+
+/// "secondary-shift-k" → "Ctrl+Shift+K" (as shown in menus and on the Actions page).
+pub fn pretty(keys: &str) -> String {
+    keys.split(' ').map(pretty_one).collect::<Vec<_>>().join(", ")
+}
+
+fn pretty_one(stroke: &str) -> String {
+    // "ctrl--" means Ctrl + minus: keep the trailing '-' as the key
+    let (mods, key) = match stroke.strip_suffix("--") {
+        Some(m) => (m, "-"),
+        None => match stroke.rsplit_once('-') {
+            Some((m, k)) => (m, k),
+            None => ("", stroke),
+        },
+    };
+    let mut parts: Vec<String> = mods
+        .split('-')
+        .filter(|m| !m.is_empty())
+        .map(|m| match m {
+            "ctrl" | "control" => "Ctrl".into(),
+            "secondary" => if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" }.into(),
+            "alt" => "Alt".into(),
+            "shift" => "Shift".into(),
+            "cmd" | "platform" | "win" | "super" => if cfg!(target_os = "macos") { "Cmd" } else { "Win" }.into(),
+            "fn" | "function" => "Fn".into(),
+            other => other.into(),
+        })
+        .collect();
+    let key = match key {
+        "pageup" => "PgUp".into(),
+        "pagedown" => "PgDn".into(),
+        "up" => "↑".into(),
+        "down" => "↓".into(),
+        "left" => "←".into(),
+        "right" => "→".into(),
+        "escape" => "Esc".into(),
+        "enter" => "Enter".into(),
+        "tab" => "Tab".into(),
+        "space" => "Space".into(),
+        "backspace" => "Backspace".into(),
+        "delete" => "Del".into(),
+        k if k.len() == 1 => k.to_uppercase(),
+        k => {
+            let mut c = k.chars();
+            c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+        }
+    };
+    parts.push(key);
+    parts.join("+")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn actions_are_unique() {
+        let mut names: Vec<_> = COMMANDS.iter().map(|c| c.action).collect();
+        names.sort();
+        let n = names.len();
+        names.dedup();
+        assert_eq!(names.len(), n);
+    }
+
+    #[test]
+    fn defaults_do_not_conflict() {
+        assert!(conflicts(&BTreeMap::new()).is_empty(), "{:?}", conflicts(&BTreeMap::new()));
+    }
+
+    #[test]
+    fn user_keys_replace_defaults_and_conflicts_show() {
+        let mut user = BTreeMap::new();
+        user.insert("DeleteLine".to_string(), "ctrl-s".to_string());
+        let eff = effective(&user);
+        let del = eff.iter().find(|(c, _)| c.action == "DeleteLine").unwrap();
+        assert_eq!(del.1, ["ctrl-s"]);
+        let c = conflicts(&user);
+        assert_eq!(c.get("DeleteLine"), Some(&"Save"));
+        user.insert("DeleteLine".into(), String::new());
+        assert!(effective(&user).iter().find(|(c, _)| c.action == "DeleteLine").unwrap().1.is_empty());
+    }
+
+    #[test]
+    fn pretty_keys() {
+        assert_eq!(pretty("ctrl-shift-k"), "Ctrl+Shift+K");
+        assert_eq!(pretty("ctrl--"), "Ctrl+-");
+        assert_eq!(pretty("f3"), "F3");
+        assert_eq!(pretty("alt-up"), "Alt+↑");
+        if !cfg!(target_os = "macos") {
+            assert_eq!(pretty("secondary-k secondary-0"), "Ctrl+K, Ctrl+0");
+        }
+    }
+}

@@ -1,0 +1,45 @@
+<!-- rustypad logo: a graphite notepad sheet with a folded corner and orange code brackets, in rustyfiles' colours
+     (body #4a4a4f→#1c1c1f / #2c2c31→#050506, accent #ffd2a6→#ff6a1a with the same glow). Source of tools/make_icon.py -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="back" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a4a4f"/><stop offset="1" stop-color="#1c1c1f"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2c2c31"/><stop offset="1" stop-color="#050506"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6a6a71"/><stop offset="1" stop-color="#3a3a3f"/>
+    </linearGradient>
+    <linearGradient id="code" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#ffd2a6"/><stop offset="1" stop-color="#ff6a1a"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="512" cy="600" r="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff6a1a" stop-opacity="0.34"/><stop offset="1" stop-color="#ff6a1a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.16"/><stop offset="0.35" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="sheet">
+      <path d="M232 64h400l200 200v568c0 70.7-57.3 128-128 128H232c-70.7 0-128-57.3-128-128V192c0-70.7 57.3-128 128-128z"/>
+    </clipPath>
+  </defs>
+  <!-- the sheet behind (a second page, like rustyfiles' folder back) -->
+  <path d="M296 24h400l200 200v568c0 70.7-57.3 128-128 128H296c-70.7 0-128-57.3-128-128V152c0-70.7 57.3-128 128-128z" fill="url(#back)" opacity="0.9"/>
+  <!-- the front sheet -->
+  <path d="M232 64h400l200 200v568c0 70.7-57.3 128-128 128H232c-70.7 0-128-57.3-128-128V192c0-70.7 57.3-128 128-128z" fill="url(#front)"/>
+  <rect x="104" y="64" width="728" height="896" fill="url(#glow)" clip-path="url(#sheet)"/>
+  <!-- faint text lines -->
+  <g stroke="#fff" stroke-opacity="0.09" stroke-width="28" stroke-linecap="round" clip-path="url(#sheet)">
+    <path d="M208 208h300"/><path d="M208 288h420"/><path d="M208 816h420"/><path d="M208 880h260"/>
+  </g>
+  <!-- the folded corner -->
+  <path d="M632 64v136c0 35.3 28.7 64 64 64h136z" fill="url(#fold)"/>
+  <path d="M232 64h400l200 200v568c0 70.7-57.3 128-128 128H232c-70.7 0-128-57.3-128-128V192c0-70.7 57.3-128 128-128z" fill="none" stroke="url(#rim)" stroke-width="6"/>
+  <!-- </> -->
+  <g fill="none" stroke="url(#code)" stroke-width="64" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M352 448 232 568l120 120"/>
+    <path d="M584 448l120 120-120 120"/>
+    <path d="M516 412 420 724"/>
+  </g>
+</svg>

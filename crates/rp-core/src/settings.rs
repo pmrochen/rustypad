@@ -1,0 +1,382 @@
+//! `settings.toml`: every option of the Settings page.
+//!
+//! Every field has a default (`#[serde(default)]` on the struct), so an older or partial file is
+//! always read: a missing key takes its default, an unknown one is ignored. A value that no longer
+//! parses (say, an enum variant from a newer version) does not throw the whole file away either:
+//! [`Settings::parse_lenient`] drops just that key.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::autosave::AutoSaveMode;
+use crate::encoding::{Eol, TextEncoding};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemePref {
+    #[default]
+    System,
+    Light,
+    Dark,
+    /// Pure black for OLED screens.
+    Black,
+}
+
+/// The window's background material (Windows 11 22H2+; older systems are always Solid).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum BackdropPref {
+    #[default]
+    Mica,
+    MicaAlt,
+    Acrylic,
+    Solid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum AnimPref {
+    /// Follow Windows (Accessibility > Visual effects > Animation effects).
+    #[default]
+    System,
+    On,
+    Off,
+}
+
+/// What a start without files to open shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum StartupPref {
+    /// The tabs of the last session come back, unsaved text included (Notepad's default).
+    #[default]
+    Continue,
+    /// A new, empty tab.
+    NewTab,
+}
+
+/// Where files opened from Explorer, rustyfiles or the command line go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum OpenFilesIn {
+    #[default]
+    NewTab,
+    NewWindow,
+}
+
+/// Notepad Pro's "current line highlight style" for the line-number gutter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum LineNumberHighlight {
+    None,
+    Underline,
+    #[default]
+    Bold,
+    Both,
+}
+
+/// What a click (not a drag) on the minimap does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum MinimapClick {
+    /// Jump to the clicked line.
+    #[default]
+    Line,
+    /// Jump to the same fraction of the file.
+    Proportional,
+}
+
+/// The window as it was last closed.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct WindowGeom {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub maximized: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    // ---------------------------------------------------------------- General
+    /// "system" or a locale code ("pl-PL", "en").
+    pub language: String,
+    pub startup: StartupPref,
+    /// Unsaved changes and untitled tabs come back after a restart, without asking at close
+    /// (Notepad's "continue where you left off" behaviour). Off: closing asks to save.
+    pub recover_unsaved: bool,
+    pub open_files_in: OpenFilesIn,
+    pub focus_new_tab: bool,
+    /// Ask before closing a window that holds several tabs.
+    pub confirm_close_window: bool,
+    pub recent_files_max: u32,
+
+    // ---------------------------------------------------------------- Appearance
+    pub theme: ThemePref,
+    pub backdrop: BackdropPref,
+    /// "#RRGGBB" or empty for the Windows accent.
+    pub accent_color: String,
+    /// Take theme, material, accent and language from rustyfiles' own settings when it is installed.
+    pub follow_rustyfiles: bool,
+    pub tabs_fit_names: bool,
+    pub animations: AnimPref,
+    pub compact_window: bool,
+    pub smooth_scroll: bool,
+    pub status_bar: bool,
+    /// The Notepad menu (File, Edit, View) under the tabs.
+    pub menu_bar: bool,
+
+    // ---------------------------------------------------------------- Editor
+    pub font_family: String,
+    pub font_size: f32,
+    pub font_weight: u16,
+    pub word_wrap: bool,
+    pub line_numbers: bool,
+    pub line_number_highlight: LineNumberHighlight,
+    pub highlight_current_line: bool,
+    pub change_markers: bool,
+    pub syntax_highlighting: bool,
+    pub indent_guides: bool,
+    pub show_whitespace: bool,
+    pub folding: bool,
+    pub minimap: bool,
+    pub minimap_only_with_scrollbar: bool,
+    pub minimap_click: MinimapClick,
+    /// Live preview beside the editor for Markdown, CSV/TSV, JSON.
+    pub preview: bool,
+    pub tab_size: u8,
+    pub insert_spaces: bool,
+    /// Work out tabs/spaces and the indent width from each file.
+    pub detect_indentation: bool,
+    pub auto_close_brackets: bool,
+    pub smart_indent: bool,
+    pub scroll_beyond_last_line: bool,
+    /// Documents larger than this (MB) open without highlighting, minimap and markers.
+    pub large_file_mb: u32,
+
+    // ---------------------------------------------------------------- Files
+    pub default_encoding: TextEncoding,
+    pub default_eol: Eol,
+    pub autosave: AutoSaveMode,
+    pub autosave_delay_ms: u32,
+    pub trim_trailing_whitespace: bool,
+    pub insert_final_newline: bool,
+    /// Reload a file that changed on disk when it has no unsaved changes here.
+    pub reload_changed_files: bool,
+
+    // ---------------------------------------------------------------- Advanced
+    pub run_in_background: bool,
+    pub start_with_windows: bool,
+    pub auto_update: bool,
+    pub beta_updates: bool,
+
+    // ---------------------------------------------------------------- Actions
+    /// Action name ("Save") → GPUI keystrokes ("ctrl-s"); "" unbinds the default.
+    pub keybindings: BTreeMap<String, String>,
+
+    // ---------------------------------------------------------------- remembered state
+    pub window: Option<WindowGeom>,
+    pub recent_files: Vec<String>,
+    /// Zoom of the editor text in percent (Ctrl+Plus / Ctrl+Minus / Ctrl+0).
+    pub zoom: u16,
+    pub find_match_case: bool,
+    pub find_whole_word: bool,
+    pub find_regex: bool,
+    /// The settings page that was open last.
+    pub settings_page: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            language: "system".into(),
+            startup: StartupPref::Continue,
+            recover_unsaved: true,
+            open_files_in: OpenFilesIn::NewTab,
+            focus_new_tab: true,
+            confirm_close_window: false,
+            recent_files_max: 20,
+
+            theme: ThemePref::System,
+            backdrop: BackdropPref::Mica,
+            accent_color: String::new(),
+            follow_rustyfiles: false,
+            tabs_fit_names: false,
+            animations: AnimPref::System,
+            compact_window: false,
+            smooth_scroll: true,
+            status_bar: true,
+            menu_bar: true,
+
+            font_family: DEFAULT_FONT.into(),
+            font_size: 14.0,
+            font_weight: 400,
+            word_wrap: true,
+            line_numbers: true,
+            line_number_highlight: LineNumberHighlight::Bold,
+            highlight_current_line: true,
+            change_markers: true,
+            syntax_highlighting: true,
+            indent_guides: true,
+            show_whitespace: false,
+            folding: true,
+            minimap: false,
+            minimap_only_with_scrollbar: false,
+            minimap_click: MinimapClick::Line,
+            preview: false,
+            tab_size: 4,
+            insert_spaces: true,
+            detect_indentation: true,
+            auto_close_brackets: true,
+            smart_indent: true,
+            scroll_beyond_last_line: false,
+            large_file_mb: 32,
+
+            default_encoding: TextEncoding::Utf8,
+            default_eol: Eol::platform(),
+            autosave: AutoSaveMode::Off,
+            autosave_delay_ms: 1000,
+            trim_trailing_whitespace: false,
+            insert_final_newline: false,
+            reload_changed_files: true,
+
+            run_in_background: false,
+            start_with_windows: false,
+            auto_update: true,
+            beta_updates: false,
+
+            keybindings: BTreeMap::new(),
+
+            window: None,
+            recent_files: Vec::new(),
+            zoom: 100,
+            find_match_case: false,
+            find_whole_word: false,
+            find_regex: false,
+            settings_page: String::new(),
+        }
+    }
+}
+
+/// The default editor font. Windows 11 ships it; elsewhere GPUI falls back to the system monospace.
+pub const DEFAULT_FONT: &str = "Cascadia Mono";
+
+pub const ZOOM_MIN: u16 = 10;
+pub const ZOOM_MAX: u16 = 500;
+
+impl Settings {
+    /// Reads `settings.toml`; a missing or unreadable file gives the defaults.
+    pub fn load() -> Self {
+        crate::paths::settings_file()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .map(|t| Self::parse_lenient(&t))
+            .unwrap_or_default()
+    }
+
+    /// Parses settings, dropping only the keys whose values no longer parse.
+    pub fn parse_lenient(text: &str) -> Self {
+        if let Ok(s) = toml::from_str::<Self>(text) {
+            return s.sanitized();
+        }
+        let Ok(mut table) = text.parse::<toml::Table>() else {
+            log::warn!("settings.toml is not valid TOML: using the defaults");
+            return Self::default();
+        };
+        // try each key on its own against the defaults; keep the ones that still parse
+        let keys: Vec<String> = table.keys().cloned().collect();
+        let mut good = toml::Table::new();
+        for k in keys {
+            let Some(v) = table.remove(&k) else { continue };
+            let mut probe = good.clone();
+            probe.insert(k.clone(), v.clone());
+            if toml::Value::Table(probe.clone()).try_into::<Self>().is_ok() {
+                good = probe;
+            } else {
+                log::warn!("settings.toml: dropping unreadable value of {k:?}");
+            }
+        }
+        toml::Value::Table(good).try_into::<Self>().unwrap_or_default().sanitized()
+    }
+
+    /// Clamps numbers to what the UI can show.
+    pub fn sanitized(mut self) -> Self {
+        self.font_size = self.font_size.clamp(6.0, 72.0);
+        self.tab_size = self.tab_size.clamp(1, 16);
+        self.zoom = self.zoom.clamp(ZOOM_MIN, ZOOM_MAX);
+        self.autosave_delay_ms = self.autosave_delay_ms.clamp(100, 600_000);
+        self.recent_files_max = self.recent_files_max.min(100);
+        self.large_file_mb = self.large_file_mb.clamp(1, 4096);
+        if self.font_family.trim().is_empty() {
+            self.font_family = DEFAULT_FONT.into();
+        }
+        self
+    }
+
+    pub fn to_toml(&self) -> String {
+        toml::to_string_pretty(self).unwrap_or_default()
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        let Some(path) = crate::paths::settings_file() else { return Ok(()) };
+        crate::paths::write_atomic(&path, self.to_toml().as_bytes())
+    }
+
+    /// The editor font size after zoom.
+    pub fn zoomed_font_size(&self) -> f32 {
+        (self.font_size * self.zoom as f32 / 100.0).clamp(2.0, 200.0)
+    }
+
+    /// Puts `path` first in the recent files list.
+    pub fn note_recent(&mut self, path: &str) {
+        self.recent_files.retain(|p| !p.eq_ignore_ascii_case(path));
+        self.recent_files.insert(0, path.to_string());
+        self.recent_files.truncate(self.recent_files_max as usize);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_round_trip() {
+        let s = Settings::default();
+        assert_eq!(Settings::parse_lenient(&s.to_toml()), s);
+    }
+
+    #[test]
+    fn an_empty_file_is_the_defaults() {
+        assert_eq!(Settings::parse_lenient(""), Settings::default());
+    }
+
+    #[test]
+    fn a_bad_value_drops_only_that_key() {
+        let s = Settings::parse_lenient("theme = \"purple\"\nword_wrap = false\nfont_size = 18.0\n");
+        assert_eq!(s.theme, ThemePref::System);
+        assert!(!s.word_wrap);
+        assert_eq!(s.font_size, 18.0);
+    }
+
+    #[test]
+    fn numbers_are_clamped() {
+        let s = Settings::parse_lenient("font_size = 900.0\ntab_size = 0\nzoom = 3\n");
+        assert_eq!((s.font_size, s.tab_size, s.zoom), (72.0, 1, ZOOM_MIN));
+    }
+
+    #[test]
+    fn recent_files_are_unique_and_bounded() {
+        let mut s = Settings { recent_files_max: 2, ..Default::default() };
+        s.note_recent("a");
+        s.note_recent("b");
+        s.note_recent("A");
+        assert_eq!(s.recent_files, ["A", "b"]);
+        s.note_recent("c");
+        assert_eq!(s.recent_files, ["c", "A"]);
+    }
+
+    #[test]
+    fn the_default_font_is_cascadia_mono() {
+        assert_eq!(Settings::default().font_family, "Cascadia Mono");
+    }
+}

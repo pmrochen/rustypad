@@ -1,0 +1,20 @@
+//! rustypad's platform-independent core. Nothing here knows about GPUI or Windows: the code is
+//! shared by every port (Windows today, macOS and Linux later) and is covered by plain unit tests.
+
+pub mod autosave;
+pub mod cli;
+pub mod encoding;
+pub mod indent;
+pub mod keymap;
+pub mod language;
+pub mod markers;
+pub mod paths;
+pub mod rustyfiles;
+pub mod session;
+pub mod settings;
+pub mod text_ops;
+
+/// The product name, as written everywhere (always lower case, like rustyfiles).
+pub const APP_NAME: &str = "rustypad";
+/// Where releases (and so updates) come from.
+pub const REPO_URL: &str = "https://github.com/pmrochen/rustypad";
