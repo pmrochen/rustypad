@@ -22,12 +22,18 @@ impl RustyfilesLook {
     }
 
     pub fn parse(text: &str) -> Self {
-        let Ok(t) = text.parse::<toml::Table>() else { return Self::default() };
+        let Ok(t) = text.parse::<toml::Table>() else {
+            return Self::default();
+        };
         let s = |k: &str| t.get(k).and_then(|v| v.as_str()).map(str::to_string);
         Self {
             theme: s("theme").and_then(|v| toml::Value::String(v).try_into().ok()),
             // rustyfiles' experimental "glass" has no counterpart here: Mica is the nearest
-            backdrop: s("backdrop").and_then(|v| if v == "glass" { Some(BackdropPref::Mica) } else { toml::Value::String(v).try_into().ok() }),
+            backdrop: s("backdrop").and_then(
+                |v| {
+                    if v == "glass" { Some(BackdropPref::Mica) } else { toml::Value::String(v).try_into().ok() }
+                },
+            ),
             accent_color: s("accent_color").filter(|c| c.starts_with('#') && c.len() == 7),
             language: s("language").map(|l| if l == "tr" { "tr-TR".into() } else { l }),
         }
@@ -40,7 +46,9 @@ mod tests {
 
     #[test]
     fn reads_the_shared_keys_only() {
-        let look = RustyfilesLook::parse("theme = \"dark\"\nbackdrop = \"micaalt\"\naccent_color = \"#ff6a1a\"\nlanguage = \"pl-PL\"\ndock = true\n");
+        let look = RustyfilesLook::parse(
+            "theme = \"dark\"\nbackdrop = \"micaalt\"\naccent_color = \"#ff6a1a\"\nlanguage = \"pl-PL\"\ndock = true\n",
+        );
         assert_eq!(look.theme, Some(ThemePref::Dark));
         assert_eq!(look.backdrop, Some(BackdropPref::MicaAlt));
         assert_eq!(look.accent_color.as_deref(), Some("#ff6a1a"));

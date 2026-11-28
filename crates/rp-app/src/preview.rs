@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::input::EditorState;
 use gpui_kit::component::text::TextView;
-use gpui_kit::component::{h_flex, v_flex, Icon};
+use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rp_core::language::PreviewKind;
@@ -33,11 +33,9 @@ pub fn render(doc_id: u64, kind: PreviewKind, editor: &Entity<EditorState>, p: &
     } else {
         let s = text.to_string();
         match kind {
-            PreviewKind::Markdown => div()
-                .p_4()
-                .text_sm()
-                .child(TextView::markdown(("md-preview", doc_id), s).selectable(true))
-                .into_any_element(),
+            PreviewKind::Markdown => {
+                div().p_4().text_sm().child(TextView::markdown(("md-preview", doc_id), s).selectable(true)).into_any_element()
+            }
             PreviewKind::Csv => table(&s, b',', p),
             PreviewKind::Tsv => table(&s, b'\t', p),
             PreviewKind::Json => json(doc_id, &s, p, cx),
@@ -60,14 +58,17 @@ fn note(p: &Palette, text: &str) -> AnyElement {
 
 fn table(text: &str, delimiter: u8, p: &Palette) -> AnyElement {
     let mut rdr = csv::ReaderBuilder::new().delimiter(delimiter).has_headers(false).flexible(true).from_reader(text.as_bytes());
-    let rows: Vec<Vec<String>> = rdr.records().take(MAX_ROWS).filter_map(Result::ok).map(|r| r.iter().map(str::to_string).collect()).collect();
+    let rows: Vec<Vec<String>> =
+        rdr.records().take(MAX_ROWS).filter_map(Result::ok).map(|r| r.iter().map(str::to_string).collect()).collect();
     if rows.is_empty() {
         return note(p, t!("Nothing to show."));
     }
     let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
     // column widths from the longest cell (in characters), within limits
     let widths: Vec<f32> = (0..cols)
-        .map(|c| rows.iter().take(200).map(|r| r.get(c).map_or(0, |s| s.chars().count())).max().unwrap_or(0).clamp(3, 40) as f32 * 7.5 + 16.)
+        .map(|c| {
+            rows.iter().take(200).map(|r| r.get(c).map_or(0, |s| s.chars().count())).max().unwrap_or(0).clamp(3, 40) as f32 * 7.5 + 16.
+        })
         .collect();
     let mut grid = v_flex().min_w_full();
     for (ri, row) in rows.iter().enumerate() {
@@ -96,7 +97,9 @@ fn table(text: &str, delimiter: u8, p: &Palette) -> AnyElement {
 fn json(doc_id: u64, text: &str, p: &Palette, cx: &mut App) -> AnyElement {
     let value: serde_json::Value = match serde_json::from_str(text) {
         Ok(v) => v,
-        Err(e) => return note(p, &crate::i18n::tf("Not valid JSON: {error}", &[("error", &e.to_string())])),
+        Err(e) => {
+            return note(p, &crate::i18n::tf("Not valid JSON: {error}", &[("error", &e.to_string())]));
+        }
     };
     if !cx.has_global::<TreeState>() {
         cx.set_global(TreeState::default());
@@ -112,7 +115,17 @@ fn json(doc_id: u64, text: &str, p: &Palette, cx: &mut App) -> AnyElement {
 const OPEN_DEPTH: usize = 2;
 
 #[allow(clippy::too_many_arguments)]
-fn walk(doc_id: u64, key: Option<String>, path: &str, v: &serde_json::Value, depth: usize, toggled: &HashSet<(u64, String)>, p: &Palette, out: &mut Vec<AnyElement>, budget: &mut usize) {
+fn walk(
+    doc_id: u64,
+    key: Option<String>,
+    path: &str,
+    v: &serde_json::Value,
+    depth: usize,
+    toggled: &HashSet<(u64, String)>,
+    p: &Palette,
+    out: &mut Vec<AnyElement>,
+    budget: &mut usize,
+) {
     if *budget == 0 {
         return;
     }

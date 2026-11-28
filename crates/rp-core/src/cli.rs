@@ -55,11 +55,11 @@ pub fn parse(args: &[String], exists: &dyn Fn(&str) -> bool) -> Args {
         }
     }
     // --line / --column apply to the first file that has no position of its own
-    if let Some(first) = out.files.first_mut() {
-        if first.line.is_none() {
-            first.line = line;
-            first.column = column;
-        }
+    if let Some(first) = out.files.first_mut()
+        && first.line.is_none()
+    {
+        first.line = line;
+        first.column = column;
     }
     out
 }
@@ -78,10 +78,10 @@ fn split_location(arg: &str, exists: &dyn Fn(&str) -> bool) -> OpenRequest {
             OpenRequest { path: p.to_string(), line: num(l), column: num(c) }
         }
         [_, _, _] | [_, _] => {
-            if let Some((p, l)) = arg.rsplit_once(':') {
-                if let Some(n) = num(l).filter(|_| is_pathlike(p)) {
-                    return OpenRequest { path: p.to_string(), line: Some(n), column: None };
-                }
+            if let Some((p, l)) = arg.rsplit_once(':')
+                && let Some(n) = num(l).filter(|_| is_pathlike(p))
+            {
+                return OpenRequest { path: p.to_string(), line: Some(n), column: None };
             }
             OpenRequest { path: arg.into(), ..Default::default() }
         }

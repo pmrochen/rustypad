@@ -207,11 +207,22 @@ pub fn editor_font(window: &Window, chosen: &str) -> String {
     if has(chosen) {
         return chosen.to_string();
     }
-    ["Cascadia Mono", "Cascadia Code", "Consolas", "SF Mono", "Menlo", "JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Courier New"]
-        .into_iter()
-        .find(|n| has(n))
-        .unwrap_or(chosen)
-        .to_string()
+    [
+        "Cascadia Mono",
+        "Cascadia Code",
+        "Consolas",
+        "SF Mono",
+        "Menlo",
+        "JetBrains Mono",
+        "DejaVu Sans Mono",
+        "Liberation Mono",
+        "Noto Sans Mono",
+        "Courier New",
+    ]
+    .into_iter()
+    .find(|n| has(n))
+    .unwrap_or(chosen)
+    .to_string()
 }
 
 /// Puts the palette, font and zoom into gpui-component's theme (menus, inputs, the editor).

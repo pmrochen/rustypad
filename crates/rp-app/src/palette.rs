@@ -95,7 +95,11 @@ impl Palette {
             }
             Mode::Languages => rp_core::language::LANGUAGES
                 .iter()
-                .map(|l| Entry { label: crate::i18n::t(l.name).to_string(), detail: l.extensions.iter().take(4).map(|e| format!(".{e}")).collect::<Vec<_>>().join(" "), run: Choice::Language(l.id) })
+                .map(|l| Entry {
+                    label: crate::i18n::t(l.name).to_string(),
+                    detail: l.extensions.iter().take(4).map(|e| format!(".{e}")).collect::<Vec<_>>().join(" "),
+                    run: Choice::Language(l.id),
+                })
                 .filter(|e| matches(&e.label, &q) || matches(&e.detail, &q))
                 .collect(),
         }
@@ -103,7 +107,9 @@ impl Palette {
 
     fn run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let entries = self.entries(cx);
-        let Some(e) = entries.get(self.selected.min(entries.len().saturating_sub(1))) else { return };
+        let Some(e) = entries.get(self.selected.min(entries.len().saturating_sub(1))) else {
+            return;
+        };
         let choice = e.run.clone();
         let ws = self.ws.clone();
         close(&ws, window, cx);

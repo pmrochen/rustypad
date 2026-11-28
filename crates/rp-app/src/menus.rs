@@ -5,7 +5,7 @@
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{h_flex, Icon, Sizable as _};
+use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::*;
 use rp_core::encoding::{Eol, TextEncoding};
 
@@ -24,7 +24,7 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
     let item = |id: &'static str, label: &'static str| Button::new(id).ghost().small().label(t_static(label));
     let (f1, f2, f3) = (focus.clone(), focus.clone(), focus.clone());
     let (w1, w2, w3) = (me.clone(), me.clone(), me.clone());
-    h_flex()
+    crate::i18n::row()
         .h(px(32.))
         .px_1()
         .gap_0p5()
@@ -71,7 +71,10 @@ fn file_menu(menu: PopupMenu, ws: &WeakEntity<Workspace>, window: &mut Window, c
                     }
                 }));
             }
-            sub.separator().item(PopupMenuItem::new(t!("Clear recent files")).on_click(|_, _, cx| crate::settings::update_quiet(cx, |s| s.recent_files.clear())))
+            sub.separator().item(
+                PopupMenuItem::new(t!("Clear recent files"))
+                    .on_click(|_, _, cx| crate::settings::update_quiet(cx, |s| s.recent_files.clear())),
+            )
         })
         .separator()
         .menu(t!("Save"), a(Save))
@@ -202,7 +205,11 @@ pub fn encoding_label(enc: TextEncoding) -> String {
 }
 
 /// The right-click menu of tab `ix`.
-pub fn tab_context_menu<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static>(el: E, ix: usize, ws: WeakEntity<Workspace>) -> AnyElement {
+pub fn tab_context_menu<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static>(
+    el: E,
+    ix: usize,
+    ws: WeakEntity<Workspace>,
+) -> AnyElement {
     el.context_menu(move |menu, _, cx| {
         let path = ws.upgrade().and_then(|w| w.read(cx).tabs.get(ix).and_then(|t| t.doc()).and_then(|d| d.read(cx).path.clone()));
         let on = |f: fn(&mut Workspace, usize, &mut Window, &mut Context<Workspace>)| {
@@ -223,7 +230,10 @@ pub fn tab_context_menu<E: InteractiveElement + ParentElement + Styled + IntoEle
             let (p1, p2) = (path.clone(), path);
             m = m
                 .separator()
-                .item(PopupMenuItem::new(t!("Copy file path")).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(p1.display().to_string()))))
+                .item(
+                    PopupMenuItem::new(t!("Copy file path"))
+                        .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(p1.display().to_string()))),
+                )
                 .item(PopupMenuItem::new(t!("Open containing folder")).on_click(move |_, _, _| rp_win::system::reveal(&p2)));
         }
         m

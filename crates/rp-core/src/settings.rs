@@ -108,8 +108,6 @@ pub struct Settings {
     pub recover_unsaved: bool,
     pub open_files_in: OpenFilesIn,
     pub focus_new_tab: bool,
-    /// Ask before closing a window that holds several tabs.
-    pub confirm_close_window: bool,
     pub recent_files_max: u32,
 
     // ---------------------------------------------------------------- Appearance
@@ -195,7 +193,6 @@ impl Default for Settings {
             recover_unsaved: true,
             open_files_in: OpenFilesIn::NewTab,
             focus_new_tab: true,
-            confirm_close_window: false,
             recent_files_max: 20,
 
             theme: ThemePref::System,
@@ -268,10 +265,7 @@ pub const ZOOM_MAX: u16 = 500;
 impl Settings {
     /// Reads `settings.toml`; a missing or unreadable file gives the defaults.
     pub fn load() -> Self {
-        crate::paths::settings_file()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .map(|t| Self::parse_lenient(&t))
-            .unwrap_or_default()
+        crate::paths::settings_file().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| Self::parse_lenient(&t)).unwrap_or_default()
     }
 
     /// Parses settings, dropping only the keys whose values no longer parse.
@@ -318,7 +312,9 @@ impl Settings {
     }
 
     pub fn save(&self) -> std::io::Result<()> {
-        let Some(path) = crate::paths::settings_file() else { return Ok(()) };
+        let Some(path) = crate::paths::settings_file() else {
+            return Ok(());
+        };
         crate::paths::write_atomic(&path, self.to_toml().as_bytes())
     }
 

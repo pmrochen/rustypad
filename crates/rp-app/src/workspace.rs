@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName as L;
-use gpui_kit::component::{h_flex, v_flex, Icon, TitleBar, WindowExt as _};
+use gpui_kit::component::{Icon, TitleBar, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rp_core::autosave::{self, Trigger};
@@ -56,7 +56,16 @@ struct TabDrag {
 impl Render for TabDrag {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = crate::app::palette(cx);
-        div().px_3().py_1().rounded(theme::RADIUS_SM).bg(p.card_bg).border_1().border_color(p.border).text_sm().text_color(p.text).child(self.title.clone())
+        div()
+            .px_3()
+            .py_1()
+            .rounded(theme::RADIUS_SM)
+            .bg(p.card_bg)
+            .border_1()
+            .border_color(p.border)
+            .text_sm()
+            .text_color(p.text)
+            .child(self.title.clone())
     }
 }
 
@@ -91,9 +100,10 @@ impl Focusable for Workspace {
 
 impl Workspace {
     pub fn new(init: WindowInit, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut subs = Vec::new();
-        subs.push(cx.observe_window_activation(window, |this, window, cx| this.on_activation(window, cx)));
-        subs.push(cx.observe_window_appearance(window, |_, window, cx| crate::theme::apply(window, cx)));
+        let subs = vec![
+            cx.observe_window_activation(window, |this, window, cx| this.on_activation(window, cx)),
+            cx.observe_window_appearance(window, |_, window, cx| crate::theme::apply(window, cx)),
+        ];
         let mut this = Self {
             tabs: Vec::new(),
             active: 0,
@@ -165,10 +175,8 @@ impl Workspace {
         }
         let changed = ix != self.active;
         // Auto Save "on focus change": switching tabs takes the focus from the editor
-        if changed {
-            if let Some(d) = self.active_doc().cloned() {
-                self.maybe_autosave(&d, Trigger::EditorBlurred, window, cx);
-            }
+        if changed && let Some(d) = self.active_doc().cloned() {
+            self.maybe_autosave(&d, Trigger::EditorBlurred, window, cx);
         }
         self.active = ix;
         self.focus_active(window, cx);
@@ -201,30 +209,32 @@ impl Workspace {
     /// Closes a tab, asking about unsaved changes first.
     pub fn close_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(ix) else { return };
-        if let Some(doc) = tab.doc().cloned() {
-            if doc.read(cx).dirty {
-                let title = doc.read(cx).title();
-                let answer = window.prompt(
-                    PromptLevel::Warning,
-                    &crate::i18n::tf("Do you want to save changes to {name}?", &[("name", &title)]),
-                    None,
-                    &[t!("Save"), t!("Don't save"), t!("Cancel")],
-                    cx,
-                );
-                cx.spawn_in(window, async move |this, cx| {
-                    let Ok(choice) = answer.await else { return };
-                    let _ = this.update_in(cx, |this, window, cx| {
-                        let Some(ix) = this.tabs.iter().position(|t| t.doc() == Some(&doc)) else { return };
-                        match choice {
-                            0 => this.save_doc(&doc, false, Some(ix), window, cx),
-                            1 => this.remove_tab(ix, window, cx),
-                            _ => {}
-                        }
-                    });
-                })
-                .detach();
-                return;
-            }
+        if let Some(doc) = tab.doc().cloned()
+            && doc.read(cx).dirty
+        {
+            let title = doc.read(cx).title();
+            let answer = window.prompt(
+                PromptLevel::Warning,
+                &crate::i18n::tf("Do you want to save changes to {name}?", &[("name", &title)]),
+                None,
+                &[t!("Save"), t!("Don't save"), t!("Cancel")],
+                cx,
+            );
+            cx.spawn_in(window, async move |this, cx| {
+                let Ok(choice) = answer.await else { return };
+                let _ = this.update_in(cx, |this, window, cx| {
+                    let Some(ix) = this.tabs.iter().position(|t| t.doc() == Some(&doc)) else {
+                        return;
+                    };
+                    match choice {
+                        0 => this.save_doc(&doc, false, Some(ix), window, cx),
+                        1 => this.remove_tab(ix, window, cx),
+                        _ => {}
+                    }
+                });
+            })
+            .detach();
+            return;
         }
         self.remove_tab(ix, window, cx);
     }
@@ -288,8 +298,12 @@ impl Workspace {
     }
 
     pub fn reopen_closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(entry) = crate::app::state(cx).closed.pop() else { return };
-        let Some(path) = entry.path.clone() else { return };
+        let Some(entry) = crate::app::state(cx).closed.pop() else {
+            return;
+        };
+        let Some(path) = entry.path.clone() else {
+            return;
+        };
         self.open_path(PathBuf::from(path), None, None, window, cx);
     }
 
@@ -313,7 +327,14 @@ impl Workspace {
         self.open_path(path, req.line.map(|l| (l, req.column.unwrap_or(1))), enc, window, cx);
     }
 
-    pub fn open_path(&mut self, path: PathBuf, at: Option<(u32, u32)>, enc: Option<TextEncoding>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_path(
+        &mut self,
+        path: PathBuf,
+        at: Option<(u32, u32)>,
+        enc: Option<TextEncoding>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let path = std::path::absolute(&path).unwrap_or(path);
         // already open in this window: go there
         if let Some(ix) = self.tabs.iter().position(|t| t.doc().is_some_and(|d| d.read(cx).path.as_deref() == Some(path.as_path()))) {
@@ -350,7 +371,11 @@ impl Workspace {
                     crate::settings::update_quiet(cx, |s| s.note_recent(&path.display().to_string()));
                     this.replace_or_insert(doc, window, cx);
                 }
-                Err(e) => this.error(&crate::i18n::tf("Couldn't open {name}: {error}", &[("name", &path.display().to_string()), ("error", &e)]), window, cx),
+                Err(e) => this.error(
+                    &crate::i18n::tf("Couldn't open {name}: {error}", &[("name", &path.display().to_string()), ("error", &e)]),
+                    window,
+                    cx,
+                ),
             });
         })
         .detach();
@@ -358,12 +383,12 @@ impl Workspace {
 
     /// A file opened into a window whose only tab is an empty untitled one takes its place.
     fn replace_or_insert(&mut self, doc: Entity<Document>, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(Tab { kind: TabKind::Doc(cur) }) = self.tabs.get(self.active) {
-            if cur.read(cx).is_pristine(cx) {
-                self.tabs[self.active] = Tab { kind: TabKind::Doc(doc) };
-                self.activate(self.active, window, cx);
-                return;
-            }
+        if let Some(Tab { kind: TabKind::Doc(cur) }) = self.tabs.get(self.active)
+            && cur.read(cx).is_pristine(cx)
+        {
+            self.tabs[self.active] = Tab { kind: TabKind::Doc(doc) };
+            self.activate(self.active, window, cx);
+            return;
         }
         let focus = crate::settings::get(cx).focus_new_tab;
         self.insert_tab(Tab { kind: TabKind::Doc(doc) }, focus, window, cx);
@@ -372,7 +397,9 @@ impl Workspace {
     fn open_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = rx.await else { return };
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
             let _ = this.update_in(cx, |this, window, cx| {
                 for p in paths {
                     this.open_path(p, None, None, window, cx);
@@ -385,7 +412,7 @@ impl Workspace {
     fn restore(&mut self, ws: WindowSession, window: &mut Window, cx: &mut Context<Self>) {
         let store = Backups::default_store();
         for tab in &ws.tabs {
-            let file = tab.path.as_ref().and_then(|p| document::read_file(std::path::Path::new(p), Some(tab.encoding).filter(|_| tab.dirty)).ok());
+            let file = tab.path.as_ref().and_then(|p| document::read_file(std::path::Path::new(p), tab.dirty.then_some(tab.encoding)).ok());
             let backup = if tab.dirty || tab.path.is_none() { store.as_ref().and_then(|s| s.read(tab.id)) } else { None };
             // a file that is gone and had no unsaved text: nothing to bring back
             if tab.path.is_some() && file.is_none() && backup.is_none() {
@@ -434,7 +461,14 @@ impl Workspace {
     // ------------------------------------------------------------ saving
 
     /// Saves a document (Save As when it has no file or `save_as`). `close_ix`: close that tab afterwards.
-    pub fn save_doc(&mut self, doc: &Entity<Document>, save_as: bool, close_ix: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn save_doc(
+        &mut self,
+        doc: &Entity<Document>,
+        save_as: bool,
+        close_ix: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let needs_path = save_as || doc.read(cx).path.is_none();
         if !needs_path {
             let result = doc.update(cx, |d, cx| d.save_to(None, window, cx));
@@ -521,10 +555,10 @@ impl Workspace {
 
     fn maybe_autosave(&mut self, doc: &Entity<Document>, trigger: Trigger, window: &mut Window, cx: &mut Context<Self>) {
         let mode = crate::settings::get(cx).autosave;
-        if autosave::should_save(mode, trigger, doc.read(cx).autosave_state()) {
-            if let Err(e) = doc.update(cx, |d, cx| d.save_to(None, window, cx)) {
-                log::warn!("auto save: {e}");
-            }
+        if autosave::should_save(mode, trigger, doc.read(cx).autosave_state())
+            && let Err(e) = doc.update(cx, |d, cx| d.save_to(None, window, cx))
+        {
+            log::warn!("auto save: {e}");
         }
     }
 
@@ -568,10 +602,10 @@ impl Workspace {
             let choice = answer.await.unwrap_or(1);
             let _ = this.update_in(cx, |this, window, cx| {
                 this.disk_prompt_open = false;
-                if choice == 0 {
-                    if let Err(e) = doc.update(cx, |d, cx| d.reload(None, window, cx)) {
-                        this.error(&e, window, cx);
-                    }
+                if choice == 0
+                    && let Err(e) = doc.update(cx, |d, cx| d.reload(None, window, cx))
+                {
+                    this.error(&e, window, cx);
                 }
                 cx.notify();
             });
@@ -656,9 +690,7 @@ impl Workspace {
             cx.defer(move |cx| {
                 let Some(ws) = handle.upgrade() else { return };
                 let windows = crate::app::state(cx).windows.clone();
-                let Some(win) = windows.into_iter().find(|w| {
-                    w.read(cx).is_ok_and(|root| root.view().entity_id() == ws.entity_id())
-                }) else {
+                let Some(win) = windows.into_iter().find(|w| w.read(cx).is_ok_and(|root| root.view().entity_id() == ws.entity_id())) else {
                     return;
                 };
                 let _ = win.update(cx, |_, window, cx| {
@@ -678,7 +710,12 @@ impl Workspace {
 
     // ------------------------------------------------------------ editing commands
 
-    fn with_doc(&mut self, window: &mut Window, cx: &mut Context<Self>, f: impl FnOnce(&mut Document, &mut Window, &mut Context<Document>)) {
+    fn with_doc(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut Document, &mut Window, &mut Context<Document>),
+    ) {
         if let Some(d) = self.active_doc().cloned() {
             d.update(cx, |d, cx| f(d, window, cx));
             cx.notify();
@@ -686,8 +723,15 @@ impl Workspace {
     }
 
     /// Runs a line operation on the active document.
-    fn line_op(&mut self, window: &mut Window, cx: &mut Context<Self>, op: impl FnOnce(&str, std::ops::Range<usize>, &str) -> Option<text_ops::Edit>) {
-        let Some(d) = self.active_doc().cloned() else { return };
+    fn line_op(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        op: impl FnOnce(&str, std::ops::Range<usize>, &str) -> Option<text_ops::Edit>,
+    ) {
+        let Some(d) = self.active_doc().cloned() else {
+            return;
+        };
         let (text, sel, lang) = {
             let doc = d.read(cx);
             (doc.text(cx), doc.editor.read(cx).selected_range(), doc.language.clone())
@@ -727,7 +771,9 @@ impl Workspace {
     }
 
     pub fn set_encoding(&mut self, enc: TextEncoding, reopen: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(d) = self.active_doc().cloned() else { return };
+        let Some(d) = self.active_doc().cloned() else {
+            return;
+        };
         if reopen && d.read(cx).path.is_some() {
             if let Err(e) = d.update(cx, |d, cx| d.reload(Some(enc), window, cx)) {
                 self.error(&e, window, cx);
@@ -749,7 +795,9 @@ impl Workspace {
     }
 
     fn format_json(&mut self, pretty: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(d) = self.active_doc().cloned() else { return };
+        let Some(d) = self.active_doc().cloned() else {
+            return;
+        };
         let text = d.read(cx).text(cx);
         match serde_json::from_str::<serde_json::Value>(&text) {
             Ok(v) => {
@@ -762,7 +810,9 @@ impl Workspace {
 
     pub fn go_to_line_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use gpui_kit::component::input::{Input, InputState};
-        let Some(d) = self.active_doc().cloned() else { return };
+        let Some(d) = self.active_doc().cloned() else {
+            return;
+        };
         let (line, lines) = {
             let doc = d.read(cx);
             let text = doc.text(cx);
@@ -800,16 +850,25 @@ impl Workspace {
                     v_flex()
                         .gap_2()
                         .child(div().text_sm().child(crate::i18n::tf("Line number (1 – {count})", &[("count", &lines.to_string())])))
-                        .child(div().on_action(move |_: &gpui_kit::component::input::Enter, window, cx| {
-                            go(window, cx);
-                            window.close_dialog(cx);
-                        }).child(Input::new(&input))),
+                        .child(
+                            div()
+                                .on_action(move |_: &gpui_kit::component::input::Enter, window, cx| {
+                                    go(window, cx);
+                                    window.close_dialog(cx);
+                                })
+                                .child(Input::new(&input)),
+                        ),
                 )
                 .on_ok(move |_, window, cx| {
                     go_ok(window, cx);
                     true
                 })
-                .button_props(gpui_kit::component::dialog::DialogButtonProps::default().ok_text(t!("Go to")).cancel_text(t!("Cancel")).show_cancel(true))
+                .button_props(
+                    gpui_kit::component::dialog::DialogButtonProps::default()
+                        .ok_text(t!("Go to"))
+                        .cancel_text(t!("Cancel"))
+                        .show_cancel(true),
+                )
         });
     }
 
@@ -825,7 +884,8 @@ impl Workspace {
         if q.trim().is_empty() {
             return;
         }
-        let enc: String = q.trim().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+        let enc: String =
+            q.trim().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
         rp_win::system::open_url(&format!("https://www.bing.com/search?q={enc}"));
     }
 
@@ -834,7 +894,16 @@ impl Workspace {
     fn render_titlebar(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = crate::settings::get(cx).clone();
         let h = if s.compact_window { theme::TITLEBAR_H_COMPACT } else { theme::TITLEBAR_H };
-        let mut tabs = h_flex().id("tabs").flex_shrink(1.).min_w_0().h_full().items_end().gap_1().pl_1().overflow_x_scroll().track_scroll(&self.tab_scroll);
+        let mut tabs = h_flex()
+            .id("tabs")
+            .flex_shrink(1.)
+            .min_w_0()
+            .h_full()
+            .items_end()
+            .gap_1()
+            .pl_1()
+            .overflow_x_scroll()
+            .track_scroll(&self.tab_scroll);
         if self.tab_scrolled_to != Some(self.active) {
             self.tab_scrolled_to = Some(self.active);
             self.tab_scroll.scroll_to_item(self.active);
@@ -898,12 +967,30 @@ impl Workspace {
                             div()
                                 .relative()
                                 .size(px(12.))
-                                .child(div().absolute().inset_0().flex().items_center().justify_center().when(dirty, |d| d.group_hover("tab", |st| st.invisible())).child(if dirty {
-                                    div().size(px(8.)).rounded_full().bg(p.text_secondary).into_any_element()
-                                } else {
-                                    Icon::new(L::X).size(px(12.)).into_any_element()
-                                }))
-                                .when(dirty, |d| d.child(div().absolute().inset_0().invisible().group_hover("tab", |st| st.visible()).child(Icon::new(L::X).size(px(12.))))),
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .inset_0()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .when(dirty, |d| d.group_hover("tab", |st| st.invisible()))
+                                        .child(if dirty {
+                                            div().size(px(8.)).rounded_full().bg(p.text_secondary).into_any_element()
+                                        } else {
+                                            Icon::new(L::X).size(px(12.)).into_any_element()
+                                        }),
+                                )
+                                .when(dirty, |d| {
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .inset_0()
+                                            .invisible()
+                                            .group_hover("tab", |st| st.visible())
+                                            .child(Icon::new(L::X).size(px(12.))),
+                                    )
+                                }),
                         )
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -911,10 +998,13 @@ impl Workspace {
                             this.close_tab(i, window, cx);
                         })),
                 )
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.activate(i, window, cx)
-                }))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.activate(i, window, cx)
+                    }),
+                )
                 .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _: &MouseDownEvent, window, cx| this.close_tab(i, window, cx)))
                 .on_drag(drag, |d: &TabDrag, _, _, cx| cx.new(|_| d.clone()))
                 .drag_over::<TabDrag>(move |st, _, _, _| st.border_l_2().border_color(accent))
@@ -947,9 +1037,13 @@ impl Workspace {
                 .items_end()
                 .child(
                     // the app's own icon in the corner, as Notepad has
-                    h_flex().flex_shrink_0().w(px(TITLEBAR_LEAD)).h_full().items_center().justify_center().child(
-                        img(crate::assets::APP_ICON).size(px(18.)),
-                    ),
+                    h_flex()
+                        .flex_shrink_0()
+                        .w(px(TITLEBAR_LEAD))
+                        .h_full()
+                        .items_center()
+                        .justify_center()
+                        .child(img(crate::assets::APP_ICON).size(px(18.))),
                 )
                 .child(tabs)
                 .child(new_tab),
@@ -1008,10 +1102,10 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &SaveAll, window, cx| this.save_all(window, cx)))
             .on_action(cx.listener(|this, _: &Revert, window, cx| {
-                if let Some(d) = this.active_doc().cloned() {
-                    if let Err(e) = d.update(cx, |d, cx| d.reload(None, window, cx)) {
-                        this.error(&e, window, cx);
-                    }
+                if let Some(d) = this.active_doc().cloned()
+                    && let Err(e) = d.update(cx, |d, cx| d.reload(None, window, cx))
+                {
+                    this.error(&e, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.close_tab(this.active, window, cx)))
@@ -1036,10 +1130,18 @@ impl Render for Workspace {
                 let now = chrono::Local::now();
                 this.insert_text(now.format("%H:%M %x").to_string(), window, cx);
             }))
-            .on_action(cx.listener(|this, _: &DuplicateLine, window, cx| this.line_op(window, cx, |t, s, _| Some(text_ops::duplicate_lines(t, s)))))
-            .on_action(cx.listener(|this, _: &DeleteLine, window, cx| this.line_op(window, cx, |t, s, _| Some(text_ops::delete_lines(t, s)))))
+            .on_action(
+                cx.listener(|this, _: &DuplicateLine, window, cx| {
+                    this.line_op(window, cx, |t, s, _| Some(text_ops::duplicate_lines(t, s)))
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &DeleteLine, window, cx| this.line_op(window, cx, |t, s, _| Some(text_ops::delete_lines(t, s)))),
+            )
             .on_action(cx.listener(|this, _: &MoveLineUp, window, cx| this.line_op(window, cx, |t, s, _| text_ops::move_lines(t, s, true))))
-            .on_action(cx.listener(|this, _: &MoveLineDown, window, cx| this.line_op(window, cx, |t, s, _| text_ops::move_lines(t, s, false))))
+            .on_action(
+                cx.listener(|this, _: &MoveLineDown, window, cx| this.line_op(window, cx, |t, s, _| text_ops::move_lines(t, s, false))),
+            )
             .on_action(cx.listener(|this, _: &JoinLines, window, cx| this.line_op(window, cx, |t, s, _| text_ops::join_lines(t, s))))
             .on_action(cx.listener(|this, _: &ToggleComment, window, cx| {
                 this.line_op(window, cx, |t, s, lang| {
@@ -1047,13 +1149,27 @@ impl Render for Workspace {
                     text_ops::toggle_comment(t, s, l.line_comment, l.block_comment)
                 })
             }))
-            .on_action(cx.listener(|this, _: &UpperCase, window, cx| this.line_op(window, cx, |t, s, _| Some(text_ops::change_case(t, s, text_ops::Case::Upper)))))
-            .on_action(cx.listener(|this, _: &LowerCase, window, cx| this.line_op(window, cx, |t, s, _| Some(text_ops::change_case(t, s, text_ops::Case::Lower)))))
-            .on_action(cx.listener(|this, _: &TitleCase, window, cx| this.line_op(window, cx, |t, s, _| Some(text_ops::change_case(t, s, text_ops::Case::Title)))))
-            .on_action(cx.listener(|this, _: &SortLinesAscending, window, cx| this.line_op(window, cx, |t, s, _| Some(text_ops::sort_lines(t, s, text_ops::Sort::Ascending)))))
-            .on_action(cx.listener(|this, _: &SortLinesDescending, window, cx| this.line_op(window, cx, |t, s, _| Some(text_ops::sort_lines(t, s, text_ops::Sort::Descending)))))
-            .on_action(cx.listener(|this, _: &RemoveDuplicateLines, window, cx| this.line_op(window, cx, |t, s, _| Some(text_ops::sort_lines(t, s, text_ops::Sort::Unique)))))
-            .on_action(cx.listener(|this, _: &ReverseLines, window, cx| this.line_op(window, cx, |t, s, _| Some(text_ops::sort_lines(t, s, text_ops::Sort::Reverse)))))
+            .on_action(cx.listener(|this, _: &UpperCase, window, cx| {
+                this.line_op(window, cx, |t, s, _| Some(text_ops::change_case(t, s, text_ops::Case::Upper)))
+            }))
+            .on_action(cx.listener(|this, _: &LowerCase, window, cx| {
+                this.line_op(window, cx, |t, s, _| Some(text_ops::change_case(t, s, text_ops::Case::Lower)))
+            }))
+            .on_action(cx.listener(|this, _: &TitleCase, window, cx| {
+                this.line_op(window, cx, |t, s, _| Some(text_ops::change_case(t, s, text_ops::Case::Title)))
+            }))
+            .on_action(cx.listener(|this, _: &SortLinesAscending, window, cx| {
+                this.line_op(window, cx, |t, s, _| Some(text_ops::sort_lines(t, s, text_ops::Sort::Ascending)))
+            }))
+            .on_action(cx.listener(|this, _: &SortLinesDescending, window, cx| {
+                this.line_op(window, cx, |t, s, _| Some(text_ops::sort_lines(t, s, text_ops::Sort::Descending)))
+            }))
+            .on_action(cx.listener(|this, _: &RemoveDuplicateLines, window, cx| {
+                this.line_op(window, cx, |t, s, _| Some(text_ops::sort_lines(t, s, text_ops::Sort::Unique)))
+            }))
+            .on_action(cx.listener(|this, _: &ReverseLines, window, cx| {
+                this.line_op(window, cx, |t, s, _| Some(text_ops::sort_lines(t, s, text_ops::Sort::Reverse)))
+            }))
             .on_action(cx.listener(|this, _: &TrimTrailingWhitespace, window, cx| {
                 this.line_op(window, cx, |t, s, _| {
                     let out = text_ops::trim_trailing_whitespace(t)?;
@@ -1072,8 +1188,12 @@ impl Render for Workspace {
                     });
                 })
             }))
-            .on_action(cx.listener(|this, _: &Find, window, cx| this.with_doc(window, cx, |d, _, cx| d.editor.update(cx, |e, cx| e.open_search(false, cx)))))
-            .on_action(cx.listener(|this, _: &Replace, window, cx| this.with_doc(window, cx, |d, _, cx| d.editor.update(cx, |e, cx| e.open_search(true, cx)))))
+            .on_action(cx.listener(|this, _: &Find, window, cx| {
+                this.with_doc(window, cx, |d, _, cx| d.editor.update(cx, |e, cx| e.open_search(false, cx)))
+            }))
+            .on_action(cx.listener(|this, _: &Replace, window, cx| {
+                this.with_doc(window, cx, |d, _, cx| d.editor.update(cx, |e, cx| e.open_search(true, cx)))
+            }))
             .on_action(cx.listener(|this, _: &FindNext, window, cx| {
                 this.with_doc(window, cx, |d, _, cx| {
                     d.editor.update(cx, |e, cx| {
@@ -1111,10 +1231,16 @@ impl Render for Workspace {
             .on_action(cx.listener(|_, _: &ToggleLineNumbers, _, cx| crate::settings::update(cx, |s| s.line_numbers = !s.line_numbers)))
             .on_action(cx.listener(|_, _: &ToggleMinimap, _, cx| crate::settings::update(cx, |s| s.minimap = !s.minimap)))
             .on_action(cx.listener(|_, _: &TogglePreview, _, cx| crate::settings::update(cx, |s| s.preview = !s.preview)))
-            .on_action(cx.listener(|_, _: &ToggleWhitespace, _, cx| crate::settings::update(cx, |s| s.show_whitespace = !s.show_whitespace)))
+            .on_action(
+                cx.listener(|_, _: &ToggleWhitespace, _, cx| crate::settings::update(cx, |s| s.show_whitespace = !s.show_whitespace)),
+            )
             .on_action(cx.listener(|_, _: &ToggleFullScreen, window, _| window.toggle_fullscreen()))
-            .on_action(cx.listener(|this, _: &FoldAll, window, cx| this.with_doc(window, cx, |d, _, cx| d.editor.update(cx, |e, cx| e.fold_all(cx)))))
-            .on_action(cx.listener(|this, _: &UnfoldAll, window, cx| this.with_doc(window, cx, |d, _, cx| d.editor.update(cx, |e, cx| e.unfold_all(cx)))))
+            .on_action(cx.listener(|this, _: &FoldAll, window, cx| {
+                this.with_doc(window, cx, |d, _, cx| d.editor.update(cx, |e, cx| e.fold_all(cx)))
+            }))
+            .on_action(cx.listener(|this, _: &UnfoldAll, window, cx| {
+                this.with_doc(window, cx, |d, _, cx| d.editor.update(cx, |e, cx| e.unfold_all(cx)))
+            }))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| {
                 let n = this.tabs.len();
@@ -1129,8 +1255,12 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &ReopenClosedTab, window, cx| this.reopen_closed(window, cx)))
-            .on_action(cx.listener(|this, _: &CommandPalette, window, cx| crate::palette::open(this, crate::palette::Mode::Commands, window, cx)))
-            .on_action(cx.listener(|this, _: &ChangeLanguage, window, cx| crate::palette::open(this, crate::palette::Mode::Languages, window, cx)))
+            .on_action(
+                cx.listener(|this, _: &CommandPalette, window, cx| crate::palette::open(this, crate::palette::Mode::Commands, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ChangeLanguage, window, cx| crate::palette::open(this, crate::palette::Mode::Languages, window, cx)),
+            )
             .on_action(cx.listener(|this, _: &ToggleEol, window, cx| {
                 if let Some(d) = this.active_doc() {
                     let cur = d.read(cx).eol;

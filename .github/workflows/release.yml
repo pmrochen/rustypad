@@ -1,0 +1,78 @@
+name: Release
+
+# Push a tag like v0.1.0: builds x64 and ARM64, packs them with Velopack (Setup.exe, a portable
+# zip and the update packages) and publishes the GitHub release that installed copies update from.
+#
+# A BETA is a tag whose version has a hyphen (v0.2.0-beta.1). It is published as a GitHub
+# PRE-RELEASE: installed copies leave pre-releases out when they look for updates (unless their
+# beta switch is on, or they are a beta themselves), as in rustyfiles.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  # keep in step with the velopack crate in crates/rp-app/Cargo.toml
+  VPK_VERSION: 1.2.161
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - name: Version
+        id: v
+        shell: pwsh
+        run: |
+          $v = '${{ github.ref_name }}'.TrimStart('v')
+          $crate = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if ($crate -ne ($v -split '-')[0]) { Write-Error "tag $v does not match the workspace version $crate"; exit 1 }
+          "version=$v" | Out-File -Append $env:GITHUB_OUTPUT
+          "pre=$(if ($v.Contains('-')) { 'true' } else { 'false' })" | Out-File -Append $env:GITHUB_OUTPUT
+      - name: Build (x64)
+        run: cargo build --release --locked -p rp-app
+      - name: Build (ARM64)
+        # cross-compiled on this x64 runner (ring needs clang for it; the runner image has LLVM on its PATH)
+        run: cargo build --release --locked --target aarch64-pc-windows-msvc -p rp-app
+      - name: Collect files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory publish | Out-Null
+          Copy-Item target/release/rustypad.exe, LICENSE publish
+          New-Item -ItemType Directory publish-arm64 | Out-Null
+          Copy-Item target/aarch64-pc-windows-msvc/release/rustypad.exe, LICENSE publish-arm64
+      - name: Install vpk
+        run: dotnet tool install -g vpk --version ${{ env.VPK_VERSION }}
+      - name: Previous release (for delta updates)
+        continue-on-error: true
+        run: vpk download github --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '' }}
+      - name: Pack (x64)
+        run: vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -p publish -e rustypad.exe --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.ico -s crates/rp-app/assets/splash.png --splashProgressColor "#ff6a1a"
+      # ARM64 is a Velopack channel of its own (win-arm64): an installed copy only ever takes its own architecture's build.
+      - name: Previous release (ARM64, for delta updates)
+        continue-on-error: true
+        run: vpk download github -c win-arm64 -o Releases-arm64 --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '' }}
+      - name: Pack (ARM64)
+        run: vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r win-arm64 -c win-arm64 -o Releases-arm64 -p publish-arm64 -e rustypad.exe --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.ico -s crates/rp-app/assets/splash.png --splashProgressColor "#ff6a1a"
+      - name: Publish
+        if: steps.v.outputs.pre != 'true'
+        run: vpk upload github --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} --publish --releaseName "rustypad ${{ steps.v.outputs.version }}" --tag ${{ github.ref_name }}
+      - name: Publish (beta)
+        if: steps.v.outputs.pre == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # uploaded as a draft, then made public and marked pre-release in one call: a beta is never an ordinary release
+        run: |
+          vpk upload github --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} --pre --releaseName "rustypad ${{ steps.v.outputs.version }}" --tag ${{ github.ref_name }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release edit ${{ github.ref_name }} --repo ${{ github.repository }} --draft=false --prerelease
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Publish (ARM64)
+        run: vpk upload github -c win-arm64 -o Releases-arm64 --merge --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '--publish' }} --releaseName "rustypad ${{ steps.v.outputs.version }}" --tag ${{ github.ref_name }}

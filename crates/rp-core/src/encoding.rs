@@ -10,7 +10,7 @@
 use std::borrow::Cow;
 use std::fmt;
 
-use encoding_rs::{Encoding, UTF_16BE, UTF_16LE, UTF_8};
+use encoding_rs::{Encoding, UTF_8, UTF_16BE, UTF_16LE};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -227,10 +227,11 @@ pub fn detect(bytes: &[u8]) -> TextEncoding {
         return TextEncoding::Utf8;
     }
     // UTF-8 with a truncated last character (a file cut off mid-write) is still UTF-8
-    if let Err(e) = std::str::from_utf8(bytes) {
-        if e.error_len().is_none() && e.valid_up_to() + 4 > bytes.len() {
-            return TextEncoding::Utf8;
-        }
+    if let Err(e) = std::str::from_utf8(bytes)
+        && e.error_len().is_none()
+        && e.valid_up_to() + 4 > bytes.len()
+    {
+        return TextEncoding::Utf8;
     }
     let mut det = chardetng::EncodingDetector::new();
     det.feed(bytes, true);

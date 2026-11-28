@@ -30,10 +30,16 @@ pub enum Role {
 }
 
 fn send(args: &Args) -> bool {
-    let Ok(ns) = name().to_ns_name::<GenericNamespaced>() else { return false };
-    let Ok(mut conn) = Stream::connect(ns) else { return false };
+    let Ok(ns) = name().to_ns_name::<GenericNamespaced>() else {
+        return false;
+    };
+    let Ok(mut conn) = Stream::connect(ns) else {
+        return false;
+    };
     rp_win::system::allow_foreground();
-    let Ok(mut line) = serde_json::to_string(args) else { return false };
+    let Ok(mut line) = serde_json::to_string(args) else {
+        return false;
+    };
     line.push('\n');
     conn.write_all(line.as_bytes()).is_ok() && conn.flush().is_ok()
 }
@@ -43,7 +49,9 @@ pub fn claim(args: &Args) -> Role {
     if send(args) {
         return Role::Forwarded;
     }
-    let Ok(ns) = name().to_ns_name::<GenericNamespaced>() else { return Role::Forwarded };
+    let Ok(ns) = name().to_ns_name::<GenericNamespaced>() else {
+        return Role::Forwarded;
+    };
     match ListenerOptions::new().name(ns).create_sync() {
         Ok(l) => Role::Primary(l),
         Err(e) => {

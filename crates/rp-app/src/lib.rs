@@ -60,10 +60,10 @@ pub fn main() {
     let mut parsed = cli::parse(&args, &|p| Path::new(p).is_file());
     for f in &mut parsed.files {
         let p = PathBuf::from(&f.path);
-        if p.is_relative() {
-            if let Some(c) = &cwd {
-                f.path = c.join(p).display().to_string();
-            }
+        if p.is_relative()
+            && let Some(c) = &cwd
+        {
+            f.path = c.join(p).display().to_string();
         }
     }
     parsed.cwd = cwd.map(|c| c.display().to_string());
@@ -103,16 +103,16 @@ pub fn main() {
 fn init_logging() {
     let mut b = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn,rp_app=info,rp_core=info,rp_win=info"));
     // a release build has no console: log to %LOCALAPPDATA%\rustypad\rustypad.log
-    if !cfg!(debug_assertions) {
-        if let Some(path) = rp_core::paths::log_file() {
-            let _ = std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")));
-            // start a new log when the old one grew large
-            if std::fs::metadata(&path).is_ok_and(|m| m.len() > 2 << 20) {
-                let _ = std::fs::remove_file(&path);
-            }
-            if let Ok(f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-                b.target(env_logger::Target::Pipe(Box::new(f)));
-            }
+    if !cfg!(debug_assertions)
+        && let Some(path) = rp_core::paths::log_file()
+    {
+        let _ = std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")));
+        // start a new log when the old one grew large
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > 2 << 20) {
+            let _ = std::fs::remove_file(&path);
+        }
+        if let Ok(f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+            b.target(env_logger::Target::Pipe(Box::new(f)));
         }
     }
     let _ = b.try_init();
@@ -207,7 +207,8 @@ fn handle_args(args: Args, cx: &mut App) {
 fn front_workspace(cx: &mut App) -> Option<(WindowHandle<gpui_kit::base::Root>, Entity<Workspace>)> {
     let windows = app::state(cx).windows.clone();
     let active = cx.active_window();
-    let pick = windows.iter().copied().find(|w| active.is_some_and(|a| a.window_id() == w.window_id())).or_else(|| windows.last().copied())?;
+    let pick =
+        windows.iter().copied().find(|w| active.is_some_and(|a| a.window_id() == w.window_id())).or_else(|| windows.last().copied())?;
     let ws = pick.read(cx).ok()?.view().clone().downcast::<Workspace>().ok()?;
     Some((pick, ws))
 }
@@ -301,10 +302,10 @@ pub fn quit_all(cx: &mut App) {
     app::state(cx).quitting = false;
     for w in windows {
         let _ = w.update(cx, |root, window, cx| {
-            if let Ok(ws) = root.view().clone().downcast::<Workspace>() {
-                if ws.update(cx, |ws, cx| ws.should_close(window, cx)) {
-                    window.remove_window();
-                }
+            if let Ok(ws) = root.view().clone().downcast::<Workspace>()
+                && ws.update(cx, |ws, cx| ws.should_close(window, cx))
+            {
+                window.remove_window();
             }
         });
     }

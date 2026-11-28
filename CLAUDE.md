@@ -1,0 +1,156 @@
+# CLAUDE.md
+
+Guidance for working on rustypad. Read it before changing anything.
+
+## What rustypad is
+
+A Windows Notepad replacement in Rust that looks like the modern Notepad, adds syntax highlighting
+and basic developer features out of the box, and stays a **pure, fast text editor**. It is the
+companion of [rustyfiles](https://rustyfiles.com) (<https://github.com/gelenmedya/rustyfiles>) and
+follows it for UI, project layout, codebase style and workflow.
+
+Goals, in order: **light** (fast start, responsive while running), **never lose text**, **feels like
+Notepad and like rustyfiles**.
+
+### Never add
+
+- Compiling or running code, a terminal, debugging.
+- Language checking, spell checking or auto-correction (explicitly out of scope for now).
+- Anything that makes start-up slower without a strong reason (measure first).
+
+### References
+
+- Feature set: Windhawk's **Notepad Pro** mod (line-number gutter with change markers, minimap,
+  syntax highlighting, indent guides, Markdown/CSV/JSON preview). Its source is
+  `mods/notepad-pro.wh.cpp` in `ramensoftware/windhawk-mods` (windhawk.net is not reachable from
+  the cloud sandbox; GitHub raw is).
+- UI, layout, code and workflow: rustyfiles. Options that exist in both apps must look the same
+  (icon, title, description wording, control): language, startup, theme, background material,
+  accent colour, tabs as wide as their names, animations, compact window, keyboard shortcuts,
+  start with Windows, run in background, updates, beta versions, export/import/edit settings, About.
+  rustyfiles' source strings are Turkish; its English is in `crates/rf-app/src/i18n_en.rs`.
+
+## Decisions made with the owner (keep them unless asked)
+
+| Topic | Decision |
+| --- | --- |
+| Editor engine | gpui-component's code editor (`EditorState` / `Editor` from gpui-kit); extend it, don't write a new one |
+| Highlighting | syntect + two-face (gpui-kit feature `syntect`), not tree-sitter |
+| GPUI | latest upstream gpui-kit (0.11, gpui-pre 0.3.14), **not** rustyfiles' gpui-pre-windows fork |
+| UI languages | 16: en, pl-PL, de-DE, fr-FR, es-ES, it-IT, pt-BR, ru-RU, uk-UA, tr-TR, ja-JP, ko-KR, zh-CN, zh-TW, ar, he-IL |
+| Replacing Notepad | opt-in, both ways: per-user file associations (HKCU) **and** an IFEO `notepad.exe` redirect (elevated helper); both off by default |
+| rustyfiles companion | same look & settings layout; optional "Match rustyfiles" (theme, material, accent, language from its settings.toml); CLI/single-instance hooks so rustyfiles can use rustypad as its editor; same Velopack/update/About setup |
+| App icon | graphite notepad sheet with orange `</>` brackets, rustyfiles' palette (`#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) |
+| Defaults | system theme and language; Cascadia Mono; word wrap on; line numbers on; minimap off; Auto Save off; recovery of unsaved text on |
+| Versions | below 1.0.0 until the owner decides otherwise (start: 0.1.0) |
+| Platforms | Windows x64 + ARM64 now; macOS and Linux ports planned, so keep code portable |
+
+Ask the owner before any other major decision (new dependency of weight, changing a decision above,
+removing a feature, changing file formats).
+
+## Layout
+
+```
+crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings, sessions and
+                 recovery store, Auto Save rules, command/keymap table, language detection,
+                 line operations, change-marker diff, CLI parsing, rustyfiles look reader
+crates/rp-win    Windows integration with the same API everywhere (stubs off Windows): tray,
+                 file associations, Notepad (IFEO) redirect, start with Windows, accent/version
+crates/rp-app    the GPUI app (binary `rustypad`)
+  src/lib.rs          start-up order: Velopack hooks → elevated helper → single instance → GPUI
+  src/app.rs          windows, session saving, settings side effects, quit/background
+  src/workspace.rs    a window: tab strip (rustyfiles' look), commands, file open/save, close logic
+  src/document.rs     one document: EditorState + path/encoding/EOL/dirty, markers, recovery, reload
+  src/editor_view.rs  editor + minimap + preview; minimap.rs, preview.rs
+  src/menus.rs        Notepad menu bar, tab context menu; status_bar.rs; palette.rs (Ctrl+Shift+P)
+  src/settings_view.rs  the Settings page (cards, rustyfiles style) incl. keyboard shortcut editor
+  src/settings.rs     settings global: get / update (saves + applies) / update_quiet / look()
+  src/theme.rs        Palette (rustyfiles' Fluent values), backdrop, gpui-component theme sync
+  src/i18n.rs         t!() / tf(), locale loading, RTL
+  src/installer.rs    Velopack: hooks, periodic checks, restart to update (same model as rustyfiles)
+  src/single_instance.rs, background.rs, actions.rs, assets.rs
+  locales/            <code>.json ({"English": "translation"}), _source.json (all keys)
+  assets/             rustypad.svg (+ -small.svg), generated .ico/.png/splash.png
+tools/make-icon  renders the SVGs into rustypad.ico, rustypad.png and splash.png
+scripts/         i18n_source.py, i18n_check.py, i18n_merge.py
+```
+
+Rules: rp-core never depends on GPUI or Windows; rp-win functions compile everywhere (cfg inside
+the function, stub outside Windows) so callers need no `cfg`; platform-specific UI code in rp-app
+uses `cfg!(windows)` checks rather than separate files where possible.
+
+## Commands
+
+```bash
+cargo build -p rp-app                       # debug build (deps optimized, see [profile.dev])
+cargo test --workspace                      # unit tests (rp-core has most of them)
+cargo clippy --workspace -- -D warnings     # must be clean (CI enforces it)
+cargo fmt --all                             # rustfmt.toml: max_width 140
+cargo build --profile fast -p rp-app        # optimized without LTO, for quick perf checks
+cargo run -p make-icon                      # after editing assets/rustypad*.svg
+python3 scripts/i18n_source.py              # after adding/changing UI strings
+python3 scripts/i18n_check.py [--strict]    # translation coverage and placeholder check
+```
+
+Checking Windows-only code from Linux: `cargo check -p rp-app --target x86_64-pc-windows-gnu`
+(needs `gcc-mingw-w64-x86-64`; the MSVC target fails only because `ring` needs a C compiler).
+
+Running on Linux (development; the cloud sandbox has no display): install
+`libxkbcommon-dev libxkbcommon-x11-dev xvfb xdotool imagemagick`, then
+`Xvfb :99 &` and `DISPLAY=:99 RUSTYPAD_CONFIG_DIR=/tmp/rp target/debug/rustypad file.rs`;
+screenshot with `DISPLAY=:99 import -window root shot.png`, drive it with `xdotool`.
+`RUSTYPAD_CONFIG_DIR` keeps settings, session and recovery copies out of the real profile and makes
+a separate single-instance group.
+
+## Conventions
+
+- **Comments** say why, in plain sentences, like rustyfiles. Every module starts with a `//!`
+  paragraph explaining what it is for.
+- **UI text**: always `t!("English text")` (or `i18n::tf("… {name} …", &[("name", v)])` for
+  placeholders). English is the key. After changing text run `i18n_source.py`, then add the
+  translations to every locale (all 15 are expected to stay at 100%; `i18n_check.py --strict`).
+  Placeholders must match exactly. Product names (rustypad, rustyfiles, JSON, Mica, Windows) stay.
+- **Settings**: add the field to `rp_core::settings::Settings` with a default (the struct is
+  `#[serde(default)]`, unknown/bad keys are dropped by `parse_lenient`); change it only through
+  `crate::settings::update` (saves and applies; side effects are deferred, so it is safe inside
+  handlers) or `update_quiet` (remembered state such as zoom, window place, recent files). Add its
+  card to the right page in `settings_view.rs` with an icon and a one-line description. If
+  rustyfiles has the same option, copy its wording and icon.
+- **Commands and shortcuts**: add the command to `rp_core::keymap::COMMANDS` (action name, label,
+  group, default keys with `secondary-` for Ctrl/Cmd), the action to `actions.rs`, the handler to
+  `Workspace::render`, and a menu item if it belongs in a menu. The Actions page, the command
+  palette and menu shortcut hints pick it up automatically. Default keys must not conflict
+  (a test checks it).
+- **Never block the UI thread** with file or network I/O: use `cx.background_spawn` /
+  `cx.spawn_in(window, …)` and come back with `update_in`.
+- **Re-entrancy**: never update the entity or window you are inside of (GPUI panics, or a window
+  update silently fails). Defer with `cx.defer` when a change fans out to all windows.
+- **Look**: colours come from `theme::Palette` (rustyfiles' values); radius 8 / 6; cards on
+  `p.hover` with `p.border`; Lucide icons via `gpui_kit::assets::IconName` — a new icon must be
+  added to `icon_assets!` in `assets.rs` (only listed icons are embedded).
+- **Keep it light**: avoid new heavy dependencies; check `cargo tree -p rp-app` growth; the release
+  profile is thin LTO, `panic = "abort"`, stripped.
+
+## Release workflow
+
+1. Bump `version` in the root `Cargo.toml` (`[workspace.package]`, stays `0.x.y` for now).
+2. Commit, then tag `vX.Y.Z` (a hyphen, e.g. `v0.2.0-beta.1`, makes a beta = GitHub pre-release).
+3. Pushing the tag runs `.github/workflows/release.yml`: builds x64 and ARM64, packs with Velopack
+   (`vpk`, version pinned to the `velopack` crate), publishes Setup.exe, the portable zip and the
+   update packages to the GitHub release. ARM64 is its own Velopack channel (`win-arm64`).
+4. Installed copies check 30 s after start and every 2 h, download in the background, and apply at
+   the next start or via About › Restart and update.
+
+CI (`.github/workflows/ci.yml`) runs on pushes to main and PRs: fmt, clippy, tests and the
+translation check on Windows, release builds for x64 and ARM64, and tests on Linux (portability).
+
+## Known gaps / next steps
+
+- The find panel is gpui-component's built-in one (no regex / whole-word toggles of our own yet).
+- Per-document right-to-left reading order (Notepad's Ctrl+Right Shift) is not available: the
+  editor aligns RTL paragraphs automatically, and the UI mirrors for Arabic and Hebrew. Long wrapped
+  Arabic/Hebrew lines are misplaced by GPUI's Linux text backend; check the Windows rendering.
+- Printing is not implemented.
+- Minimap blocks are monochrome (comments tinted), not syntax-coloured.
+- The window material, tray, file associations, IFEO redirect and Velopack updates are compiled and
+  type-checked for Windows but must be verified on a real Windows machine.

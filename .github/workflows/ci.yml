@@ -1,0 +1,72 @@
+name: CI
+
+# Pull requests, pushes to main and by hand (Actions > CI > Run workflow): tests on Windows x64,
+# release builds for x64 and ARM64 (ARM64 is cross-compiled, so it is built but not tested).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Test
+        run: cargo test --workspace --locked
+      - name: Clippy
+        run: cargo clippy --workspace --locked -- -D warnings
+      - name: Translations
+        run: python scripts/i18n_check.py
+      - name: Release build (x64)
+        run: cargo build --release --locked -p rp-app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustypad-x64
+          path: |
+            target/release/rustypad.exe
+            LICENSE
+          if-no-files-found: error
+
+  build-arm64:
+    # Windows on ARM, cross-compiled on the x64 runner (ring needs clang for this target; the runner image has LLVM on its PATH)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - name: Release build (ARM64)
+        run: cargo build --release --locked --target aarch64-pc-windows-msvc -p rp-app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustypad-arm64
+          path: |
+            target/aarch64-pc-windows-msvc/release/rustypad.exe
+            LICENSE
+          if-no-files-found: error
+
+  linux:
+    # rustypad is Windows-first, but the code is kept portable for the macOS and Linux ports:
+    # the workspace must build and pass its tests on Linux too.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev
+      - name: Test
+        run: cargo test --workspace --locked

@@ -1,9 +1,9 @@
 //! Notepad's status bar: position, characters, zoom, line ending, encoding, plus the language.
 //! Each part is a button: position opens Go to line, zoom resets, the others open their menus.
 
+use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::DropdownMenu as _;
-use gpui_kit::component::{h_flex, Sizable as _};
 use gpui_kit::*;
 
 use crate::t;
@@ -11,7 +11,9 @@ use crate::theme::Palette;
 use crate::workspace::Workspace;
 
 pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
-    let Some(doc) = ws.active_doc().cloned() else { return div().into_any_element() };
+    let Some(doc) = ws.active_doc().cloned() else {
+        return div().into_any_element();
+    };
     let me = cx.entity().downgrade();
     let d = doc.read(cx);
     let e = d.editor.read(cx);
@@ -29,13 +31,17 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
     let sep = || div().w(px(1.)).h(px(14.)).bg(p.divider);
     let part = |id: &'static str, label: String| Button::new(id).ghost().xsmall().label(label);
     let pos = if selected > 0 {
-        crate::i18n::tf("Ln {line}, Col {col} ({count} selected)", &[("line", &(line + 1).to_string()), ("col", &col.to_string()), ("count", &selected.to_string())])
+        crate::i18n::tf(
+            "Ln {line}, Col {col} ({count} selected)",
+            &[("line", &(line + 1).to_string()), ("col", &col.to_string()), ("count", &selected.to_string())],
+        )
     } else {
         crate::i18n::tf("Ln {line}, Col {col}", &[("line", &(line + 1).to_string()), ("col", &col.to_string())])
     };
-    let count = if chars == 1 { t!("1 character").to_string() } else { crate::i18n::tf("{count} characters", &[("count", &chars.to_string())]) };
+    let count =
+        if chars == 1 { t!("1 character").to_string() } else { crate::i18n::tf("{count} characters", &[("count", &chars.to_string())]) };
     let (w1, w2, w3) = (me.clone(), me.clone(), me.clone());
-    h_flex()
+    crate::i18n::row()
         .h(px(28.))
         .px_2()
         .gap_1()

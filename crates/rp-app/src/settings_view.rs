@@ -7,10 +7,10 @@ use std::collections::HashSet;
 
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::dialog::DialogButtonProps;
-use gpui_kit::component::{h_flex, v_flex, Icon, WindowExt as _};
+use gpui_kit::component::{Icon, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rp_core::autosave::AutoSaveMode;
@@ -98,11 +98,13 @@ fn section(p: &Palette, title: &str) -> Row {
 }
 
 fn beside(control: AnyElement) -> Div {
-    h_flex().flex_shrink_0().max_w_full().ml_auto().child(control)
+    let d = h_flex().flex_shrink_0().max_w_full();
+    if crate::i18n::rtl() { d.mr_auto() } else { d.ml_auto() }.child(control)
 }
 
 fn card_body(p: &Palette, icon: L, title: &str, desc: Option<&str>, control: Option<AnyElement>) -> Div {
-    h_flex()
+    let rtl = crate::i18n::rtl();
+    crate::i18n::row()
         .min_h(px(64.))
         .px_4()
         .py_3()
@@ -111,7 +113,7 @@ fn card_body(p: &Palette, icon: L, title: &str, desc: Option<&str>, control: Opt
         .items_center()
         .flex_wrap()
         .child(
-            h_flex()
+            crate::i18n::row()
                 .flex_1()
                 .min_w(px(WORDS_MIN + 34.))
                 .gap_4()
@@ -122,6 +124,7 @@ fn card_body(p: &Palette, icon: L, title: &str, desc: Option<&str>, control: Opt
                         .flex_1()
                         .min_w_0()
                         .gap_0p5()
+                        .when(rtl, |d| d.items_end())
                         .child(div().text_sm().child(title.to_string()))
                         .children(desc.map(|d| div().text_xs().text_color(p.text_secondary).child(d.to_string()))),
                 ),
@@ -155,10 +158,26 @@ fn card_with_notes(p: &Palette, icon: L, title: &str, desc: Option<&str>, contro
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 /// A card that opens to show child settings (its state kept per `key`).
-fn expander(key: &'static str, p: &Palette, icon: L, title: &str, desc: Option<&str>, control: Option<AnyElement>, children: Vec<(String, Option<String>, AnyElement)>, cx: &mut App) -> Row {
+fn expander(
+    key: &'static str,
+    p: &Palette,
+    icon: L,
+    title: &str,
+    desc: Option<&str>,
+    control: Option<AnyElement>,
+    children: Vec<(String, Option<String>, AnyElement)>,
+    cx: &mut App,
+) -> Row {
     let open = ui(cx).open.contains(key);
-    let chevron = div().size(px(28.)).flex().items_center().justify_center().rounded(theme::RADIUS_SM).child(Icon::new(if open { L::ChevronUp } else { L::ChevronDown }).size(px(14.)));
+    let chevron = div()
+        .size(px(28.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(theme::RADIUS_SM)
+        .child(Icon::new(if open { L::ChevronUp } else { L::ChevronDown }).size(px(14.)));
     let control = control.map(|c| div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(c));
     let header = h_flex().gap_2().items_center().children(control).child(chevron).into_any_element();
     let mut words = String::new();
@@ -186,17 +205,19 @@ fn expander(key: &'static str, p: &Palette, icon: L, title: &str, desc: Option<&
     let el = shell(p)
         .child(body)
         .when(open, |d| {
-            d.child(div().h(px(1.)).bg(pp.divider)).child(v_flex().py_1().children(children.into_iter().map(|(t, desc, c)| sub(&pp, &t, desc.as_deref(), c))))
+            d.child(div().h(px(1.)).bg(pp.divider))
+                .child(v_flex().py_1().children(children.into_iter().map(|(t, desc, c)| sub(&pp, &t, desc.as_deref(), c))))
         })
         .into_any_element();
     Row { title: title.to_string(), desc: Some(format!("{} {words}", desc.unwrap_or(""))), el, section: false }
 }
 
 fn sub(p: &Palette, title: &str, desc: Option<&str>, control: AnyElement) -> AnyElement {
-    h_flex()
+    let rtl = crate::i18n::rtl();
+    crate::i18n::row()
         .min_h(px(48.))
-        .pl(px(56.))
-        .pr_4()
+        .when(!rtl, |d| d.pl(px(56.)).pr_4())
+        .when(rtl, |d| d.pr(px(56.)).pl_4())
         .py_2()
         .gap_x_4()
         .gap_y_2()
@@ -222,7 +243,13 @@ fn link_row(p: &Palette, id: &'static str, icon: L, title: &str, desc: Option<&s
             .cursor_pointer()
             .hover(|s| s.bg(p.pressed))
             .on_click(move |_, window, cx| run(window, cx))
-            .child(card_body(p, icon, title, desc, Some(Icon::new(L::SquareArrowOutUpRight).size(px(14.)).text_color(p.text_secondary).into_any_element())))
+            .child(card_body(
+                p,
+                icon,
+                title,
+                desc,
+                Some(Icon::new(L::SquareArrowOutUpRight).size(px(14.)).text_color(p.text_secondary).into_any_element()),
+            ))
             .into_any_element(),
         section: false,
     }
@@ -261,7 +288,13 @@ fn sw(id: &'static str, p: &Palette, on: bool, set: fn(&mut Settings, bool)) -> 
 }
 
 /// A field showing the current value; clicking opens the choices.
-fn dropdown<T: Copy + PartialEq + 'static>(id: &'static str, p: &Palette, current: T, options: Vec<(T, String)>, set: fn(&mut Settings, T)) -> AnyElement {
+fn dropdown<T: Copy + PartialEq + 'static>(
+    id: &'static str,
+    p: &Palette,
+    current: T,
+    options: Vec<(T, String)>,
+    set: fn(&mut Settings, T),
+) -> AnyElement {
     let label = options.iter().find(|(v, _)| *v == current).map(|(_, l)| l.clone()).unwrap_or_default();
     select_field(id, p, label, move |menu| {
         let mut menu = menu;
@@ -272,7 +305,12 @@ fn dropdown<T: Copy + PartialEq + 'static>(id: &'static str, p: &Palette, curren
     })
 }
 
-fn select_field(id: &'static str, p: &Palette, label: String, build: impl Fn(gpui_kit::component::menu::PopupMenu) -> gpui_kit::component::menu::PopupMenu + 'static) -> AnyElement {
+fn select_field(
+    id: &'static str,
+    p: &Palette,
+    label: String,
+    build: impl Fn(gpui_kit::component::menu::PopupMenu) -> gpui_kit::component::menu::PopupMenu + 'static,
+) -> AnyElement {
     let field = Button::new(id)
         .ghost()
         .child(
@@ -295,7 +333,12 @@ fn select_field(id: &'static str, p: &Palette, label: String, build: impl Fn(gpu
     field.dropdown_menu(move |menu, _, _| build(menu.scrollable(true).max_h(px(420.)))).into_any_element()
 }
 
-fn button(id: impl Into<ElementId>, p: &Palette, label: impl Into<SharedString>, run: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+fn button(
+    id: impl Into<ElementId>,
+    p: &Palette,
+    label: impl Into<SharedString>,
+    run: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
     div()
         .id(id)
         .h(px(32.))
@@ -316,7 +359,17 @@ fn button(id: impl Into<ElementId>, p: &Palette, label: impl Into<SharedString>,
         .into_any_element()
 }
 
-fn number(id: &'static str, p: &Palette, value: u32, step: u32, min: u32, max: u32, suffix: &'static str, set: fn(&mut Settings, u32)) -> AnyElement {
+#[allow(clippy::too_many_arguments)]
+fn number(
+    id: &'static str,
+    p: &Palette,
+    value: u32,
+    step: u32,
+    min: u32,
+    max: u32,
+    suffix: &'static str,
+    set: fn(&mut Settings, u32),
+) -> AnyElement {
     let b = |id2: &'static str, label: &'static str, v: u32| {
         div()
             .id(id2)
@@ -372,13 +425,21 @@ fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
             L::Power,
             t!("Startup settings"),
             Some(t!("What a start without files to open shows.")),
-            dropdown("startup", p, s.startup, vec![(StartupPref::Continue, t!("Continue where you left off").into()), (StartupPref::NewTab, t!("Open a new tab").into())], |s, v| s.startup = v),
+            dropdown(
+                "startup",
+                p,
+                s.startup,
+                vec![(StartupPref::Continue, t!("Continue where you left off").into()), (StartupPref::NewTab, t!("Open a new tab").into())],
+                |s, v| s.startup = v,
+            ),
         ),
         card(
             p,
             L::RotateCcw,
             t!("Recover unsaved changes"),
-            Some(t!("Unsaved text and untitled tabs are kept and come back after a restart, without asking at close. Off: closing asks to save.")),
+            Some(t!(
+                "Unsaved text and untitled tabs are kept and come back after a restart, without asking at close. Off: closing asks to save."
+            )),
             sw("recover", p, s.recover_unsaved, |s, v| s.recover_unsaved = v),
         ),
         card(
@@ -386,9 +447,21 @@ fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
             L::AppWindow,
             t!("Files opened from other programs"),
             Some(t!("Explorer, rustyfiles and the command line open files in the window you used last, or in a window of their own.")),
-            dropdown("open-in", p, s.open_files_in, vec![(OpenFilesIn::NewTab, t!("In a new tab").into()), (OpenFilesIn::NewWindow, t!("In a new window").into())], |s, v| s.open_files_in = v),
+            dropdown(
+                "open-in",
+                p,
+                s.open_files_in,
+                vec![(OpenFilesIn::NewTab, t!("In a new tab").into()), (OpenFilesIn::NewWindow, t!("In a new window").into())],
+                |s, v| s.open_files_in = v,
+            ),
         ),
-        card(p, L::SquarePlus, t!("Always switch to the newly opened tab"), None, sw("focus-tab", p, s.focus_new_tab, |s, v| s.focus_new_tab = v)),
+        card(
+            p,
+            L::SquarePlus,
+            t!("Always switch to the newly opened tab"),
+            None,
+            sw("focus-tab", p, s.focus_new_tab, |s, v| s.focus_new_tab = v),
+        ),
         card(
             p,
             L::Clock,
@@ -401,7 +474,12 @@ fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
 
 fn backdrop_card(p: &Palette, s: &Settings) -> Row {
     let choices = if theme::materials_available() {
-        vec![(BackdropPref::Mica, "Mica".into()), (BackdropPref::MicaAlt, "Mica Alt".into()), (BackdropPref::Acrylic, t!("Acrylic").into()), (BackdropPref::Solid, t!("Solid").into())]
+        vec![
+            (BackdropPref::Mica, "Mica".into()),
+            (BackdropPref::MicaAlt, "Mica Alt".into()),
+            (BackdropPref::Acrylic, t!("Acrylic").into()),
+            (BackdropPref::Solid, t!("Solid").into()),
+        ]
     } else {
         vec![(BackdropPref::Solid, t!("Solid").into())]
     };
@@ -438,12 +516,9 @@ fn accent_card(p: &Palette, s: &Settings) -> Row {
             .hover(|d| d.bg(p.pressed))
             .child(label)
     };
-    let mut row = h_flex()
-        .flex_wrap()
-        .gap_2()
-        .items_center()
-        .justify_end()
-        .child(chip("accent-windows", t!("Windows' color"), current.is_none(), p).on_click(|_, _, cx| cfg::update(cx, |s| s.accent_color.clear())));
+    let mut row = h_flex().flex_wrap().gap_2().items_center().justify_end().child(
+        chip("accent-windows", t!("Windows' color"), current.is_none(), p).on_click(|_, _, cx| cfg::update(cx, |s| s.accent_color.clear())),
+    );
     for (i, c) in ACCENT_CHOICES.into_iter().enumerate() {
         let on = current == Some(c);
         row = row.child(
@@ -460,7 +535,9 @@ fn accent_card(p: &Palette, s: &Settings) -> Row {
     }
     let custom = current.is_some_and(|c| !ACCENT_CHOICES.contains(&c));
     let shown = s.accent_color.clone();
-    row = row.child(chip("accent-own", t!("My own color…"), custom, p).on_click(move |_, window, cx| own_color_dialog(shown.clone(), window, cx)));
+    row = row.child(
+        chip("accent-own", t!("My own color…"), custom, p).on_click(move |_, window, cx| own_color_dialog(shown.clone(), window, cx)),
+    );
     card(
         p,
         L::Palette,
@@ -481,7 +558,12 @@ fn own_color_dialog(current: String, window: &mut Window, cx: &mut App) {
         dialog
             .title(t!("Accent color"))
             .w(px(380.))
-            .child(v_flex().gap_2().child(div().text_sm().child(t!("Write the color as #RRGGBB, for example #F7630C."))).child(Input::new(&input)))
+            .child(
+                v_flex()
+                    .gap_2()
+                    .child(div().text_sm().child(t!("Write the color as #RRGGBB, for example #F7630C.")))
+                    .child(Input::new(&input)),
+            )
             .button_props(DialogButtonProps::default().ok_text(t!("Save")).cancel_text(t!("Cancel")).show_cancel(true))
             .on_ok(move |_, _, cx| {
                 let v = input2.read(cx).value().to_string();
@@ -507,7 +589,12 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
                 "theme",
                 p,
                 s.theme,
-                vec![(ThemePref::System, t!("Use system setting").into()), (ThemePref::Light, t!("Light").into()), (ThemePref::Dark, t!("Dark").into()), (ThemePref::Black, t!("Black (OLED)").into())],
+                vec![
+                    (ThemePref::System, t!("Use system setting").into()),
+                    (ThemePref::Light, t!("Light").into()),
+                    (ThemePref::Dark, t!("Dark").into()),
+                    (ThemePref::Black, t!("Black (OLED)").into()),
+                ],
                 |s, v| s.theme = v,
             ),
         ),
@@ -536,7 +623,13 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
         L::Activity,
         t!("Animations"),
         Some(t!("Short transitions when tabs open and close. Never delays anything.")),
-        dropdown("anim", p, s.animations, vec![(AnimPref::System, t!("Follow Windows").into()), (AnimPref::On, t!("On").into()), (AnimPref::Off, t!("Off").into())], |s, v| s.animations = v),
+        dropdown(
+            "anim",
+            p,
+            s.animations,
+            vec![(AnimPref::System, t!("Follow Windows").into()), (AnimPref::On, t!("On").into()), (AnimPref::Off, t!("Off").into())],
+            |s, v| s.animations = v,
+        ),
     ));
     v.push(card(
         p,
@@ -545,8 +638,20 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
         Some(t!("The tab strip gets thinner. Icons and text stay the same size.")),
         sw("compact", p, s.compact_window, |s, v| s.compact_window = v),
     ));
-    v.push(card(p, L::Menu, t!("Menu bar"), Some(t!("File, Edit and View under the tabs, as in Notepad.")), sw("menu-bar", p, s.menu_bar, |s, v| s.menu_bar = v)));
-    v.push(card(p, L::PanelBottom, t!("Status bar"), Some(t!("Position, characters, zoom, line ending, encoding and language.")), sw("status-bar", p, s.status_bar, |s, v| s.status_bar = v)));
+    v.push(card(
+        p,
+        L::Menu,
+        t!("Menu bar"),
+        Some(t!("File, Edit and View under the tabs, as in Notepad.")),
+        sw("menu-bar", p, s.menu_bar, |s, v| s.menu_bar = v),
+    ));
+    v.push(card(
+        p,
+        L::PanelBottom,
+        t!("Status bar"),
+        Some(t!("Position, characters, zoom, line ending, encoding and language.")),
+        sw("status-bar", p, s.status_bar, |s, v| s.status_bar = v),
+    ));
     v.push(card(p, L::ChevronsUpDown, t!("Smooth scrolling"), None, sw("smooth", p, s.smooth_scroll, |s, v| s.smooth_scroll = v)));
     v
 }
@@ -575,22 +680,65 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
         menu
     });
     let minimap_children = vec![
-        (t!("Only when the file needs a scrollbar").to_string(), Some(t!("Shows only while the document is longer than the window.").to_string()), sw("mm-scroll", p, s.minimap_only_with_scrollbar, |s, v| s.minimap_only_with_scrollbar = v)),
+        (
+            t!("Only when the file needs a scrollbar").to_string(),
+            Some(t!("Shows only while the document is longer than the window.").to_string()),
+            sw("mm-scroll", p, s.minimap_only_with_scrollbar, |s, v| s.minimap_only_with_scrollbar = v),
+        ),
         (
             t!("Click on the minimap").to_string(),
             Some(t!("What a click (not a drag) does. Dragging the marked part always scrolls.").to_string()),
-            dropdown("mm-click", p, s.minimap_click, vec![(MinimapClick::Line, t!("Jump to the clicked line").into()), (MinimapClick::Proportional, t!("Jump to the same part of the file").into())], |s, v| s.minimap_click = v),
+            dropdown(
+                "mm-click",
+                p,
+                s.minimap_click,
+                vec![
+                    (MinimapClick::Line, t!("Jump to the clicked line").into()),
+                    (MinimapClick::Proportional, t!("Jump to the same part of the file").into()),
+                ],
+                |s, v| s.minimap_click = v,
+            ),
         ),
     ];
     vec![
         section(p, t!("Text")),
         card(p, L::Type, t!("Font"), Some(t!("Cascadia Mono by default.")), font_field),
-        card(p, L::ALargeSmall, t!("Font size"), None, number("font-size", p, s.font_size as u32, 1, 6, 72, " pt", |s, v| s.font_size = v as f32)),
-        card(p, L::TextWrap, t!("Word wrap"), Some(t!("Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).")), sw("wrap", p, s.word_wrap, |s, v| s.word_wrap = v)),
-        card(p, L::Pilcrow, t!("Show whitespace"), Some(t!("Spaces and tabs are drawn as faint dots and arrows.")), sw("ws", p, s.show_whitespace, |s, v| s.show_whitespace = v)),
+        card(
+            p,
+            L::ALargeSmall,
+            t!("Font size"),
+            None,
+            number("font-size", p, s.font_size as u32, 1, 6, 72, " pt", |s, v| s.font_size = v as f32),
+        ),
+        card(
+            p,
+            L::TextWrap,
+            t!("Word wrap"),
+            Some(t!("Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).")),
+            sw("wrap", p, s.word_wrap, |s, v| s.word_wrap = v),
+        ),
+        card(
+            p,
+            L::Pilcrow,
+            t!("Show whitespace"),
+            Some(t!("Spaces and tabs are drawn as faint dots and arrows.")),
+            sw("ws", p, s.show_whitespace, |s, v| s.show_whitespace = v),
+        ),
         section(p, t!("Code")),
-        card(p, L::Highlighter, t!("Syntax highlighting"), Some(t!("Colors keywords, strings, numbers and comments in over 150 languages, picked from the file's name or first line.")), sw("syntax", p, s.syntax_highlighting, |s, v| s.syntax_highlighting = v)),
-        card(p, L::ListOrdered, t!("Line numbers"), Some(t!("A column of line numbers on the left. With word wrap, only the first row of a line is numbered.")), sw("ln", p, s.line_numbers, |s, v| s.line_numbers = v)),
+        card(
+            p,
+            L::Highlighter,
+            t!("Syntax highlighting"),
+            Some(t!("Colors keywords, strings, numbers and comments in over 150 languages, picked from the file's name or first line.")),
+            sw("syntax", p, s.syntax_highlighting, |s, v| s.syntax_highlighting = v),
+        ),
+        card(
+            p,
+            L::ListOrdered,
+            t!("Line numbers"),
+            Some(t!("A column of line numbers on the left. With word wrap, only the first row of a line is numbered.")),
+            sw("ln", p, s.line_numbers, |s, v| s.line_numbers = v),
+        ),
         card(
             p,
             L::Bold,
@@ -600,23 +748,105 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
                 "ln-style",
                 p,
                 s.line_number_highlight,
-                vec![(LineNumberHighlight::None, t!("None").into()), (LineNumberHighlight::Bold, t!("Bold").into()), (LineNumberHighlight::Underline, t!("Underline").into()), (LineNumberHighlight::Both, t!("Underline and bold").into())],
+                vec![
+                    (LineNumberHighlight::None, t!("None").into()),
+                    (LineNumberHighlight::Bold, t!("Bold").into()),
+                    (LineNumberHighlight::Underline, t!("Underline").into()),
+                    (LineNumberHighlight::Both, t!("Underline and bold").into()),
+                ],
                 |s, v| s.line_number_highlight = v,
             ),
         ),
-        card(p, L::RectangleHorizontal, t!("Highlight the current line"), Some(t!("A faint band behind the line the cursor is on, also when the editor is not focused.")), sw("cur-line", p, s.highlight_current_line, |s, v| s.highlight_current_line = v)),
-        card(p, L::GitCompare, t!("Change markers"), Some(t!("Colors the edge of the line numbers next to every line you added, changed or removed since the file was opened or saved.")), sw("markers", p, s.change_markers, |s, v| s.change_markers = v)),
-        card(p, L::TextQuote, t!("Indent guides"), Some(t!("Faint vertical lines inside the indentation, one per level.")), sw("guides", p, s.indent_guides, |s, v| s.indent_guides = v)),
-        card(p, L::FoldVertical, t!("Folding"), Some(t!("Arrows next to the line numbers fold blocks of code away.")), sw("fold", p, s.folding, |s, v| s.folding = v)),
-        expander("minimap", p, L::Map, t!("Minimap"), Some(t!("An overview of the whole file beside the scrollbar. Click to jump, drag to scroll.")), Some(sw("minimap", p, s.minimap, |s, v| s.minimap = v)), minimap_children, cx),
-        card(p, L::Eye, t!("Preview"), Some(t!("A live view beside the editor: Markdown rendered, CSV and TSV as a table, JSON as a tree.")), sw("preview", p, s.preview, |s, v| s.preview = v)),
+        card(
+            p,
+            L::RectangleHorizontal,
+            t!("Highlight the current line"),
+            Some(t!("A faint band behind the line the cursor is on, also when the editor is not focused.")),
+            sw("cur-line", p, s.highlight_current_line, |s, v| s.highlight_current_line = v),
+        ),
+        card(
+            p,
+            L::GitCompare,
+            t!("Change markers"),
+            Some(t!(
+                "Colors the edge of the line numbers next to every line you added, changed or removed since the file was opened or saved."
+            )),
+            sw("markers", p, s.change_markers, |s, v| s.change_markers = v),
+        ),
+        card(
+            p,
+            L::TextQuote,
+            t!("Indent guides"),
+            Some(t!("Faint vertical lines inside the indentation, one per level.")),
+            sw("guides", p, s.indent_guides, |s, v| s.indent_guides = v),
+        ),
+        card(
+            p,
+            L::FoldVertical,
+            t!("Folding"),
+            Some(t!("Arrows next to the line numbers fold blocks of code away.")),
+            sw("fold", p, s.folding, |s, v| s.folding = v),
+        ),
+        expander(
+            "minimap",
+            p,
+            L::Map,
+            t!("Minimap"),
+            Some(t!("An overview of the whole file beside the scrollbar. Click to jump, drag to scroll.")),
+            Some(sw("minimap", p, s.minimap, |s, v| s.minimap = v)),
+            minimap_children,
+            cx,
+        ),
+        card(
+            p,
+            L::Eye,
+            t!("Preview"),
+            Some(t!("A live view beside the editor: Markdown rendered, CSV and TSV as a table, JSON as a tree.")),
+            sw("preview", p, s.preview, |s, v| s.preview = v),
+        ),
         section(p, t!("Typing")),
-        card(p, L::ListIndentIncrease, t!("Tab size"), Some(t!("Columns per indent level.")), number("tab-size", p, s.tab_size as u32, 1, 1, 16, "", |s, v| s.tab_size = v as u8)),
-        card(p, L::Space, t!("Insert spaces"), Some(t!("Tab inserts spaces instead of a tab character.")), sw("spaces", p, s.insert_spaces, |s, v| s.insert_spaces = v)),
-        card(p, L::ScanText, t!("Detect indentation"), Some(t!("Works out tabs or spaces, and the indent width, from each file.")), sw("detect-indent", p, s.detect_indentation, |s, v| s.detect_indentation = v)),
-        card(p, L::Braces, t!("Close brackets and quotes"), Some(t!("Typing an opening bracket or quote adds the closing one.")), sw("auto-close", p, s.auto_close_brackets, |s, v| s.auto_close_brackets = v)),
-        card(p, L::CornerDownRight, t!("Smart indent"), Some(t!("A new line starts at the indentation of the one above, one level deeper after an opening bracket.")), sw("smart-indent", p, s.smart_indent, |s, v| s.smart_indent = v)),
-        card(p, L::ArrowDownToLine, t!("Scroll beyond the last line"), None, sw("beyond", p, s.scroll_beyond_last_line, |s, v| s.scroll_beyond_last_line = v)),
+        card(
+            p,
+            L::ListIndentIncrease,
+            t!("Tab size"),
+            Some(t!("Columns per indent level.")),
+            number("tab-size", p, s.tab_size as u32, 1, 1, 16, "", |s, v| s.tab_size = v as u8),
+        ),
+        card(
+            p,
+            L::Space,
+            t!("Insert spaces"),
+            Some(t!("Tab inserts spaces instead of a tab character.")),
+            sw("spaces", p, s.insert_spaces, |s, v| s.insert_spaces = v),
+        ),
+        card(
+            p,
+            L::ScanText,
+            t!("Detect indentation"),
+            Some(t!("Works out tabs or spaces, and the indent width, from each file.")),
+            sw("detect-indent", p, s.detect_indentation, |s, v| s.detect_indentation = v),
+        ),
+        card(
+            p,
+            L::Braces,
+            t!("Close brackets and quotes"),
+            Some(t!("Typing an opening bracket or quote adds the closing one.")),
+            sw("auto-close", p, s.auto_close_brackets, |s, v| s.auto_close_brackets = v),
+        ),
+        card(
+            p,
+            L::CornerDownRight,
+            t!("Smart indent"),
+            Some(t!("A new line starts at the indentation of the one above, one level deeper after an opening bracket.")),
+            sw("smart-indent", p, s.smart_indent, |s, v| s.smart_indent = v),
+        ),
+        card(
+            p,
+            L::ArrowDownToLine,
+            t!("Scroll beyond the last line"),
+            None,
+            sw("beyond", p, s.scroll_beyond_last_line, |s, v| s.scroll_beyond_last_line = v),
+        ),
         card(
             p,
             L::Gauge,
@@ -635,11 +865,15 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             "autosave-delay",
             p,
             s.autosave_delay_ms,
-            [500u32, 1000, 2000, 5000, 10000, 30000, 60000].into_iter().map(|ms| (ms, if ms < 1000 { format!("{ms} ms") } else { format!("{} s", ms / 1000) })).collect(),
+            [500u32, 1000, 2000, 5000, 10000, 30000, 60000]
+                .into_iter()
+                .map(|ms| (ms, if ms < 1000 { format!("{ms} ms") } else { format!("{} s", ms / 1000) }))
+                .collect(),
             |s, v| s.autosave_delay_ms = v,
         ),
     )];
-    let enc_choices: Vec<(TextEncoding, String)> = TextEncoding::choices().into_iter().take(4).map(|e| (e, crate::menus::encoding_label(e))).collect();
+    let enc_choices: Vec<(TextEncoding, String)> =
+        TextEncoding::choices().into_iter().take(4).map(|e| (e, crate::menus::encoding_label(e))).collect();
     let assoc_on = rp_win::assoc::is_registered();
     let notepad_on = rp_win::notepad::is_redirected();
     let mut v = vec![
@@ -649,7 +883,9 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             p,
             L::Timer,
             t!("Auto Save"),
-            Some(t!("Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.")),
+            Some(t!(
+                "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead."
+            )),
             Some(dropdown(
                 "autosave",
                 p,
@@ -665,12 +901,44 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             delay_children,
             cx,
         ),
-        card(p, L::Eraser, t!("Trim trailing whitespace on save"), None, sw("trim", p, s.trim_trailing_whitespace, |s, v| s.trim_trailing_whitespace = v)),
-        card(p, L::CornerDownLeft, t!("End files with a new line on save"), None, sw("final-nl", p, s.insert_final_newline, |s, v| s.insert_final_newline = v)),
-        card(p, L::RefreshCw, t!("Reload files changed by other programs"), Some(t!("When there are no unsaved changes here. With unsaved changes you are asked.")), sw("reload", p, s.reload_changed_files, |s, v| s.reload_changed_files = v)),
+        card(
+            p,
+            L::Eraser,
+            t!("Trim trailing whitespace on save"),
+            None,
+            sw("trim", p, s.trim_trailing_whitespace, |s, v| s.trim_trailing_whitespace = v),
+        ),
+        card(
+            p,
+            L::CornerDownLeft,
+            t!("End files with a new line on save"),
+            None,
+            sw("final-nl", p, s.insert_final_newline, |s, v| s.insert_final_newline = v),
+        ),
+        card(
+            p,
+            L::RefreshCw,
+            t!("Reload files changed by other programs"),
+            Some(t!("When there are no unsaved changes here. With unsaved changes you are asked.")),
+            sw("reload", p, s.reload_changed_files, |s, v| s.reload_changed_files = v),
+        ),
         section(p, t!("New documents")),
-        card(p, L::Binary, t!("Encoding"), Some(t!("Used for new documents. Opened files keep the encoding they are in.")), dropdown("def-enc", p, s.default_encoding, enc_choices, |s, v| s.default_encoding = v)),
-        card(p, L::TextWrap, t!("Line ending"), Some(t!("Used for new documents. Opened files keep their own.")), dropdown("def-eol", p, s.default_eol, Eol::ALL.iter().map(|e| (*e, e.display_name().to_string())).collect(), |s, v| s.default_eol = v)),
+        card(
+            p,
+            L::Binary,
+            t!("Encoding"),
+            Some(t!("Used for new documents. Opened files keep the encoding they are in.")),
+            dropdown("def-enc", p, s.default_encoding, enc_choices, |s, v| s.default_encoding = v),
+        ),
+        card(
+            p,
+            L::TextWrap,
+            t!("Line ending"),
+            Some(t!("Used for new documents. Opened files keep their own.")),
+            dropdown("def-eol", p, s.default_eol, Eol::ALL.iter().map(|e| (*e, e.display_name().to_string())).collect(), |s, v| {
+                s.default_eol = v
+            }),
+        ),
         section(p, t!("Windows")),
     ];
     v.push(card(
@@ -739,11 +1007,22 @@ fn actions_page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             if group.is_some() {
                 all.push(std::mem::replace(&mut grid, div().px_4().py_3().flex().flex_wrap().gap_x_6().gap_y_0p5()));
             }
-            all.push(div().px_4().pt_3().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(p.text_secondary).child(crate::i18n::t(cmd.group.label())));
+            all.push(
+                div()
+                    .px_4()
+                    .pt_3()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text_secondary)
+                    .child(crate::i18n::t(cmd.group.label())),
+            );
             group = Some(cmd.group);
         }
         let custom = s.keybindings.contains_key(cmd.action);
-        let clash = conflicts.get(cmd.action).and_then(|o| rp_core::keymap::command(o)).map(|o| format!("{} {}", t!("Same shortcut:"), crate::i18n::t(o.label)));
+        let clash = conflicts
+            .get(cmd.action)
+            .and_then(|o| rp_core::keymap::command(o))
+            .map(|o| format!("{} {}", t!("Same shortcut:"), crate::i18n::t(o.label)));
         let waiting = capturing == Some(cmd.action);
         let shown: SharedString = if waiting {
             t!("Press keys…").into()
@@ -797,7 +1076,9 @@ fn actions_page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
                                 })
                                 .child(shown),
                         )
-                        .when_some(clash.filter(|_| !waiting), |d, tip| d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)))
+                        .when_some(clash.filter(|_| !waiting), |d, tip| {
+                            d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
+                        })
                         .when(custom && !waiting, |d| {
                             d.child(
                                 div()
@@ -843,7 +1124,9 @@ fn actions_page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
 
 /// A keystroke typed while a command waits for its keys.
 fn capture_key(ev: &KeyDownEvent, window: &mut Window, cx: &mut App) -> bool {
-    let Some(action) = ui(cx).capturing else { return false };
+    let Some(action) = ui(cx).capturing else {
+        return false;
+    };
     let k = &ev.keystroke;
     if matches!(k.key.as_str(), "control" | "shift" | "alt" | "platform" | "function" | "") {
         return true;
@@ -910,14 +1193,23 @@ fn advanced(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
         L::RotateCcw,
         t!("Reset all settings"),
         Some(t!("Every setting goes back to its default. Open tabs and unsaved text are kept.")),
-        button("reset-all", p, t!("Reset"), |_, cx| cfg::update(cx, |s| *s = Settings { recent_files: s.recent_files.clone(), window: s.window, ..Settings::default() })),
+        button("reset-all", p, t!("Reset"), |_, cx| {
+            cfg::update(cx, |s| *s = Settings { recent_files: s.recent_files.clone(), window: s.window, ..Settings::default() })
+        }),
     ));
-    v.push(link_row(p, "open-data", L::FolderOpen, t!("Open log and settings folder"), rp_core::paths::local_dir().map(|d| d.display().to_string()).as_deref(), |_, _| {
-        if let Some(d) = rp_core::paths::local_dir() {
-            let _ = std::fs::create_dir_all(&d);
-            rp_win::system::open_url(&d.display().to_string());
-        }
-    }));
+    v.push(link_row(
+        p,
+        "open-data",
+        L::FolderOpen,
+        t!("Open log and settings folder"),
+        rp_core::paths::local_dir().map(|d| d.display().to_string()).as_deref(),
+        |_, _| {
+            if let Some(d) = rp_core::paths::local_dir() {
+                let _ = std::fs::create_dir_all(&d);
+                rp_win::system::open_url(&d.display().to_string());
+            }
+        },
+    ));
     v
 }
 
@@ -926,10 +1218,10 @@ fn export_settings(cx: &mut App) {
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(std::path::PathBuf::from).unwrap_or_default();
     let rx = cx.prompt_for_new_path(&home, Some("rustypad-settings.toml"));
     cx.background_spawn(async move {
-        if let Ok(Ok(Some(path))) = rx.await {
-            if let Err(e) = std::fs::write(&path, toml) {
-                log::error!("export settings: {e}");
-            }
+        if let Ok(Ok(Some(path))) = rx.await
+            && let Err(e) = std::fs::write(&path, toml)
+        {
+            log::error!("export settings: {e}");
         }
     })
     .detach();
@@ -938,9 +1230,13 @@ fn export_settings(cx: &mut App) {
 fn import_settings(cx: &mut App) {
     let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
     cx.spawn(async move |cx| {
-        let Ok(Ok(Some(paths))) = rx.await else { return };
+        let Ok(Ok(Some(paths))) = rx.await else {
+            return;
+        };
         let Some(path) = paths.first() else { return };
-        let Ok(text) = std::fs::read_to_string(path) else { return };
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return;
+        };
         let imported = Settings::parse_lenient(&text);
         cx.update(|cx| cfg::update(cx, |s| *s = imported));
     })
@@ -985,9 +1281,16 @@ fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
                                 .min_w_0()
                                 .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child("rustypad"))
                                 .child(div().text_xs().text_color(p.text_secondary).child(version))
-                                .child(div().text_xs().text_color(p.text_secondary).child(t!("A fast text editor with syntax highlighting, the companion of rustyfiles."))),
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(p.text_secondary)
+                                        .child(t!("A fast text editor with syntax highlighting, the companion of rustyfiles.")),
+                                ),
                         )
-                        .child(button("copy-ver", p, t!("Copy"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(format!("rustypad {ver2}"))))),
+                        .child(button("copy-ver", p, t!("Copy"), move |_, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(format!("rustypad {ver2}")))
+                        })),
                 )
                 .into_any_element(),
             section: false,
@@ -1007,16 +1310,31 @@ fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             Some(if crate::installer::is_beta(env!("CARGO_PKG_VERSION")) && !s.beta_updates {
                 t!("This copy is a beta version: it takes the next betas with the switch off too, and moves to the release when it is out.")
             } else {
-                t!("Versions that are tried before a release: new things arrive early, and so may bugs. With this off, only releases are downloaded.")
+                t!(
+                    "Versions that are tried before a release: new things arrive early, and so may bugs. With this off, only releases are downloaded."
+                )
             }),
             sw("beta-upd", p, s.beta_updates, |s, v| s.beta_updates = v),
         ),
         section(p, "GitHub"),
-        link_row(p, "gh-star", L::Star, t!("Star it on GitHub"), Some(t!("If rustypad is useful to you, it helps others find it.")), |_, _| rp_win::system::open_url(rp_core::REPO_URL)),
-        link_row(p, "gh-issue", L::MessageSquare, t!("Report a bug or suggest something"), None, |_, _| rp_win::system::open_url(&format!("{}/issues/new", rp_core::REPO_URL))),
-        link_row(p, "gh-notes", L::ScrollText, t!("Release notes"), None, |_, _| rp_win::system::open_url(&format!("{}/releases", rp_core::REPO_URL))),
+        link_row(
+            p,
+            "gh-star",
+            L::Star,
+            t!("Star it on GitHub"),
+            Some(t!("If rustypad is useful to you, it helps others find it.")),
+            |_, _| rp_win::system::open_url(rp_core::REPO_URL),
+        ),
+        link_row(p, "gh-issue", L::MessageSquare, t!("Report a bug or suggest something"), None, |_, _| {
+            rp_win::system::open_url(&format!("{}/issues/new", rp_core::REPO_URL))
+        }),
+        link_row(p, "gh-notes", L::ScrollText, t!("Release notes"), None, |_, _| {
+            rp_win::system::open_url(&format!("{}/releases", rp_core::REPO_URL))
+        }),
         section(p, t!("Companion")),
-        link_row(p, "rustyfiles", L::FolderOpen, "rustyfiles", Some(t!("The fast file manager rustypad is made to go with.")), |_, _| rp_win::system::open_url("https://rustyfiles.com")),
+        link_row(p, "rustyfiles", L::FolderOpen, "rustyfiles", Some(t!("The fast file manager rustypad is made to go with.")), |_, _| {
+            rp_win::system::open_url("https://rustyfiles.com")
+        }),
         section(p, t!("Open source")),
     ];
     let _ = pp;
@@ -1037,7 +1355,9 @@ fn update_card(p: &Palette) -> Row {
         State::Failed(e) => format!("{} {e}", t!("Could not check:")),
     };
     let control = match state {
-        State::NotInstalled => button("upd-web", p, t!("Releases page"), |_, _| rp_win::system::open_url(&format!("{}/releases", rp_core::REPO_URL))),
+        State::NotInstalled => {
+            button("upd-web", p, t!("Releases page"), |_, _| rp_win::system::open_url(&format!("{}/releases", rp_core::REPO_URL)))
+        }
         State::Ready(_) => button("upd-restart", p, t!("Restart and update"), |_, cx| crate::installer::restart_to_update(cx)),
         State::Checking | State::Downloading(..) => div().into_any_element(),
         _ => button("upd-check", p, t!("Check for updates"), |window, cx| {
@@ -1060,7 +1380,9 @@ fn update_card(p: &Palette) -> Row {
             .relative()
             .overflow_hidden()
             .when(ready, |d| d.border_color(p.accent.opacity(0.6)).bg(p.accent.opacity(0.10)))
-            .when_some(pct, |d, pct| d.child(div().absolute().top_0().bottom_0().left_0().w(relative(pct as f32 / 100.)).bg(p.accent.opacity(0.16))))
+            .when_some(pct, |d, pct| {
+                d.child(div().absolute().top_0().bottom_0().left_0().w(relative(pct as f32 / 100.)).bg(p.accent.opacity(0.16)))
+            })
             .child(card_body(p, icon, title, Some(&desc), Some(control)))
             .into_any_element(),
         section: false,
@@ -1109,7 +1431,15 @@ pub fn render(p: &Palette, scroll: &ScrollHandle, window: &mut Window, cx: &mut 
     let query = search.read(cx).value().trim().to_string();
     let pane_w = f32::from(window.viewport_size().width);
     let strip = pane_w < NAV_STRIP_BELOW;
-    let mut nav = v_flex().id("settings-nav").w(px(if strip { NAV_STRIP_W } else { NAV_W })).flex_shrink_0().h_full().overflow_y_scroll().px_3().pt_5().gap_0p5();
+    let mut nav = v_flex()
+        .id("settings-nav")
+        .w(px(if strip { NAV_STRIP_W } else { NAV_W }))
+        .flex_shrink_0()
+        .h_full()
+        .overflow_y_scroll()
+        .px_3()
+        .pt_5()
+        .gap_0p5();
     if !strip {
         nav = nav.child(div().px_2().pb_3().text_xl().font_weight(FontWeight::SEMIBOLD).child(t!("Settings"))).child(
             h_flex()
@@ -1130,7 +1460,7 @@ pub fn render(p: &Palette, scroll: &ScrollHandle, window: &mut Window, cx: &mut 
         let on = pg == page && query.is_empty();
         let label_t = crate::i18n::t(label);
         nav = nav.child(
-            h_flex()
+            crate::i18n::row()
                 .id(("set-nav", i))
                 .h(px(36.))
                 .when(!strip, |d| d.px_3())
@@ -1141,7 +1471,10 @@ pub fn render(p: &Palette, scroll: &ScrollHandle, window: &mut Window, cx: &mut 
                 .rounded(theme::RADIUS_SM)
                 .text_sm()
                 .cursor_pointer()
-                .when(on, |d| d.bg(p.selection).child(div().absolute().left(px(0.)).top(px(8.)).bottom(px(8.)).w(px(3.)).rounded(px(1.5)).bg(p.accent)))
+                .when(on, |d| {
+                    let pill = div().absolute().top(px(8.)).bottom(px(8.)).w(px(3.)).rounded(px(1.5)).bg(p.accent);
+                    d.bg(p.selection).child(if crate::i18n::rtl() { pill.right(px(0.)) } else { pill.left(px(0.)) })
+                })
                 .when(!on, |d| d.hover(|s| s.bg(p.hover)))
                 .child(Icon::new(icon).size(px(16.)).text_color(if on { p.accent } else { p.text_secondary }))
                 .when(!strip, |d| d.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label_t)))
@@ -1156,18 +1489,26 @@ pub fn render(p: &Palette, scroll: &ScrollHandle, window: &mut Window, cx: &mut 
         );
     }
     let (title, rows): (String, Vec<Row>) = if query.is_empty() {
-        (PAGES.iter().find(|x| x.0 == page).map(|x| crate::i18n::t(x.2).to_string()).unwrap_or_default(), build_page(page, p, &s, window, cx))
+        (
+            PAGES.iter().find(|x| x.0 == page).map(|x| crate::i18n::t(x.2).to_string()).unwrap_or_default(),
+            build_page(page, p, &s, window, cx),
+        )
     } else {
         let mut found = Vec::new();
         for (pg, _, _, _) in PAGES {
             found.extend(build_page(*pg, p, &s, window, cx).into_iter().filter(|r| !r.section && matches(r, &query)));
         }
         if found.is_empty() {
-            found.push(Row { title: String::new(), desc: None, el: div().py_4().text_sm().text_color(p.text_secondary).child(t!("No setting matches")).into_any_element(), section: true });
+            found.push(Row {
+                title: String::new(),
+                desc: None,
+                el: div().py_4().text_sm().text_color(p.text_secondary).child(t!("No setting matches")).into_any_element(),
+                section: true,
+            });
         }
         (t!("Search results").to_string(), found)
     };
-    h_flex()
+    crate::i18n::row()
         .size_full()
         .track_focus(&keys_focus)
         .capture_key_down(|ev: &KeyDownEvent, window, cx| {

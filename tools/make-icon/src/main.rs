@@ -48,7 +48,8 @@ fn main() {
   <rect width="{w}" height="{h}" rx="18" fill="url(#bg)"/><rect width="{w}" height="{h}" rx="18" fill="url(#glow)"/>
   <g transform="translate(160 70) scale(0.15625)">{inner}</g>
 </svg>"##,
-        inner = big.split_once("<defs>").map(|(_, rest)| format!("<defs>{}", rest.trim_end().trim_end_matches("</svg>"))).unwrap_or_default()
+        inner =
+            big.split_once("<defs>").map(|(_, rest)| format!("<defs>{}", rest.trim_end().trim_end_matches("</svg>"))).unwrap_or_default()
     );
     let tree = resvg::usvg::Tree::from_str(&logo, &resvg::usvg::Options::default()).expect("splash svg");
     let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h).expect("pixmap");

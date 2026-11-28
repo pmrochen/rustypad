@@ -29,11 +29,7 @@ pub fn duplicate_lines(text: &str, sel: Range<usize>) -> Edit {
     let span = line_span(text, &sel);
     let block = &text[span.clone()];
     let shift = block.len() + 1;
-    Edit {
-        range: span.end..span.end,
-        replacement: format!("\n{block}"),
-        selection: sel.start + shift..sel.end + shift,
-    }
+    Edit { range: span.end..span.end, replacement: format!("\n{block}"), selection: sel.start + shift..sel.end + shift }
 }
 
 pub fn delete_lines(text: &str, sel: Range<usize>) -> Edit {
@@ -63,11 +59,7 @@ pub fn move_lines(text: &str, sel: Range<usize>, up: bool) -> Option<Edit> {
         let prev_start = text[..span.start - 1].rfind('\n').map_or(0, |i| i + 1);
         let prev = &text[prev_start..span.start - 1];
         let shift = prev.len() + 1;
-        Some(Edit {
-            range: prev_start..span.end,
-            replacement: format!("{block}\n{prev}"),
-            selection: sel.start - shift..sel.end - shift,
-        })
+        Some(Edit { range: prev_start..span.end, replacement: format!("{block}\n{prev}"), selection: sel.start - shift..sel.end - shift })
     } else {
         if span.end >= text.len() {
             return None;
@@ -75,11 +67,7 @@ pub fn move_lines(text: &str, sel: Range<usize>, up: bool) -> Option<Edit> {
         let next_end = text[span.end + 1..].find('\n').map_or(text.len(), |i| span.end + 1 + i);
         let next = &text[span.end + 1..next_end];
         let shift = next.len() + 1;
-        Some(Edit {
-            range: span.start..next_end,
-            replacement: format!("{next}\n{block}"),
-            selection: sel.start + shift..sel.end + shift,
-        })
+        Some(Edit { range: span.start..next_end, replacement: format!("{next}\n{block}"), selection: sel.start + shift..sel.end + shift })
     }
 }
 
@@ -142,7 +130,11 @@ pub fn toggle_comment(text: &str, sel: Range<usize>, prefix: &str, block: (&str,
     } else {
         (sel.start as isize + first_delta).max(span.start as isize) as usize
     };
-    let end = if sel.start == sel.end { start.max((sel.end as isize + first_delta).max(span.start as isize) as usize) } else { (sel.end as isize + delta) as usize };
+    let end = if sel.start == sel.end {
+        start.max((sel.end as isize + first_delta).max(span.start as isize) as usize)
+    } else {
+        (sel.end as isize + delta) as usize
+    };
     Some(Edit { range: span, replacement, selection: start..end.max(start) })
 }
 

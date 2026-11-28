@@ -7,8 +7,8 @@
 //! `scripts/i18n_check.py` reports what each locale is missing).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 include!(concat!(env!("OUT_DIR"), "/locales.rs"));
 
@@ -119,6 +119,19 @@ pub fn activate(setting: &str) -> &'static str {
     code
 }
 
+/// Whether the UI is in a right-to-left language now (rows are mirrored then).
+pub fn rtl() -> bool {
+    let i = ACTIVE.load(Ordering::Relaxed);
+    i != usize::MAX && LOCALES.get(i).is_some_and(|(c, _)| is_rtl(c))
+}
+
+/// A row that runs right to left in Arabic and Hebrew (`h_flex` with its children reversed).
+pub fn row() -> gpui_kit::Div {
+    use gpui_kit::Styled as _;
+    let r = gpui_kit::component::h_flex();
+    if rtl() { r.flex_row_reverse() } else { r }
+}
+
 /// Whether a language is written right to left (the whole UI is mirrored then).
 pub fn is_rtl(code: &str) -> bool {
     matches!(code.split('-').next(), Some("ar" | "he" | "fa" | "ur"))
@@ -137,7 +150,8 @@ mod tests {
                     continue;
                 }
                 let holes = |s: &str| {
-                    let mut h: Vec<String> = s.match_indices('{').filter_map(|(i, _)| s[i..].find('}').map(|j| s[i..i + j + 1].to_string())).collect();
+                    let mut h: Vec<String> =
+                        s.match_indices('{').filter_map(|(i, _)| s[i..].find('}').map(|j| s[i..i + j + 1].to_string())).collect();
                     h.sort();
                     h
                 };

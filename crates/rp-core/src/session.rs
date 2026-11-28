@@ -64,7 +64,9 @@ impl Session {
     }
 
     pub fn save(&self) -> std::io::Result<()> {
-        let (Some(file), Some(backups)) = (crate::paths::session_file(), crate::paths::backup_dir()) else { return Ok(()) };
+        let (Some(file), Some(backups)) = (crate::paths::session_file(), crate::paths::backup_dir()) else {
+            return Ok(());
+        };
         self.save_to(&file, &backups)
     }
 
@@ -135,12 +137,10 @@ impl Backups {
 
 /// A file's modification time in ms since 1970 and its length (0, 0 when it cannot be read).
 pub fn file_stamp(path: &Path) -> (i64, u64) {
-    let Ok(meta) = std::fs::metadata(path) else { return (0, 0) };
-    let mtime = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_millis() as i64);
+    let Ok(meta) = std::fs::metadata(path) else {
+        return (0, 0);
+    };
+    let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64);
     (mtime, meta.len())
 }
 

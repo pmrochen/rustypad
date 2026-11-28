@@ -1,7 +1,7 @@
 //! The editor area of a document tab: the editor, the minimap beside it and the live preview.
 
-use gpui_kit::component::input::Editor;
 use gpui_kit::component::h_flex;
+use gpui_kit::component::input::Editor;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 

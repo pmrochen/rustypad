@@ -34,20 +34,20 @@ pub struct Look {
 pub fn look(cx: &App) -> Look {
     let s = get(cx);
     let mut l = Look { theme: s.theme, backdrop: s.backdrop, accent_color: s.accent_color.clone(), language: s.language.clone() };
-    if s.follow_rustyfiles {
-        if let Some(rf) = cx.try_global::<Companion>().and_then(|c| c.0.as_ref()) {
-            if let Some(t) = rf.theme {
-                l.theme = t;
-            }
-            if let Some(b) = rf.backdrop {
-                l.backdrop = b;
-            }
-            if let Some(a) = &rf.accent_color {
-                l.accent_color = a.clone();
-            }
-            if let Some(lang) = &rf.language {
-                l.language = lang.clone();
-            }
+    if s.follow_rustyfiles
+        && let Some(rf) = cx.try_global::<Companion>().and_then(|c| c.0.as_ref())
+    {
+        if let Some(t) = rf.theme {
+            l.theme = t;
+        }
+        if let Some(b) = rf.backdrop {
+            l.backdrop = b;
+        }
+        if let Some(a) = &rf.accent_color {
+            l.accent_color = a.clone();
+        }
+        if let Some(lang) = &rf.language {
+            l.language = lang.clone();
         }
     }
     l
@@ -86,21 +86,20 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Settings)) {
     if s.keybindings != before.keybindings {
         crate::actions::bind_keys(cx);
     }
-    if s.start_with_windows != before.start_with_windows {
-        if let Ok(exe) = std::env::current_exe() {
-            if let Err(e) = rp_win::startup::set_enabled(s.start_with_windows, &exe) {
-                log::warn!("start with Windows: {e}");
-            }
-        }
+    if s.start_with_windows != before.start_with_windows
+        && let Ok(exe) = std::env::current_exe()
+        && let Err(e) = rp_win::startup::set_enabled(s.start_with_windows, &exe)
+    {
+        log::warn!("start with Windows: {e}");
     }
     crate::app::settings_changed(&before, cx);
 }
 
 fn look_language(s: &Settings, cx: &App) -> String {
-    if s.follow_rustyfiles {
-        if let Some(l) = cx.try_global::<Companion>().and_then(|c| c.0.as_ref()).and_then(|r| r.language.clone()) {
-            return l;
-        }
+    if s.follow_rustyfiles
+        && let Some(l) = cx.try_global::<Companion>().and_then(|c| c.0.as_ref()).and_then(|r| r.language.clone())
+    {
+        return l;
     }
     s.language.clone()
 }

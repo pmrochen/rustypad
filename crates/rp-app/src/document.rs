@@ -255,11 +255,11 @@ impl Document {
         let s = crate::settings::get(cx).clone();
         let mut text = self.text(cx);
         let mut changed = false;
-        if s.trim_trailing_whitespace {
-            if let Some(t) = rp_core::text_ops::trim_trailing_whitespace(&text) {
-                text = t;
-                changed = true;
-            }
+        if s.trim_trailing_whitespace
+            && let Some(t) = rp_core::text_ops::trim_trailing_whitespace(&text)
+        {
+            text = t;
+            changed = true;
         }
         if s.insert_final_newline && !text.is_empty() && !text.ends_with('\n') {
             text.push('\n');
@@ -369,10 +369,8 @@ impl Document {
         let serial = self.edit_serial;
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(250)).await;
-            let Some((baseline, current)) = this
-                .update(cx, |this, cx| (this.edit_serial == serial).then(|| (this.baseline.clone(), this.text(cx))))
-                .ok()
-                .flatten()
+            let Some((baseline, current)) =
+                this.update(cx, |this, cx| (this.edit_serial == serial).then(|| (this.baseline.clone(), this.text(cx)))).ok().flatten()
             else {
                 return;
             };
@@ -438,7 +436,9 @@ impl Document {
             };
             cx.background_executor()
                 .spawn(async move {
-                    let Some(store) = Backups::default_store() else { return };
+                    let Some(store) = Backups::default_store() else {
+                        return;
+                    };
                     let (id, dirty, text) = job;
                     if dirty {
                         if let Err(e) = store.write(id, &text) {
@@ -547,10 +547,10 @@ fn beyond_rows(on: bool) -> Option<usize> {
 /// Writes a file in place (keeping its permissions, links and alternate streams), after
 /// creating its folder.
 fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        if !dir.as_os_str().is_empty() {
-            std::fs::create_dir_all(dir)?;
-        }
+    if let Some(dir) = path.parent()
+        && !dir.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(dir)?;
     }
     std::fs::write(path, bytes)
 }

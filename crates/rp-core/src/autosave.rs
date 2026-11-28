@@ -45,7 +45,9 @@ pub fn should_save(mode: AutoSaveMode, trigger: Trigger, doc: DocState) -> bool 
     match mode {
         AutoSaveMode::Off => false,
         AutoSaveMode::AfterDelay => trigger == Trigger::DelayElapsed,
-        AutoSaveMode::OnFocusChange => matches!(trigger, Trigger::EditorBlurred | Trigger::WindowDeactivated),
+        AutoSaveMode::OnFocusChange => {
+            matches!(trigger, Trigger::EditorBlurred | Trigger::WindowDeactivated)
+        }
         AutoSaveMode::OnWindowChange => trigger == Trigger::WindowDeactivated,
     }
 }
