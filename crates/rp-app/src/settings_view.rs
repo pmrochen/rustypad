@@ -1,0 +1,1536 @@
+//! The Settings page (a tab, as in rustyfiles): the list of pages on the left, one page of cards
+//! on the right. Every card is one setting: icon, title, a line that says what it does, and its
+//! control (a switch, a list, buttons). The options rustypad shares with rustyfiles look and read
+//! the same as there. The search box finds settings on every page and shows them with their controls.
+
+use std::collections::HashSet;
+
+use gpui_kit::assets::IconName as L;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::dialog::DialogButtonProps;
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::{Icon, WindowExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use rp_core::autosave::AutoSaveMode;
+use rp_core::encoding::{Eol, TextEncoding};
+use rp_core::settings::{AnimPref, BackdropPref, LineNumberHighlight, MinimapClick, OpenFilesIn, Settings, StartupPref, ThemePref};
+
+use crate::settings as cfg;
+use crate::t;
+use crate::theme::{self, Palette};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    General,
+    Appearance,
+    Editor,
+    Files,
+    Actions,
+    Advanced,
+    About,
+}
+
+const PAGES: &[(Page, L, &str, &str)] = &[
+    (Page::General, L::Settings, "General", "general"),
+    (Page::Appearance, L::Palette, "Appearance", "appearance"),
+    (Page::Editor, L::SquarePen, "Editor", "editor"),
+    (Page::Files, L::Save, "Files and saving", "files"),
+    (Page::Actions, L::Keyboard, "Actions", "actions"),
+    (Page::Advanced, L::Wrench, "Advanced", "advanced"),
+    (Page::About, L::Info, "About", "about"),
+];
+
+const NAV_W: f32 = 232.0;
+const NAV_STRIP_W: f32 = 60.0;
+/// Below this pane width the list of pages becomes a strip of icons.
+const NAV_STRIP_BELOW: f32 = 760.0;
+/// The narrowest a setting's words are drawn; below it the control wraps under them.
+const WORDS_MIN: f32 = 120.0;
+
+/// rustyfiles' accent presets.
+const ACCENT_CHOICES: [u32; 9] = [0x0078D4, 0x8764B8, 0xE3008C, 0xE81123, 0xF7630C, 0xFFB900, 0x107C10, 0x00B7C3, 0x69797E];
+
+struct Ui {
+    open: HashSet<&'static str>,
+    search: Option<Entity<InputState>>,
+    /// The command waiting for its new keys (Actions page).
+    capturing: Option<&'static str>,
+    keys_focus: Option<FocusHandle>,
+}
+impl Global for Ui {}
+
+fn ui(cx: &mut App) -> &mut Ui {
+    if !cx.has_global::<Ui>() {
+        cx.set_global(Ui { open: HashSet::new(), search: None, capturing: None, keys_focus: None });
+    }
+    cx.global_mut::<Ui>()
+}
+
+fn current_page(cx: &App) -> Page {
+    let key = cfg::get(cx).settings_page.clone();
+    PAGES.iter().find(|p| p.3 == key).map_or(Page::General, |p| p.0)
+}
+
+fn open_page(page: Page, cx: &mut App) {
+    let key = PAGES.iter().find(|p| p.0 == page).map_or("general", |p| p.3);
+    cfg::update_quiet(cx, |s| s.settings_page = key.to_string());
+}
+
+// ---------------------------------------------------------------- rows
+
+/// One entry of a page: a card or a section heading, with the words a search looks at.
+pub struct Row {
+    title: String,
+    desc: Option<String>,
+    el: AnyElement,
+    section: bool,
+}
+
+fn section(p: &Palette, title: &str) -> Row {
+    Row {
+        title: title.to_string(),
+        desc: None,
+        el: div().pt_5().pb_1().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(title.to_string()).into_any_element(),
+        section: true,
+    }
+}
+
+fn beside(control: AnyElement) -> Div {
+    let d = h_flex().flex_shrink_0().max_w_full();
+    if crate::i18n::rtl() { d.mr_auto() } else { d.ml_auto() }.child(control)
+}
+
+fn card_body(p: &Palette, icon: L, title: &str, desc: Option<&str>, control: Option<AnyElement>) -> Div {
+    let rtl = crate::i18n::rtl();
+    crate::i18n::row()
+        .min_h(px(64.))
+        .px_4()
+        .py_3()
+        .gap_x_4()
+        .gap_y_2()
+        .items_center()
+        .flex_wrap()
+        .child(
+            crate::i18n::row()
+                .flex_1()
+                .min_w(px(WORDS_MIN + 34.))
+                .gap_4()
+                .items_center()
+                .child(Icon::new(icon).size(px(18.)).flex_shrink_0().text_color(p.text))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .when(rtl, |d| d.items_end())
+                        .child(div().text_sm().child(title.to_string()))
+                        .children(desc.map(|d| div().text_xs().text_color(p.text_secondary).child(d.to_string()))),
+                ),
+        )
+        .children(control.map(beside))
+}
+
+fn shell(p: &Palette) -> Div {
+    v_flex().w_full().rounded(theme::RADIUS).bg(p.hover).border_1().border_color(p.border)
+}
+
+fn card(p: &Palette, icon: L, title: &str, desc: Option<&str>, control: AnyElement) -> Row {
+    Row {
+        title: title.to_string(),
+        desc: desc.map(str::to_string),
+        el: shell(p).child(card_body(p, icon, title, desc, Some(control))).into_any_element(),
+        section: false,
+    }
+}
+
+/// A card with notes under it (in the secondary colour).
+fn card_with_notes(p: &Palette, icon: L, title: &str, desc: Option<&str>, control: AnyElement, notes: Vec<String>) -> Row {
+    Row {
+        title: title.to_string(),
+        desc: desc.map(str::to_string),
+        el: shell(p)
+            .child(card_body(p, icon, title, desc, Some(control)))
+            .children(notes.into_iter().map(|n| div().pl(px(56.)).pr_4().pb_3().text_xs().text_color(p.text_secondary).child(n)))
+            .into_any_element(),
+        section: false,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+/// A card that opens to show child settings (its state kept per `key`).
+fn expander(
+    key: &'static str,
+    p: &Palette,
+    icon: L,
+    title: &str,
+    desc: Option<&str>,
+    control: Option<AnyElement>,
+    children: Vec<(String, Option<String>, AnyElement)>,
+    cx: &mut App,
+) -> Row {
+    let open = ui(cx).open.contains(key);
+    let chevron = div()
+        .size(px(28.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(theme::RADIUS_SM)
+        .child(Icon::new(if open { L::ChevronUp } else { L::ChevronDown }).size(px(14.)));
+    let control = control.map(|c| div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(c));
+    let header = h_flex().gap_2().items_center().children(control).child(chevron).into_any_element();
+    let mut words = String::new();
+    for (t, d, _) in &children {
+        words.push_str(t);
+        words.push(' ');
+        if let Some(d) = d {
+            words.push_str(d);
+        }
+    }
+    let body = div()
+        .id(SharedString::from(format!("exp-{key}")))
+        .rounded(theme::RADIUS)
+        .cursor_pointer()
+        .hover(|s| s.bg(p.pressed))
+        .on_click(move |_, window, cx| {
+            let u = ui(cx);
+            if !u.open.remove(key) {
+                u.open.insert(key);
+            }
+            window.refresh();
+        })
+        .child(card_body(p, icon, title, desc, Some(header)));
+    let pp = *p;
+    let el = shell(p)
+        .child(body)
+        .when(open, |d| {
+            d.child(div().h(px(1.)).bg(pp.divider))
+                .child(v_flex().py_1().children(children.into_iter().map(|(t, desc, c)| sub(&pp, &t, desc.as_deref(), c))))
+        })
+        .into_any_element();
+    Row { title: title.to_string(), desc: Some(format!("{} {words}", desc.unwrap_or(""))), el, section: false }
+}
+
+fn sub(p: &Palette, title: &str, desc: Option<&str>, control: AnyElement) -> AnyElement {
+    let rtl = crate::i18n::rtl();
+    crate::i18n::row()
+        .min_h(px(48.))
+        .when(!rtl, |d| d.pl(px(56.)).pr_4())
+        .when(rtl, |d| d.pr(px(56.)).pl_4())
+        .py_2()
+        .gap_x_4()
+        .gap_y_2()
+        .items_center()
+        .flex_wrap()
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w(px(WORDS_MIN))
+                .child(div().text_sm().child(title.to_string()))
+                .children(desc.map(|d| div().text_xs().text_color(p.text_secondary).child(d.to_string()))),
+        )
+        .child(beside(control))
+        .into_any_element()
+}
+
+fn link_row(p: &Palette, id: &'static str, icon: L, title: &str, desc: Option<&str>, run: impl Fn(&mut Window, &mut App) + 'static) -> Row {
+    Row {
+        title: title.to_string(),
+        desc: desc.map(str::to_string),
+        el: shell(p)
+            .id(id)
+            .cursor_pointer()
+            .hover(|s| s.bg(p.pressed))
+            .on_click(move |_, window, cx| run(window, cx))
+            .child(card_body(
+                p,
+                icon,
+                title,
+                desc,
+                Some(Icon::new(L::SquareArrowOutUpRight).size(px(14.)).text_color(p.text_secondary).into_any_element()),
+            ))
+            .into_any_element(),
+        section: false,
+    }
+}
+
+// ---------------------------------------------------------------- controls
+
+/// A Windows 11 switch with its state word ("On"/"Off") on the left.
+fn switch(id: impl Into<ElementId>, p: &Palette, on: bool, toggle: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    let knob = if on { p.accent_text } else { p.text_secondary };
+    let track = h_flex()
+        .id(id.into())
+        .w(px(40.))
+        .h(px(20.))
+        .px(px(3.))
+        .items_center()
+        .rounded_full()
+        .border_1()
+        .tab_index(0)
+        .cursor_pointer()
+        .when(on, |d| d.bg(p.accent).border_color(p.accent).justify_end())
+        .when(!on, |d| d.border_color(p.text_secondary).hover(|s| s.bg(p.hover)))
+        .child(div().size(px(12.)).rounded_full().bg(knob))
+        .on_click(move |_, window, cx| toggle(window, cx));
+    h_flex()
+        .gap_3()
+        .items_center()
+        .child(div().text_sm().text_color(p.text_secondary).child(if on { t!("On") } else { t!("Off") }))
+        .child(track)
+        .into_any_element()
+}
+
+/// A switch bound to a boolean setting.
+fn sw(id: &'static str, p: &Palette, on: bool, set: fn(&mut Settings, bool)) -> AnyElement {
+    switch(id, p, on, move |_, cx| cfg::update(cx, |s| set(s, !on)))
+}
+
+/// A field showing the current value; clicking opens the choices.
+fn dropdown<T: Copy + PartialEq + 'static>(
+    id: &'static str,
+    p: &Palette,
+    current: T,
+    options: Vec<(T, String)>,
+    set: fn(&mut Settings, T),
+) -> AnyElement {
+    let label = options.iter().find(|(v, _)| *v == current).map(|(_, l)| l.clone()).unwrap_or_default();
+    select_field(id, p, label, move |menu| {
+        let mut menu = menu;
+        for (v, l) in options.iter().cloned() {
+            menu = menu.item(PopupMenuItem::new(l).checked(v == current).on_click(move |_, _, cx| cfg::update(cx, |s| set(s, v))));
+        }
+        menu
+    })
+}
+
+fn select_field(
+    id: &'static str,
+    p: &Palette,
+    label: String,
+    build: impl Fn(gpui_kit::component::menu::PopupMenu) -> gpui_kit::component::menu::PopupMenu + 'static,
+) -> AnyElement {
+    let field = Button::new(id)
+        .ghost()
+        .child(
+            h_flex()
+                .min_w(px(180.))
+                .max_w(px(320.))
+                .h(px(30.))
+                .gap_2()
+                .items_center()
+                .text_sm()
+                .text_color(p.text)
+                .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
+                .child(Icon::new(L::ChevronsUpDown).size(px(14.)).text_color(p.text_secondary)),
+        )
+        .px_3()
+        .rounded(theme::RADIUS_SM)
+        .bg(p.hover)
+        .border_1()
+        .border_color(p.border);
+    field.dropdown_menu(move |menu, _, _| build(menu.scrollable(true).max_h(px(420.)))).into_any_element()
+}
+
+fn button(
+    id: impl Into<ElementId>,
+    p: &Palette,
+    label: impl Into<SharedString>,
+    run: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
+    div()
+        .id(id)
+        .h(px(32.))
+        .px_4()
+        .flex()
+        .items_center()
+        .rounded(theme::RADIUS_SM)
+        .bg(p.hover)
+        .border_1()
+        .border_color(p.border)
+        .text_sm()
+        .cursor_pointer()
+        .tab_index(0)
+        .hover(|s| s.bg(p.pressed))
+        .active(|s| s.opacity(0.8))
+        .child(label.into())
+        .on_click(move |_, window, cx| run(window, cx))
+        .into_any_element()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn number(
+    id: &'static str,
+    p: &Palette,
+    value: u32,
+    step: u32,
+    min: u32,
+    max: u32,
+    suffix: &'static str,
+    set: fn(&mut Settings, u32),
+) -> AnyElement {
+    let b = |id2: &'static str, label: &'static str, v: u32| {
+        div()
+            .id(id2)
+            .size(px(30.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(theme::RADIUS_SM)
+            .bg(p.hover)
+            .border_1()
+            .border_color(p.border)
+            .cursor_pointer()
+            .hover(|s| s.bg(p.pressed))
+            .child(label)
+            .on_click(move |_, _, cx| cfg::update(cx, |s| set(s, v)))
+    };
+    let _ = id;
+    h_flex()
+        .gap_2()
+        .items_center()
+        .child(b(id_minus(id), "−", value.saturating_sub(step).max(min)))
+        .child(div().min_w(px(64.)).text_center().text_sm().child(format!("{value}{suffix}")))
+        .child(b(id_plus(id), "+", (value + step).min(max)))
+        .into_any_element()
+}
+
+fn id_minus(id: &'static str) -> &'static str {
+    Box::leak(format!("{id}-minus").into_boxed_str())
+}
+
+fn id_plus(id: &'static str) -> &'static str {
+    Box::leak(format!("{id}-plus").into_boxed_str())
+}
+
+// ---------------------------------------------------------------- pages
+
+fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
+    let mut langs = vec![("system".to_string(), t!("Use system setting").to_string())];
+    langs.extend(crate::i18n::languages().into_iter().map(|(c, n)| (c.to_string(), n.to_string())));
+    let current = s.language.clone();
+    let lang_label = langs.iter().find(|(c, _)| *c == current).map(|(_, n)| n.clone()).unwrap_or_default();
+    let lang_field = select_field("lang", p, lang_label, move |mut menu| {
+        for (code, name) in langs.iter().cloned() {
+            let on = code == current;
+            menu = menu.item(PopupMenuItem::new(name).checked(on).on_click(move |_, _, cx| cfg::update(cx, |s| s.language = code.clone())));
+        }
+        menu
+    });
+    vec![
+        card(p, L::Languages, t!("Language"), None, lang_field),
+        card(
+            p,
+            L::Power,
+            t!("Startup settings"),
+            Some(t!("What a start without files to open shows.")),
+            dropdown(
+                "startup",
+                p,
+                s.startup,
+                vec![(StartupPref::Continue, t!("Continue where you left off").into()), (StartupPref::NewTab, t!("Open a new tab").into())],
+                |s, v| s.startup = v,
+            ),
+        ),
+        card(
+            p,
+            L::RotateCcw,
+            t!("Recover unsaved changes"),
+            Some(t!(
+                "Unsaved text and untitled tabs are kept and come back after a restart, without asking at close. Off: closing asks to save."
+            )),
+            sw("recover", p, s.recover_unsaved, |s, v| s.recover_unsaved = v),
+        ),
+        card(
+            p,
+            L::AppWindow,
+            t!("Files opened from other programs"),
+            Some(t!("Explorer, rustyfiles and the command line open files in the window you used last, or in a window of their own.")),
+            dropdown(
+                "open-in",
+                p,
+                s.open_files_in,
+                vec![(OpenFilesIn::NewTab, t!("In a new tab").into()), (OpenFilesIn::NewWindow, t!("In a new window").into())],
+                |s, v| s.open_files_in = v,
+            ),
+        ),
+        card(
+            p,
+            L::SquarePlus,
+            t!("Always switch to the newly opened tab"),
+            None,
+            sw("focus-tab", p, s.focus_new_tab, |s, v| s.focus_new_tab = v),
+        ),
+        card(
+            p,
+            L::Clock,
+            t!("Recent files"),
+            Some(t!("How many files File > Recent remembers.")),
+            number("recent-max", p, s.recent_files_max, 5, 0, 100, "", |s, v| s.recent_files_max = v),
+        ),
+    ]
+}
+
+fn backdrop_card(p: &Palette, s: &Settings) -> Row {
+    let choices = if theme::materials_available() {
+        vec![
+            (BackdropPref::Mica, "Mica".into()),
+            (BackdropPref::MicaAlt, "Mica Alt".into()),
+            (BackdropPref::Acrylic, t!("Acrylic").into()),
+            (BackdropPref::Solid, t!("Solid").into()),
+        ]
+    } else {
+        vec![(BackdropPref::Solid, t!("Solid").into())]
+    };
+    let shown = if theme::materials_available() { s.backdrop } else { BackdropPref::Solid };
+    let mut notes = Vec::new();
+    if !theme::materials_available() {
+        notes.push(t!("Window materials need Windows 11 version 22H2 or later.").to_string());
+    }
+    card_with_notes(
+        p,
+        L::Layers,
+        t!("Background material"),
+        theme::materials_available().then(|| t!("Mica takes a tint from the desktop color; Mica Alt is more colorful.")),
+        dropdown("backdrop", p, shown, choices, |s, v| s.backdrop = v),
+        notes,
+    )
+}
+
+fn accent_card(p: &Palette, s: &Settings) -> Row {
+    let current = theme::parse_hex(&s.accent_color);
+    let chip = |id: &'static str, label: &'static str, on: bool, p: &Palette| {
+        div()
+            .id(id)
+            .h(px(28.))
+            .px_3()
+            .flex()
+            .items_center()
+            .rounded(theme::RADIUS_SM)
+            .border_1()
+            .border_color(if on { p.accent } else { p.border })
+            .bg(p.hover)
+            .text_sm()
+            .cursor_pointer()
+            .hover(|d| d.bg(p.pressed))
+            .child(label)
+    };
+    let mut row = h_flex().flex_wrap().gap_2().items_center().justify_end().child(
+        chip("accent-windows", t!("Windows' color"), current.is_none(), p).on_click(|_, _, cx| cfg::update(cx, |s| s.accent_color.clear())),
+    );
+    for (i, c) in ACCENT_CHOICES.into_iter().enumerate() {
+        let on = current == Some(c);
+        row = row.child(
+            div()
+                .id(("accent-choice", i))
+                .size(px(24.))
+                .rounded_full()
+                .bg(rgb(c))
+                .border_2()
+                .border_color(if on { p.text } else { transparent_black() })
+                .cursor_pointer()
+                .on_click(move |_, _, cx| cfg::update(cx, move |s| s.accent_color = format!("#{c:06X}"))),
+        );
+    }
+    let custom = current.is_some_and(|c| !ACCENT_CHOICES.contains(&c));
+    let shown = s.accent_color.clone();
+    row = row.child(
+        chip("accent-own", t!("My own color…"), custom, p).on_click(move |_, window, cx| own_color_dialog(shown.clone(), window, cx)),
+    );
+    card(
+        p,
+        L::Palette,
+        t!("Accent color"),
+        Some(t!("The color of buttons, the selection and highlights: Windows', one of the presets, or a color you write.")),
+        row.into_any_element(),
+    )
+}
+
+fn own_color_dialog(current: String, window: &mut Window, cx: &mut App) {
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder("#F7630C").default_value(current));
+    let first = std::cell::Cell::new(true);
+    window.open_dialog(cx, move |dialog, window, cx| {
+        if first.replace(false) {
+            input.read(cx).focus_handle(cx).focus(window, cx);
+        }
+        let input2 = input.clone();
+        dialog
+            .title(t!("Accent color"))
+            .w(px(380.))
+            .child(
+                v_flex()
+                    .gap_2()
+                    .child(div().text_sm().child(t!("Write the color as #RRGGBB, for example #F7630C.")))
+                    .child(Input::new(&input)),
+            )
+            .button_props(DialogButtonProps::default().ok_text(t!("Save")).cancel_text(t!("Cancel")).show_cancel(true))
+            .on_ok(move |_, _, cx| {
+                let v = input2.read(cx).value().to_string();
+                match theme::parse_hex(&v) {
+                    Some(c) => {
+                        cfg::update(cx, move |s| s.accent_color = format!("#{c:06X}"));
+                        true
+                    }
+                    None => false,
+                }
+            })
+    });
+}
+
+fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
+    let mut v = vec![
+        card(
+            p,
+            L::SunMoon,
+            t!("Theme"),
+            None,
+            dropdown(
+                "theme",
+                p,
+                s.theme,
+                vec![
+                    (ThemePref::System, t!("Use system setting").into()),
+                    (ThemePref::Light, t!("Light").into()),
+                    (ThemePref::Dark, t!("Dark").into()),
+                    (ThemePref::Black, t!("Black (OLED)").into()),
+                ],
+                |s, v| s.theme = v,
+            ),
+        ),
+        backdrop_card(p, s),
+        accent_card(p, s),
+    ];
+    let installed = cfg::rustyfiles_installed(cx);
+    v.push(card_with_notes(
+        p,
+        L::Zap,
+        t!("Match rustyfiles"),
+        Some(t!("Use the theme, background material, accent color and language set in rustyfiles, so both apps look the same.")),
+        sw("follow-rf", p, s.follow_rustyfiles, |s, v| s.follow_rustyfiles = v),
+        if installed { vec![] } else { vec![t!("rustyfiles is not installed: these settings are used as they are.").to_string()] },
+    ));
+    v.push(section(p, t!("Window")));
+    v.push(card(
+        p,
+        L::AppWindow,
+        t!("Tabs as wide as their names"),
+        Some(t!("When off, all tabs are equally wide. When on, each tab fits its name, from 72 to 220 pixels.")),
+        sw("tabs-fit", p, s.tabs_fit_names, |s, v| s.tabs_fit_names = v),
+    ));
+    v.push(card(
+        p,
+        L::Activity,
+        t!("Animations"),
+        Some(t!("Short transitions when tabs open and close. Never delays anything.")),
+        dropdown(
+            "anim",
+            p,
+            s.animations,
+            vec![(AnimPref::System, t!("Follow Windows").into()), (AnimPref::On, t!("On").into()), (AnimPref::Off, t!("Off").into())],
+            |s, v| s.animations = v,
+        ),
+    ));
+    v.push(card(
+        p,
+        L::Minimize2,
+        t!("Compact window"),
+        Some(t!("The tab strip gets thinner. Icons and text stay the same size.")),
+        sw("compact", p, s.compact_window, |s, v| s.compact_window = v),
+    ));
+    v.push(card(
+        p,
+        L::Menu,
+        t!("Menu bar"),
+        Some(t!("File, Edit and View under the tabs, as in Notepad.")),
+        sw("menu-bar", p, s.menu_bar, |s, v| s.menu_bar = v),
+    ));
+    v.push(card(
+        p,
+        L::PanelBottom,
+        t!("Status bar"),
+        Some(t!("Position, characters, zoom, line ending, encoding and language.")),
+        sw("status-bar", p, s.status_bar, |s, v| s.status_bar = v),
+    ));
+    v.push(card(p, L::ChevronsUpDown, t!("Smooth scrolling"), None, sw("smooth", p, s.smooth_scroll, |s, v| s.smooth_scroll = v)));
+    v
+}
+
+fn font_choices(window: &Window) -> Vec<String> {
+    let mut names = window.text_system().all_font_names();
+    names.retain(|n| !n.starts_with('.') && !n.starts_with('@'));
+    names.sort_by_key(|n| n.to_lowercase());
+    names.dedup();
+    names
+}
+
+fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<Row> {
+    let fonts = font_choices(window);
+    let current = s.font_family.clone();
+    let font_field = select_field("font", p, current.clone(), move |mut menu| {
+        let mut list = fonts.clone();
+        if !list.contains(&current) {
+            list.insert(0, current.clone());
+        }
+        for name in list {
+            let on = name == current;
+            let n = name.clone();
+            menu = menu.item(PopupMenuItem::new(name).checked(on).on_click(move |_, _, cx| cfg::update(cx, |s| s.font_family = n.clone())));
+        }
+        menu
+    });
+    let minimap_children = vec![
+        (
+            t!("Only when the file needs a scrollbar").to_string(),
+            Some(t!("Shows only while the document is longer than the window.").to_string()),
+            sw("mm-scroll", p, s.minimap_only_with_scrollbar, |s, v| s.minimap_only_with_scrollbar = v),
+        ),
+        (
+            t!("Click on the minimap").to_string(),
+            Some(t!("What a click (not a drag) does. Dragging the marked part always scrolls.").to_string()),
+            dropdown(
+                "mm-click",
+                p,
+                s.minimap_click,
+                vec![
+                    (MinimapClick::Line, t!("Jump to the clicked line").into()),
+                    (MinimapClick::Proportional, t!("Jump to the same part of the file").into()),
+                ],
+                |s, v| s.minimap_click = v,
+            ),
+        ),
+    ];
+    vec![
+        section(p, t!("Text")),
+        card(p, L::Type, t!("Font"), Some(t!("Cascadia Mono by default.")), font_field),
+        card(
+            p,
+            L::ALargeSmall,
+            t!("Font size"),
+            None,
+            number("font-size", p, s.font_size as u32, 1, 6, 72, " pt", |s, v| s.font_size = v as f32),
+        ),
+        card(
+            p,
+            L::TextWrap,
+            t!("Word wrap"),
+            Some(t!("Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).")),
+            sw("wrap", p, s.word_wrap, |s, v| s.word_wrap = v),
+        ),
+        card(
+            p,
+            L::Pilcrow,
+            t!("Show whitespace"),
+            Some(t!("Spaces and tabs are drawn as faint dots and arrows.")),
+            sw("ws", p, s.show_whitespace, |s, v| s.show_whitespace = v),
+        ),
+        section(p, t!("Code")),
+        card(
+            p,
+            L::Highlighter,
+            t!("Syntax highlighting"),
+            Some(t!("Colors keywords, strings, numbers and comments in over 150 languages, picked from the file's name or first line.")),
+            sw("syntax", p, s.syntax_highlighting, |s, v| s.syntax_highlighting = v),
+        ),
+        card(
+            p,
+            L::ListOrdered,
+            t!("Line numbers"),
+            Some(t!("A column of line numbers on the left. With word wrap, only the first row of a line is numbered.")),
+            sw("ln", p, s.line_numbers, |s, v| s.line_numbers = v),
+        ),
+        card(
+            p,
+            L::Bold,
+            t!("Current line number"),
+            Some(t!("Extra styling for the number of the line the cursor is on.")),
+            dropdown(
+                "ln-style",
+                p,
+                s.line_number_highlight,
+                vec![
+                    (LineNumberHighlight::None, t!("None").into()),
+                    (LineNumberHighlight::Bold, t!("Bold").into()),
+                    (LineNumberHighlight::Underline, t!("Underline").into()),
+                    (LineNumberHighlight::Both, t!("Underline and bold").into()),
+                ],
+                |s, v| s.line_number_highlight = v,
+            ),
+        ),
+        card(
+            p,
+            L::RectangleHorizontal,
+            t!("Highlight the current line"),
+            Some(t!("A faint band behind the line the cursor is on, also when the editor is not focused.")),
+            sw("cur-line", p, s.highlight_current_line, |s, v| s.highlight_current_line = v),
+        ),
+        card(
+            p,
+            L::GitCompare,
+            t!("Change markers"),
+            Some(t!(
+                "Colors the edge of the line numbers next to every line you added, changed or removed since the file was opened or saved."
+            )),
+            sw("markers", p, s.change_markers, |s, v| s.change_markers = v),
+        ),
+        card(
+            p,
+            L::TextQuote,
+            t!("Indent guides"),
+            Some(t!("Faint vertical lines inside the indentation, one per level.")),
+            sw("guides", p, s.indent_guides, |s, v| s.indent_guides = v),
+        ),
+        card(
+            p,
+            L::FoldVertical,
+            t!("Folding"),
+            Some(t!("Arrows next to the line numbers fold blocks of code away.")),
+            sw("fold", p, s.folding, |s, v| s.folding = v),
+        ),
+        expander(
+            "minimap",
+            p,
+            L::Map,
+            t!("Minimap"),
+            Some(t!("An overview of the whole file beside the scrollbar. Click to jump, drag to scroll.")),
+            Some(sw("minimap", p, s.minimap, |s, v| s.minimap = v)),
+            minimap_children,
+            cx,
+        ),
+        card(
+            p,
+            L::Eye,
+            t!("Preview"),
+            Some(t!("A live view beside the editor: Markdown rendered, CSV and TSV as a table, JSON as a tree.")),
+            sw("preview", p, s.preview, |s, v| s.preview = v),
+        ),
+        section(p, t!("Typing")),
+        card(
+            p,
+            L::ListIndentIncrease,
+            t!("Tab size"),
+            Some(t!("Columns per indent level.")),
+            number("tab-size", p, s.tab_size as u32, 1, 1, 16, "", |s, v| s.tab_size = v as u8),
+        ),
+        card(
+            p,
+            L::Space,
+            t!("Insert spaces"),
+            Some(t!("Tab inserts spaces instead of a tab character.")),
+            sw("spaces", p, s.insert_spaces, |s, v| s.insert_spaces = v),
+        ),
+        card(
+            p,
+            L::ScanText,
+            t!("Detect indentation"),
+            Some(t!("Works out tabs or spaces, and the indent width, from each file.")),
+            sw("detect-indent", p, s.detect_indentation, |s, v| s.detect_indentation = v),
+        ),
+        card(
+            p,
+            L::Braces,
+            t!("Close brackets and quotes"),
+            Some(t!("Typing an opening bracket or quote adds the closing one.")),
+            sw("auto-close", p, s.auto_close_brackets, |s, v| s.auto_close_brackets = v),
+        ),
+        card(
+            p,
+            L::CornerDownRight,
+            t!("Smart indent"),
+            Some(t!("A new line starts at the indentation of the one above, one level deeper after an opening bracket.")),
+            sw("smart-indent", p, s.smart_indent, |s, v| s.smart_indent = v),
+        ),
+        card(
+            p,
+            L::ArrowDownToLine,
+            t!("Scroll beyond the last line"),
+            None,
+            sw("beyond", p, s.scroll_beyond_last_line, |s, v| s.scroll_beyond_last_line = v),
+        ),
+        card(
+            p,
+            L::Gauge,
+            t!("Large files"),
+            Some(t!("Files larger than this open without highlighting, minimap and change markers, so they stay fast.")),
+            number("large", p, s.large_file_mb, 8, 1, 1024, " MB", |s, v| s.large_file_mb = v),
+        ),
+    ]
+}
+
+fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
+    let delay_children = vec![(
+        t!("Delay").to_string(),
+        Some(t!("How long after the last change the file is saved.").to_string()),
+        dropdown(
+            "autosave-delay",
+            p,
+            s.autosave_delay_ms,
+            [500u32, 1000, 2000, 5000, 10000, 30000, 60000]
+                .into_iter()
+                .map(|ms| (ms, if ms < 1000 { format!("{ms} ms") } else { format!("{} s", ms / 1000) }))
+                .collect(),
+            |s, v| s.autosave_delay_ms = v,
+        ),
+    )];
+    let enc_choices: Vec<(TextEncoding, String)> =
+        TextEncoding::choices().into_iter().take(4).map(|e| (e, crate::menus::encoding_label(e))).collect();
+    let assoc_on = rp_win::assoc::is_registered();
+    let notepad_on = rp_win::notepad::is_redirected();
+    let mut v = vec![
+        section(p, t!("Saving")),
+        expander(
+            "autosave",
+            p,
+            L::Timer,
+            t!("Auto Save"),
+            Some(t!(
+                "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead."
+            )),
+            Some(dropdown(
+                "autosave",
+                p,
+                s.autosave,
+                vec![
+                    (AutoSaveMode::Off, t!("Off").into()),
+                    (AutoSaveMode::AfterDelay, t!("After a delay").into()),
+                    (AutoSaveMode::OnFocusChange, t!("When the editor loses focus").into()),
+                    (AutoSaveMode::OnWindowChange, t!("When the window loses focus").into()),
+                ],
+                |s, v| s.autosave = v,
+            )),
+            delay_children,
+            cx,
+        ),
+        card(
+            p,
+            L::Eraser,
+            t!("Trim trailing whitespace on save"),
+            None,
+            sw("trim", p, s.trim_trailing_whitespace, |s, v| s.trim_trailing_whitespace = v),
+        ),
+        card(
+            p,
+            L::CornerDownLeft,
+            t!("End files with a new line on save"),
+            None,
+            sw("final-nl", p, s.insert_final_newline, |s, v| s.insert_final_newline = v),
+        ),
+        card(
+            p,
+            L::RefreshCw,
+            t!("Reload files changed by other programs"),
+            Some(t!("When there are no unsaved changes here. With unsaved changes you are asked.")),
+            sw("reload", p, s.reload_changed_files, |s, v| s.reload_changed_files = v),
+        ),
+        section(p, t!("New documents")),
+        card(
+            p,
+            L::Binary,
+            t!("Encoding"),
+            Some(t!("Used for new documents. Opened files keep the encoding they are in.")),
+            dropdown("def-enc", p, s.default_encoding, enc_choices, |s, v| s.default_encoding = v),
+        ),
+        card(
+            p,
+            L::TextWrap,
+            t!("Line ending"),
+            Some(t!("Used for new documents. Opened files keep their own.")),
+            dropdown("def-eol", p, s.default_eol, Eol::ALL.iter().map(|e| (*e, e.display_name().to_string())).collect(), |s, v| {
+                s.default_eol = v
+            }),
+        ),
+        section(p, t!("Windows")),
+    ];
+    v.push(card(
+        p,
+        L::FileText,
+        t!("Open text and code files with rustypad"),
+        Some(t!("rustypad appears in Open with for text and code files and in Default apps, where you can make it the default. Only for this user; undone at any time.")),
+        h_flex()
+            .gap_2()
+            .child(button("assoc-defaults", p, t!("Default apps"), |_, _| rp_win::assoc::open_default_apps()))
+            .child(switch("assoc", p, assoc_on, move |window, cx| {
+                let exts = association_extensions();
+                let result = if assoc_on {
+                    rp_win::assoc::unregister(&exts)
+                } else {
+                    std::env::current_exe().map_err(anyhow::Error::from).and_then(|exe| rp_win::assoc::register(&exe, &exts, t!("A fast text editor with syntax highlighting")))
+                };
+                if let Err(e) = result {
+                    window.push_notification(gpui_kit::component::notification::Notification::error(e.to_string()), cx);
+                }
+                window.refresh();
+            }))
+            .into_any_element(),
+    ));
+    v.push(card(
+        p,
+        L::Replace,
+        t!("Replace Notepad"),
+        Some(t!("Windows starts rustypad whenever something opens Notepad. Needs administrator rights: Windows asks for them.")),
+        switch("ifeo", p, notepad_on, move |window, cx| {
+            let Ok(exe) = std::env::current_exe() else { return };
+            let want = !notepad_on;
+            cx.background_spawn(async move { rp_win::notepad::set_elevated(want, &exe) }).detach();
+            // the elevated helper finishes after the prompt: redraw a few times so the switch shows the result
+            window
+                .spawn(cx, async move |cx| {
+                    for _ in 0..30 {
+                        cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
+                        let _ = cx.update(|window, _| window.refresh());
+                    }
+                })
+                .detach();
+        }),
+    ));
+    v
+}
+
+/// The extensions "Open with rustypad" registers: every language's, plus a few common text ones.
+fn association_extensions() -> Vec<&'static str> {
+    let mut v: Vec<&'static str> = rp_core::language::LANGUAGES.iter().flat_map(|l| l.extensions.iter().copied()).collect();
+    v.extend(["txt", "log", "nfo", "srt", "conf", "env"]);
+    v.sort();
+    v.dedup();
+    v
+}
+
+fn actions_page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
+    let capturing = ui(cx).capturing;
+    let conflicts = rp_core::keymap::conflicts(&s.keybindings);
+    let mut rows = vec![];
+    let mut group = None;
+    let mut grid = div().px_4().py_3().flex().flex_wrap().gap_x_6().gap_y_0p5();
+    let mut all = Vec::new();
+    for (i, (cmd, keys)) in rp_core::keymap::effective(&s.keybindings).into_iter().enumerate() {
+        if group != Some(cmd.group) {
+            if group.is_some() {
+                all.push(std::mem::replace(&mut grid, div().px_4().py_3().flex().flex_wrap().gap_x_6().gap_y_0p5()));
+            }
+            all.push(
+                div()
+                    .px_4()
+                    .pt_3()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text_secondary)
+                    .child(crate::i18n::t(cmd.group.label())),
+            );
+            group = Some(cmd.group);
+        }
+        let custom = s.keybindings.contains_key(cmd.action);
+        let clash = conflicts
+            .get(cmd.action)
+            .and_then(|o| rp_core::keymap::command(o))
+            .map(|o| format!("{} {}", t!("Same shortcut:"), crate::i18n::t(o.label)));
+        let waiting = capturing == Some(cmd.action);
+        let shown: SharedString = if waiting {
+            t!("Press keys…").into()
+        } else if keys.is_empty() {
+            "—".into()
+        } else {
+            keys.iter().map(|k| rp_core::keymap::pretty(k)).collect::<Vec<_>>().join("  ").into()
+        };
+        let act = cmd.action;
+        grid = grid.child(
+            h_flex()
+                .id(("kb", i))
+                .w(px(380.))
+                .h(px(32.))
+                .px_2()
+                .rounded(theme::RADIUS_SM)
+                .justify_between()
+                .items_center()
+                .text_sm()
+                .cursor_pointer()
+                .hover(|st| st.bg(p.pressed))
+                .when(waiting, |d| d.bg(p.selection))
+                .on_click(move |_, window, cx| {
+                    let u = ui(cx);
+                    u.capturing = Some(act);
+                    if let Some(f) = u.keys_focus.clone() {
+                        window.focus(&f, cx);
+                    }
+                    window.refresh();
+                })
+                .child(crate::i18n::t(cmd.label))
+                .child(
+                    h_flex()
+                        .id(("kb-keys", i))
+                        .gap_1()
+                        .items_center()
+                        .child(
+                            div()
+                                .px_2()
+                                .py_0p5()
+                                .rounded(px(4.))
+                                .border_1()
+                                .border_color(if clash.is_some() && !waiting { p.danger } else { p.border })
+                                .text_xs()
+                                .text_color(if clash.is_some() && !waiting {
+                                    p.danger
+                                } else if waiting || custom {
+                                    p.accent
+                                } else {
+                                    p.text_secondary
+                                })
+                                .child(shown),
+                        )
+                        .when_some(clash.filter(|_| !waiting), |d, tip| {
+                            d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
+                        })
+                        .when(custom && !waiting, |d| {
+                            d.child(
+                                div()
+                                    .id(("kb-reset", i))
+                                    .px_1()
+                                    .rounded(theme::RADIUS_SM)
+                                    .text_xs()
+                                    .text_color(p.text_secondary)
+                                    .hover(|st| st.bg(p.pressed))
+                                    .child("↺")
+                                    .on_click(move |_, window, cx| {
+                                        cx.stop_propagation();
+                                        cfg::update(cx, |s| {
+                                            s.keybindings.remove(act);
+                                        });
+                                        window.refresh();
+                                    }),
+                            )
+                        }),
+                ),
+        );
+    }
+    all.push(grid);
+    let any_custom = !s.keybindings.is_empty();
+    rows.push(Row {
+        title: t!("Keyboard shortcuts").to_string(),
+        desc: Some(t!("To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default.").to_string()),
+        el: shell(p)
+            .child(card_body(
+                p,
+                L::Keyboard,
+                t!("Keyboard shortcuts"),
+                Some(t!("To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default.")),
+                any_custom.then(|| button("kb-reset-all", p, t!("Restore all"), |_, cx| cfg::update(cx, |s| s.keybindings.clear()))),
+            ))
+            .child(div().h(px(1.)).bg(p.divider))
+            .children(all)
+            .into_any_element(),
+        section: false,
+    });
+    rows
+}
+
+/// A keystroke typed while a command waits for its keys.
+fn capture_key(ev: &KeyDownEvent, window: &mut Window, cx: &mut App) -> bool {
+    let Some(action) = ui(cx).capturing else {
+        return false;
+    };
+    let k = &ev.keystroke;
+    if matches!(k.key.as_str(), "control" | "shift" | "alt" | "platform" | "function" | "") {
+        return true;
+    }
+    ui(cx).capturing = None;
+    match k.key.as_str() {
+        "escape" if !k.modifiers.modified() => {}
+        "backspace" if !k.modifiers.modified() => cfg::update(cx, |s| {
+            s.keybindings.insert(action.to_string(), String::new());
+        }),
+        _ => {
+            let mut keys = String::new();
+            if k.modifiers.control {
+                keys.push_str("ctrl-");
+            }
+            if k.modifiers.alt {
+                keys.push_str("alt-");
+            }
+            if k.modifiers.shift {
+                keys.push_str("shift-");
+            }
+            if k.modifiers.platform {
+                keys.push_str("cmd-");
+            }
+            keys.push_str(&k.key);
+            cfg::update(cx, |s| {
+                s.keybindings.insert(action.to_string(), keys);
+            });
+        }
+    }
+    window.refresh();
+    true
+}
+
+fn advanced(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
+    let mut v = vec![];
+    if cfg!(windows) {
+        v.push(card(
+            p,
+            L::Power,
+            t!("Open rustypad when Windows starts"),
+            Some(t!("It starts in the notification area, so the first window opens instantly.")),
+            sw("startup-win", p, s.start_with_windows, |s, v| s.start_with_windows = v),
+        ));
+        v.push(card(
+            p,
+            L::PanelBottom,
+            t!("Keep running in the background when the window is closed"),
+            Some(t!("An icon stays in the notification area; new windows open instantly")),
+            sw("background", p, s.run_in_background, |s, v| s.run_in_background = v),
+        ));
+    }
+    v.push(section(p, t!("Settings")));
+    v.push(link_row(p, "edit-file", L::FilePen, t!("Edit settings file"), Some(t!("settings.toml opens in rustypad")), |window, cx| {
+        if let Some(path) = rp_core::paths::settings_file() {
+            let _ = cfg::get(cx).save();
+            window.dispatch_action(Box::new(crate::OpenPath(path.display().to_string())), cx);
+        }
+    }));
+    v.push(link_row(p, "export", L::Upload, t!("Export settings"), None, |_, cx| export_settings(cx)));
+    v.push(link_row(p, "import", L::Download, t!("Import settings"), None, |_, cx| import_settings(cx)));
+    v.push(card(
+        p,
+        L::RotateCcw,
+        t!("Reset all settings"),
+        Some(t!("Every setting goes back to its default. Open tabs and unsaved text are kept.")),
+        button("reset-all", p, t!("Reset"), |_, cx| {
+            cfg::update(cx, |s| *s = Settings { recent_files: s.recent_files.clone(), window: s.window, ..Settings::default() })
+        }),
+    ));
+    v.push(link_row(
+        p,
+        "open-data",
+        L::FolderOpen,
+        t!("Open log and settings folder"),
+        rp_core::paths::local_dir().map(|d| d.display().to_string()).as_deref(),
+        |_, _| {
+            if let Some(d) = rp_core::paths::local_dir() {
+                let _ = std::fs::create_dir_all(&d);
+                rp_win::system::open_url(&d.display().to_string());
+            }
+        },
+    ));
+    v
+}
+
+fn export_settings(cx: &mut App) {
+    let toml = cfg::get(cx).to_toml();
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(std::path::PathBuf::from).unwrap_or_default();
+    let rx = cx.prompt_for_new_path(&home, Some("rustypad-settings.toml"));
+    cx.background_spawn(async move {
+        if let Ok(Ok(Some(path))) = rx.await
+            && let Err(e) = std::fs::write(&path, toml)
+        {
+            log::error!("export settings: {e}");
+        }
+    })
+    .detach();
+}
+
+fn import_settings(cx: &mut App) {
+    let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+    cx.spawn(async move |cx| {
+        let Ok(Ok(Some(paths))) = rx.await else {
+            return;
+        };
+        let Some(path) = paths.first() else { return };
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return;
+        };
+        let imported = Settings::parse_lenient(&text);
+        cx.update(|cx| cfg::update(cx, |s| *s = imported));
+    })
+    .detach();
+}
+
+fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
+    let ver = crate::installer::version_full();
+    let version = format!("{} {ver}", t!("Version:"));
+    let ver2 = ver.clone();
+    let pp = *p;
+    let libs: Vec<(String, Option<String>, AnyElement)> = [
+        ("GPUI", "Apache-2.0"),
+        ("gpui-kit, gpui-component", "Apache-2.0"),
+        ("syntect, two-face (bat's grammars)", "MIT"),
+        ("ropey", "MIT"),
+        ("encoding_rs, chardetng", "MIT / Apache-2.0"),
+        ("Velopack", "MIT"),
+        ("windows-rs", "MIT / Apache-2.0"),
+        ("Lucide icons", "ISC"),
+        ("Cascadia Mono", "SIL OFL 1.1"),
+        ("serde, toml, similar, csv, interprocess", "MIT / Apache-2.0"),
+    ]
+    .iter()
+    .map(|(n, l)| (n.to_string(), Some(l.to_string()), div().into_any_element()))
+    .collect();
+    let mut v = vec![
+        Row {
+            title: "rustypad".into(),
+            desc: Some(version.clone()),
+            el: shell(p)
+                .child(
+                    h_flex()
+                        .px_4()
+                        .py_3()
+                        .gap_4()
+                        .items_center()
+                        .child(img(crate::assets::APP_ICON).size(px(40.)))
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child("rustypad"))
+                                .child(div().text_xs().text_color(p.text_secondary).child(version))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(p.text_secondary)
+                                        .child(t!("A fast text editor with syntax highlighting, the companion of rustyfiles.")),
+                                ),
+                        )
+                        .child(button("copy-ver", p, t!("Copy"), move |_, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(format!("rustypad {ver2}")))
+                        })),
+                )
+                .into_any_element(),
+            section: false,
+        },
+        update_card(p),
+        card(
+            p,
+            L::Download,
+            t!("Download updates automatically"),
+            Some(t!("Checked and downloaded in the background; applied at the next start.")),
+            sw("auto-upd", p, s.auto_update, |s, v| s.auto_update = v),
+        ),
+        card(
+            p,
+            L::Sparkles,
+            t!("Take beta versions too"),
+            Some(if crate::installer::is_beta(env!("CARGO_PKG_VERSION")) && !s.beta_updates {
+                t!("This copy is a beta version: it takes the next betas with the switch off too, and moves to the release when it is out.")
+            } else {
+                t!(
+                    "Versions that are tried before a release: new things arrive early, and so may bugs. With this off, only releases are downloaded."
+                )
+            }),
+            sw("beta-upd", p, s.beta_updates, |s, v| s.beta_updates = v),
+        ),
+        section(p, "GitHub"),
+        link_row(
+            p,
+            "gh-star",
+            L::Star,
+            t!("Star it on GitHub"),
+            Some(t!("If rustypad is useful to you, it helps others find it.")),
+            |_, _| rp_win::system::open_url(rp_core::REPO_URL),
+        ),
+        link_row(p, "gh-issue", L::MessageSquare, t!("Report a bug or suggest something"), None, |_, _| {
+            rp_win::system::open_url(&format!("{}/issues/new", rp_core::REPO_URL))
+        }),
+        link_row(p, "gh-notes", L::ScrollText, t!("Release notes"), None, |_, _| {
+            rp_win::system::open_url(&format!("{}/releases", rp_core::REPO_URL))
+        }),
+        section(p, t!("Companion")),
+        link_row(p, "rustyfiles", L::FolderOpen, "rustyfiles", Some(t!("The fast file manager rustypad is made to go with.")), |_, _| {
+            rp_win::system::open_url("https://rustyfiles.com")
+        }),
+        section(p, t!("Open source")),
+    ];
+    let _ = pp;
+    v.push(expander("libs", p, L::Library, t!("Third-party libraries"), None, None, libs, cx));
+    v
+}
+
+fn update_card(p: &Palette) -> Row {
+    use crate::installer::State;
+    let state = crate::installer::state();
+    let text = match &state {
+        State::NotInstalled => t!("This copy wasn't installed with the setup: get updates from GitHub.").to_string(),
+        State::Idle => t!("Updates come from GitHub.").to_string(),
+        State::Checking => t!("Checking…").to_string(),
+        State::UpToDate => t!("rustypad is up to date.").to_string(),
+        State::Downloading(v, pct) => format!("{} {v} · {pct}%", t!("Downloading:")),
+        State::Ready(v) => format!("{} {v}. {}", t!("Downloaded:"), t!("It is applied when you restart.")),
+        State::Failed(e) => format!("{} {e}", t!("Could not check:")),
+    };
+    let control = match state {
+        State::NotInstalled => {
+            button("upd-web", p, t!("Releases page"), |_, _| rp_win::system::open_url(&format!("{}/releases", rp_core::REPO_URL)))
+        }
+        State::Ready(_) => button("upd-restart", p, t!("Restart and update"), |_, cx| crate::installer::restart_to_update(cx)),
+        State::Checking | State::Downloading(..) => div().into_any_element(),
+        _ => button("upd-check", p, t!("Check for updates"), |window, cx| {
+            crate::installer::check_now(cx);
+            window.refresh();
+        }),
+    };
+    let icon = match state {
+        State::Downloading(..) => L::Download,
+        State::Ready(_) => L::CircleCheck,
+        _ => L::RefreshCw,
+    };
+    let (title, desc) = (t!("Updates"), text);
+    let ready = matches!(state, State::Ready(_));
+    let pct = if let State::Downloading(_, pct) = state { Some(pct) } else { None };
+    Row {
+        title: title.to_string(),
+        desc: Some(desc.clone()),
+        el: shell(p)
+            .relative()
+            .overflow_hidden()
+            .when(ready, |d| d.border_color(p.accent.opacity(0.6)).bg(p.accent.opacity(0.10)))
+            .when_some(pct, |d, pct| {
+                d.child(div().absolute().top_0().bottom_0().left_0().w(relative(pct as f32 / 100.)).bg(p.accent.opacity(0.16)))
+            })
+            .child(card_body(p, icon, title, Some(&desc), Some(control)))
+            .into_any_element(),
+        section: false,
+    }
+}
+
+fn build_page(page: Page, p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<Row> {
+    match page {
+        Page::General => general(p, s, cx),
+        Page::Appearance => appearance(p, s, cx),
+        Page::Editor => editor(p, s, window, cx),
+        Page::Files => files(p, s, cx),
+        Page::Actions => actions_page(p, s, cx),
+        Page::Advanced => advanced(p, s, cx),
+        Page::About => about(p, s, cx),
+    }
+}
+
+fn matches(row: &Row, query: &str) -> bool {
+    let hay = format!("{} {}", row.title, row.desc.as_deref().unwrap_or("")).to_lowercase();
+    query.to_lowercase().split_whitespace().all(|w| hay.contains(w))
+}
+
+// ---------------------------------------------------------------- the page
+
+pub fn render(p: &Palette, scroll: &ScrollHandle, window: &mut Window, cx: &mut App) -> AnyElement {
+    let page = current_page(cx);
+    let s = cfg::get(cx).clone();
+    let search = match ui(cx).search.clone() {
+        Some(e) => e,
+        None => {
+            let e = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search settings")));
+            cx.observe(&e, |_, cx| cx.refresh_windows()).detach();
+            ui(cx).search = Some(e.clone());
+            e
+        }
+    };
+    let keys_focus = match ui(cx).keys_focus.clone() {
+        Some(f) => f,
+        None => {
+            let f = cx.focus_handle();
+            ui(cx).keys_focus = Some(f.clone());
+            f
+        }
+    };
+    let query = search.read(cx).value().trim().to_string();
+    let pane_w = f32::from(window.viewport_size().width);
+    let strip = pane_w < NAV_STRIP_BELOW;
+    let mut nav = v_flex()
+        .id("settings-nav")
+        .w(px(if strip { NAV_STRIP_W } else { NAV_W }))
+        .flex_shrink_0()
+        .h_full()
+        .overflow_y_scroll()
+        .px_3()
+        .pt_5()
+        .gap_0p5();
+    if !strip {
+        nav = nav.child(div().px_2().pb_3().text_xl().font_weight(FontWeight::SEMIBOLD).child(t!("Settings"))).child(
+            h_flex()
+                .h(px(32.))
+                .mb_2()
+                .px_2()
+                .gap_1()
+                .items_center()
+                .rounded(theme::RADIUS_SM)
+                .bg(p.hover)
+                .border_1()
+                .border_color(p.border)
+                .child(Icon::new(L::Search).size(px(14.)).flex_shrink_0().text_color(p.text_secondary))
+                .child(Input::new(&search).appearance(false).cleanable(true)),
+        );
+    }
+    for (i, (pg, icon, label, _)) in PAGES.iter().copied().enumerate() {
+        let on = pg == page && query.is_empty();
+        let label_t = crate::i18n::t(label);
+        nav = nav.child(
+            crate::i18n::row()
+                .id(("set-nav", i))
+                .h(px(36.))
+                .when(!strip, |d| d.px_3())
+                .when(strip, |d| d.justify_center().tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(label_t).build(w, cx)))
+                .gap_3()
+                .items_center()
+                .relative()
+                .rounded(theme::RADIUS_SM)
+                .text_sm()
+                .cursor_pointer()
+                .when(on, |d| {
+                    let pill = div().absolute().top(px(8.)).bottom(px(8.)).w(px(3.)).rounded(px(1.5)).bg(p.accent);
+                    d.bg(p.selection).child(if crate::i18n::rtl() { pill.right(px(0.)) } else { pill.left(px(0.)) })
+                })
+                .when(!on, |d| d.hover(|s| s.bg(p.hover)))
+                .child(Icon::new(icon).size(px(16.)).text_color(if on { p.accent } else { p.text_secondary }))
+                .when(!strip, |d| d.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label_t)))
+                .on_click({
+                    let search = search.clone();
+                    move |_, window, cx| {
+                        open_page(pg, cx);
+                        search.update(cx, |s, cx| s.set_value("", window, cx));
+                        window.refresh();
+                    }
+                }),
+        );
+    }
+    let (title, rows): (String, Vec<Row>) = if query.is_empty() {
+        (
+            PAGES.iter().find(|x| x.0 == page).map(|x| crate::i18n::t(x.2).to_string()).unwrap_or_default(),
+            build_page(page, p, &s, window, cx),
+        )
+    } else {
+        let mut found = Vec::new();
+        for (pg, _, _, _) in PAGES {
+            found.extend(build_page(*pg, p, &s, window, cx).into_iter().filter(|r| !r.section && matches(r, &query)));
+        }
+        if found.is_empty() {
+            found.push(Row {
+                title: String::new(),
+                desc: None,
+                el: div().py_4().text_sm().text_color(p.text_secondary).child(t!("No setting matches")).into_any_element(),
+                section: true,
+            });
+        }
+        (t!("Search results").to_string(), found)
+    };
+    crate::i18n::row()
+        .size_full()
+        .track_focus(&keys_focus)
+        .capture_key_down(|ev: &KeyDownEvent, window, cx| {
+            if capture_key(ev, window, cx) {
+                cx.stop_propagation();
+            }
+        })
+        .child(nav)
+        .child(
+            div().relative().flex_1().min_w_0().h_full().child(
+                div().id("settings-page").size_full().overflow_y_scroll().track_scroll(scroll).child(
+                    v_flex()
+                        .w_full()
+                        .max_w(px(980.))
+                        .px_6()
+                        .pt_5()
+                        .pb_8()
+                        .gap_2()
+                        .child(div().pb_2().text_xl().font_weight(FontWeight::SEMIBOLD).child(title))
+                        .children(rows.into_iter().map(|r| r.el)),
+                ),
+            ),
+        )
+        .into_any_element()
+}

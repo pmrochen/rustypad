@@ -1,0 +1,28 @@
+// App icon: id 1 is what GPUI loads for its windows and what the tray icon uses.
+1 ICON "assets/rustypad.ico"
+
+1 VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "rustypad"
+      VALUE "FileDescription", "rustypad"
+      VALUE "ProductName", "rustypad"
+      VALUE "FileVersion", "0.1.0"
+      VALUE "ProductVersion", "0.1.0"
+      VALUE "OriginalFilename", "rustypad.exe"
+      VALUE "InternalName", "rustypad"
+      VALUE "LegalCopyright", "MIT License"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 0x04B0
+  END
+END

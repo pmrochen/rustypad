@@ -1,0 +1,1296 @@
+//! A rustypad window: tabs in the title bar (rustyfiles' tab look), Notepad's menu under them,
+//! the editor (with minimap and preview beside it) and the status bar. Every command of the app
+//! is handled here for the active tab.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use gpui_kit::assets::IconName as L;
+use gpui_kit::component::{Icon, TitleBar, WindowExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use rp_core::autosave::{self, Trigger};
+use rp_core::cli::OpenRequest;
+use rp_core::encoding::{Eol, TextEncoding};
+use rp_core::session::{Backups, TabSession, WindowSession};
+use rp_core::text_ops;
+
+use crate::actions::*;
+use crate::document::{self, DocEvent, Document};
+use crate::t;
+use crate::theme::{self, Palette};
+
+pub enum TabKind {
+    Doc(Entity<Document>),
+    Settings,
+}
+
+pub struct Tab {
+    pub kind: TabKind,
+}
+
+impl Tab {
+    pub fn doc(&self) -> Option<&Entity<Document>> {
+        match &self.kind {
+            TabKind::Doc(d) => Some(d),
+            TabKind::Settings => None,
+        }
+    }
+}
+
+/// What a new window starts with.
+pub enum WindowInit {
+    Session(WindowSession),
+    Files(Vec<OpenRequest>, Option<TextEncoding>),
+    Empty,
+    Settings,
+}
+
+/// Dragging a tab (to reorder it).
+#[derive(Clone)]
+struct TabDrag {
+    ix: usize,
+    title: SharedString,
+}
+
+impl Render for TabDrag {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = crate::app::palette(cx);
+        div()
+            .px_3()
+            .py_1()
+            .rounded(theme::RADIUS_SM)
+            .bg(p.card_bg)
+            .border_1()
+            .border_color(p.border)
+            .text_sm()
+            .text_color(p.text)
+            .child(self.title.clone())
+    }
+}
+
+const TAB_MIN_W: f32 = 72.;
+const TAB_MAX_W: f32 = 220.;
+/// Icon, gaps, close button, paddings of a tab (for "tabs as wide as their names").
+const TAB_CHROME_W: f32 = 12. + 14. + 8. + 8. + 22. + 4. + 2.;
+const TITLEBAR_LEAD: f32 = 40.;
+/// Room the window buttons (minimise, maximise, close) need on the right.
+const CAPTION_BUTTONS_W: f32 = 150.;
+
+pub struct Workspace {
+    pub tabs: Vec<Tab>,
+    pub active: usize,
+    focus: FocusHandle,
+    tab_scroll: ScrollHandle,
+    tab_scrolled_to: Option<usize>,
+    pub viewport_w: f32,
+    autosave_serial: u64,
+    pub settings_scroll: ScrollHandle,
+    pub palette_view: Option<Entity<crate::palette::Palette>>,
+    /// The last time each document was checked for outside changes.
+    disk_prompt_open: bool,
+    _subs: Vec<Subscription>,
+}
+
+impl Focusable for Workspace {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Workspace {
+    pub fn new(init: WindowInit, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let subs = vec![
+            cx.observe_window_activation(window, |this, window, cx| this.on_activation(window, cx)),
+            cx.observe_window_appearance(window, |_, window, cx| crate::theme::apply(window, cx)),
+        ];
+        let mut this = Self {
+            tabs: Vec::new(),
+            active: 0,
+            focus: cx.focus_handle(),
+            tab_scroll: ScrollHandle::new(),
+            tab_scrolled_to: None,
+            viewport_w: 1100.,
+            autosave_serial: 0,
+            settings_scroll: ScrollHandle::new(),
+            palette_view: None,
+            disk_prompt_open: false,
+            _subs: subs,
+        };
+        match init {
+            WindowInit::Session(ws) => this.restore(ws, window, cx),
+            WindowInit::Files(files, enc) => {
+                for f in files {
+                    this.open_request(f, enc, window, cx);
+                }
+            }
+            WindowInit::Settings => this.open_settings(window, cx),
+            WindowInit::Empty => {}
+        }
+        if this.tabs.is_empty() {
+            this.new_tab(window, cx);
+        }
+        this
+    }
+
+    // ------------------------------------------------------------ tabs
+
+    pub fn active_doc(&self) -> Option<&Entity<Document>> {
+        self.tabs.get(self.active).and_then(Tab::doc)
+    }
+
+    pub fn untitled_numbers(&self, cx: &App) -> Vec<u32> {
+        self.tabs.iter().filter_map(Tab::doc).map(|d| d.read(cx)).filter(|d| d.is_untitled()).map(|d| d.untitled.max(1)).collect()
+    }
+
+    fn make_doc(&mut self, id: u64, untitled: u32, window: &mut Window, cx: &mut Context<Self>) -> Entity<Document> {
+        let doc = cx.new(|cx| Document::new(id, untitled, window, cx));
+        let sub = cx.subscribe_in(&doc, window, |this, doc, ev: &DocEvent, window, cx| this.on_doc_event(doc, ev, window, cx));
+        self._subs.push(sub);
+        doc
+    }
+
+    pub fn new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = crate::app::take_id(cx);
+        let n = crate::app::next_untitled(cx);
+        let doc = self.make_doc(id, n, window, cx);
+        self.insert_tab(Tab { kind: TabKind::Doc(doc) }, true, window, cx);
+    }
+
+    fn insert_tab(&mut self, tab: Tab, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let at = if self.tabs.is_empty() { 0 } else { self.active + 1 };
+        self.tabs.insert(at.min(self.tabs.len()), tab);
+        if focus || self.tabs.len() == 1 {
+            self.activate(at.min(self.tabs.len() - 1), window, cx);
+        } else if at <= self.active {
+            self.active += 1;
+        }
+        crate::app::session_dirty(cx);
+        cx.notify();
+    }
+
+    pub fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if ix >= self.tabs.len() {
+            return;
+        }
+        let changed = ix != self.active;
+        // Auto Save "on focus change": switching tabs takes the focus from the editor
+        if changed && let Some(d) = self.active_doc().cloned() {
+            self.maybe_autosave(&d, Trigger::EditorBlurred, window, cx);
+        }
+        self.active = ix;
+        self.focus_active(window, cx);
+        if let Some(d) = self.active_doc().cloned() {
+            self.check_disk(&d, window, cx);
+        }
+        self.update_title(window, cx);
+        crate::app::session_dirty(cx);
+        cx.notify();
+    }
+
+    pub fn focus_active(&self, window: &mut Window, cx: &mut App) {
+        match self.tabs.get(self.active).map(|t| &t.kind) {
+            Some(TabKind::Doc(d)) => {
+                let ed = d.read(cx).editor.clone();
+                ed.update(cx, |e, cx| e.focus(window, cx));
+            }
+            _ => window.focus(&self.focus, cx),
+        }
+    }
+
+    pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(ix) = self.tabs.iter().position(|t| matches!(t.kind, TabKind::Settings)) {
+            self.activate(ix, window, cx);
+            return;
+        }
+        self.insert_tab(Tab { kind: TabKind::Settings }, true, window, cx);
+    }
+
+    /// Closes a tab, asking about unsaved changes first.
+    pub fn close_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(ix) else { return };
+        if let Some(doc) = tab.doc().cloned()
+            && doc.read(cx).dirty
+        {
+            let title = doc.read(cx).title();
+            let answer = window.prompt(
+                PromptLevel::Warning,
+                &crate::i18n::tf("Do you want to save changes to {name}?", &[("name", &title)]),
+                None,
+                &[t!("Save"), t!("Don't save"), t!("Cancel")],
+                cx,
+            );
+            cx.spawn_in(window, async move |this, cx| {
+                let Ok(choice) = answer.await else { return };
+                let _ = this.update_in(cx, |this, window, cx| {
+                    let Some(ix) = this.tabs.iter().position(|t| t.doc() == Some(&doc)) else {
+                        return;
+                    };
+                    match choice {
+                        0 => this.save_doc(&doc, false, Some(ix), window, cx),
+                        1 => this.remove_tab(ix, window, cx),
+                        _ => {}
+                    }
+                });
+            })
+            .detach();
+            return;
+        }
+        self.remove_tab(ix, window, cx);
+    }
+
+    /// Removes a tab without asking (its unsaved text is dropped).
+    fn remove_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if ix >= self.tabs.len() {
+            return;
+        }
+        let tab = self.tabs.remove(ix);
+        if let Some(doc) = tab.doc() {
+            let d = doc.read(cx);
+            let entry = d.session_entry(cx);
+            if let Some(store) = Backups::default_store() {
+                store.remove(d.id);
+            }
+            // only files can be reopened (the text of an untitled tab is gone)
+            if entry.path.is_some() {
+                let st = crate::app::state(cx);
+                st.closed.push(TabSession { dirty: false, ..entry });
+                if st.closed.len() > 30 {
+                    st.closed.remove(0);
+                }
+            }
+        }
+        if self.tabs.is_empty() {
+            // Notepad: closing the last tab closes the window
+            crate::app::session_dirty(cx);
+            self.close_window_now(window, cx);
+            return;
+        }
+        if self.active >= self.tabs.len() || (ix < self.active) {
+            self.active = self.active.saturating_sub(1).min(self.tabs.len() - 1);
+        }
+        self.activate(self.active, window, cx);
+    }
+
+    pub fn close_others(&mut self, keep: usize, window: &mut Window, cx: &mut Context<Self>) {
+        for ix in (0..self.tabs.len()).rev() {
+            if ix != keep && !self.tabs[ix].doc().is_some_and(|d| d.read(cx).dirty) {
+                self.remove_tab(ix, window, cx);
+            }
+        }
+    }
+
+    pub fn close_to_right(&mut self, from: usize, window: &mut Window, cx: &mut Context<Self>) {
+        for ix in (from + 1..self.tabs.len()).rev() {
+            if !self.tabs[ix].doc().is_some_and(|d| d.read(cx).dirty) {
+                self.remove_tab(ix, window, cx);
+            }
+        }
+    }
+
+    fn move_tab(&mut self, from: usize, to: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if from == to || from >= self.tabs.len() || to >= self.tabs.len() {
+            return;
+        }
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        self.activate(to, window, cx);
+    }
+
+    pub fn reopen_closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(entry) = crate::app::state(cx).closed.pop() else {
+            return;
+        };
+        let Some(path) = entry.path.clone() else {
+            return;
+        };
+        self.open_path(PathBuf::from(path), None, None, window, cx);
+    }
+
+    fn update_title(&self, window: &mut Window, cx: &App) {
+        let title = match self.tabs.get(self.active).map(|t| &t.kind) {
+            Some(TabKind::Doc(d)) => {
+                let d = d.read(cx);
+                format!("{}{} - rustypad", if d.dirty { "*" } else { "" }, d.title())
+            }
+            Some(TabKind::Settings) => format!("{} - rustypad", t!("Settings")),
+            None => "rustypad".into(),
+        };
+        window.set_window_title(&title);
+    }
+
+    // ------------------------------------------------------------ opening files
+
+    /// Opens a file from the command line, rustyfiles, or a drop.
+    pub fn open_request(&mut self, req: OpenRequest, enc: Option<TextEncoding>, window: &mut Window, cx: &mut Context<Self>) {
+        let path = PathBuf::from(&req.path);
+        self.open_path(path, req.line.map(|l| (l, req.column.unwrap_or(1))), enc, window, cx);
+    }
+
+    pub fn open_path(
+        &mut self,
+        path: PathBuf,
+        at: Option<(u32, u32)>,
+        enc: Option<TextEncoding>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let path = std::path::absolute(&path).unwrap_or(path);
+        // already open in this window: go there
+        if let Some(ix) = self.tabs.iter().position(|t| t.doc().is_some_and(|d| d.read(cx).path.as_deref() == Some(path.as_path()))) {
+            self.activate(ix, window, cx);
+            if let (Some((l, c)), Some(d)) = (at, self.active_doc().cloned()) {
+                d.update(cx, |d, cx| d.go_to(l, c, window, cx));
+            }
+            return;
+        }
+        // a missing file opens as a new document that will be saved there (as Notepad offers)
+        if !path.exists() {
+            let id = crate::app::take_id(cx);
+            let doc = self.make_doc(id, 0, window, cx);
+            doc.update(cx, |d, cx| {
+                d.path = Some(path.clone());
+                d.detect_language(cx);
+            });
+            self.replace_or_insert(doc, window, cx);
+            return;
+        }
+        let read_path = path.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let loaded = cx.background_spawn(async move { document::read_file(&read_path, enc) }).await;
+            let _ = this.update_in(cx, |this, window, cx| match loaded {
+                Ok(loaded) => {
+                    let id = crate::app::take_id(cx);
+                    let doc = this.make_doc(id, 0, window, cx);
+                    doc.update(cx, |d, cx| {
+                        d.load(path.clone(), loaded, window, cx);
+                        if let Some((l, c)) = at {
+                            d.go_to(l, c, window, cx);
+                        }
+                    });
+                    crate::settings::update_quiet(cx, |s| s.note_recent(&path.display().to_string()));
+                    this.replace_or_insert(doc, window, cx);
+                }
+                Err(e) => this.error(
+                    &crate::i18n::tf("Couldn't open {name}: {error}", &[("name", &path.display().to_string()), ("error", &e)]),
+                    window,
+                    cx,
+                ),
+            });
+        })
+        .detach();
+    }
+
+    /// A file opened into a window whose only tab is an empty untitled one takes its place.
+    fn replace_or_insert(&mut self, doc: Entity<Document>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Tab { kind: TabKind::Doc(cur) }) = self.tabs.get(self.active)
+            && cur.read(cx).is_pristine(cx)
+        {
+            self.tabs[self.active] = Tab { kind: TabKind::Doc(doc) };
+            self.activate(self.active, window, cx);
+            return;
+        }
+        let focus = crate::settings::get(cx).focus_new_tab;
+        self.insert_tab(Tab { kind: TabKind::Doc(doc) }, focus, window, cx);
+    }
+
+    fn open_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let _ = this.update_in(cx, |this, window, cx| {
+                for p in paths {
+                    this.open_path(p, None, None, window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn restore(&mut self, ws: WindowSession, window: &mut Window, cx: &mut Context<Self>) {
+        let store = Backups::default_store();
+        for tab in &ws.tabs {
+            let file = tab.path.as_ref().and_then(|p| document::read_file(std::path::Path::new(p), tab.dirty.then_some(tab.encoding)).ok());
+            let backup = if tab.dirty || tab.path.is_none() { store.as_ref().and_then(|s| s.read(tab.id)) } else { None };
+            // a file that is gone and had no unsaved text: nothing to bring back
+            if tab.path.is_some() && file.is_none() && backup.is_none() {
+                continue;
+            }
+            if tab.path.is_none() && backup.as_deref().is_none_or(str::is_empty) {
+                continue;
+            }
+            let doc = self.make_doc(tab.id, tab.untitled, window, cx);
+            doc.update(cx, |d, cx| d.restore(tab, file, backup, window, cx));
+            self.tabs.push(Tab { kind: TabKind::Doc(doc) });
+        }
+        if !self.tabs.is_empty() {
+            let ix = ws.active.min(self.tabs.len() - 1);
+            self.activate(ix, window, cx);
+        }
+    }
+
+    pub fn session(&self, cx: &App) -> WindowSession {
+        let mut active = 0;
+        let mut tabs = Vec::new();
+        for (i, t) in self.tabs.iter().enumerate() {
+            if let Some(d) = t.doc() {
+                let d = d.read(cx);
+                // an empty untitled tab is not worth bringing back
+                if d.path.is_none() && !d.dirty {
+                    continue;
+                }
+                if i == self.active {
+                    active = tabs.len();
+                }
+                tabs.push(d.session_entry(cx));
+            }
+        }
+        WindowSession { tabs, active }
+    }
+
+    pub fn flush_backups(&mut self, cx: &mut Context<Self>) {
+        for t in &self.tabs {
+            if let Some(d) = t.doc() {
+                d.update(cx, |d, cx| d.flush_backup(cx));
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ saving
+
+    /// Saves a document (Save As when it has no file or `save_as`). `close_ix`: close that tab afterwards.
+    pub fn save_doc(
+        &mut self,
+        doc: &Entity<Document>,
+        save_as: bool,
+        close_ix: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let needs_path = save_as || doc.read(cx).path.is_none();
+        if !needs_path {
+            let result = doc.update(cx, |d, cx| d.save_to(None, window, cx));
+            match result {
+                Ok(()) => {
+                    if let Some(ix) = close_ix {
+                        self.remove_tab(ix, window, cx);
+                    }
+                }
+                Err(e) => self.error(&crate::i18n::tf("Couldn't save: {error}", &[("error", &e)]), window, cx),
+            }
+            cx.notify();
+            return;
+        }
+        let (dir, name) = {
+            let d = doc.read(cx);
+            match &d.path {
+                Some(p) => (p.parent().map(PathBuf::from), p.file_name().map(|n| n.to_string_lossy().to_string())),
+                None => (None, Some(format!("{}.txt", d.title()))),
+            }
+        };
+        let dir = dir.or_else(dirs_documents).unwrap_or_else(|| PathBuf::from("."));
+        let rx = cx.prompt_for_new_path(&dir, name.as_deref());
+        let doc = doc.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(path))) = rx.await else { return };
+            let _ = this.update_in(cx, |this, window, cx| {
+                let result = doc.update(cx, |d, cx| d.save_to(Some(path), window, cx));
+                match result {
+                    Ok(()) => {
+                        if let Some(ix) = close_ix.and_then(|_| this.tabs.iter().position(|t| t.doc() == Some(&doc))) {
+                            this.remove_tab(ix, window, cx);
+                        }
+                    }
+                    Err(e) => this.error(&crate::i18n::tf("Couldn't save: {error}", &[("error", &e)]), window, cx),
+                }
+                crate::app::session_dirty(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn save_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let docs: Vec<_> = self.tabs.iter().filter_map(Tab::doc).filter(|d| d.read(cx).dirty).cloned().collect();
+        for d in docs {
+            self.save_doc(&d, false, None, window, cx);
+        }
+    }
+
+    // ------------------------------------------------------------ Auto Save and outside changes
+
+    fn on_doc_event(&mut self, doc: &Entity<Document>, ev: &DocEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match ev {
+            DocEvent::Changed => {
+                if autosave::uses_timer(crate::settings::get(cx).autosave) {
+                    self.autosave_serial += 1;
+                    let serial = self.autosave_serial;
+                    let delay = crate::settings::get(cx).autosave_delay_ms as u64;
+                    let doc = doc.clone();
+                    cx.spawn_in(window, async move |this, cx| {
+                        cx.background_executor().timer(Duration::from_millis(delay)).await;
+                        let _ = this.update_in(cx, |this, window, cx| {
+                            if this.autosave_serial == serial {
+                                this.maybe_autosave(&doc, Trigger::DelayElapsed, window, cx);
+                            }
+                        });
+                    })
+                    .detach();
+                }
+                crate::app::session_dirty(cx);
+            }
+            DocEvent::Meta => crate::app::session_dirty(cx),
+            DocEvent::Blurred => {
+                // (a blur that moves the focus to another window is handled by the activation observer)
+                if window.is_window_active() {
+                    self.maybe_autosave(doc, Trigger::EditorBlurred, window, cx);
+                }
+            }
+        }
+        self.update_title(window, cx);
+        cx.notify();
+    }
+
+    fn maybe_autosave(&mut self, doc: &Entity<Document>, trigger: Trigger, window: &mut Window, cx: &mut Context<Self>) {
+        let mode = crate::settings::get(cx).autosave;
+        if autosave::should_save(mode, trigger, doc.read(cx).autosave_state())
+            && let Err(e) = doc.update(cx, |d, cx| d.save_to(None, window, cx))
+        {
+            log::warn!("auto save: {e}");
+        }
+    }
+
+    fn on_activation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if window.is_window_active() {
+            if crate::settings::refresh_companion(cx) {
+                crate::app::settings_changed(&crate::settings::get(cx).clone(), cx);
+            }
+            if let Some(d) = self.active_doc().cloned() {
+                self.check_disk(&d, window, cx);
+            }
+        } else {
+            let docs: Vec<_> = self.tabs.iter().filter_map(Tab::doc).cloned().collect();
+            for d in docs {
+                self.maybe_autosave(&d, Trigger::WindowDeactivated, window, cx);
+            }
+            crate::app::session_dirty(cx);
+        }
+    }
+
+    /// The file changed on disk: reload it, or ask when there are unsaved changes here.
+    fn check_disk(&mut self, doc: &Entity<Document>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disk_prompt_open {
+            return;
+        }
+        let ask = doc.update(cx, |d, cx| d.check_disk(window, cx));
+        if !ask {
+            return;
+        }
+        self.disk_prompt_open = true;
+        let title = doc.read(cx).title();
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &crate::i18n::tf("{name} was changed by another program.", &[("name", &title)]),
+            Some(t!("Do you want to reload it and lose your changes here?")),
+            &[t!("Reload"), t!("Keep my changes")],
+            cx,
+        );
+        let doc = doc.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let choice = answer.await.unwrap_or(1);
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.disk_prompt_open = false;
+                if choice == 0
+                    && let Err(e) = doc.update(cx, |d, cx| d.reload(None, window, cx))
+                {
+                    this.error(&e, window, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    // ------------------------------------------------------------ closing the window
+
+    /// The window's close button: with recovery on, the last window closes at once (everything
+    /// comes back next time); otherwise unsaved documents are asked about first.
+    pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let recover = crate::settings::get(cx).recover_unsaved;
+        let last = crate::app::workspaces(cx).len() <= 1;
+        let dirty: Vec<Entity<Document>> = self.tabs.iter().filter_map(Tab::doc).filter(|d| d.read(cx).dirty).cloned().collect();
+        if (recover && last) || dirty.is_empty() {
+            if last {
+                crate::app::save_session_now(cx);
+            }
+            return true;
+        }
+        let msg = if dirty.len() == 1 {
+            crate::i18n::tf("Do you want to save changes to {name}?", &[("name", &dirty[0].read(cx).title())])
+        } else {
+            crate::i18n::tf("Do you want to save changes to {count} documents?", &[("count", &dirty.len().to_string())])
+        };
+        let answer = window.prompt(PromptLevel::Warning, &msg, None, &[t!("Save"), t!("Don't save"), t!("Cancel")], cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(choice) = answer.await else { return };
+            let _ = this.update_in(cx, |this, window, cx| match choice {
+                0 => {
+                    let untitled = dirty.iter().any(|d| d.read(cx).path.is_none());
+                    for d in &dirty {
+                        if d.read(cx).path.is_some() {
+                            let _ = d.update(cx, |d, cx| d.save_to(None, window, cx));
+                        }
+                    }
+                    if untitled {
+                        // untitled documents need a name: show them, one Save As at a time
+                        let unnamed: Vec<_> = dirty.iter().filter(|d| d.read(cx).path.is_none()).cloned().collect();
+                        for d in &unnamed {
+                            this.save_doc(d, true, None, window, cx);
+                        }
+                    } else {
+                        this.discard_and_close(window, cx);
+                    }
+                }
+                1 => this.discard_and_close(window, cx),
+                _ => {}
+            });
+        })
+        .detach();
+        false
+    }
+
+    fn discard_and_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(store) = Backups::default_store() {
+            for t in &self.tabs {
+                if let Some(d) = t.doc() {
+                    store.remove(d.read(cx).id);
+                }
+            }
+        }
+        self.tabs.clear();
+        crate::app::session_dirty(cx);
+        self.close_window_now(window, cx);
+    }
+
+    fn close_window_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::app::workspaces(cx).len() <= 1 {
+            crate::app::save_session_now(cx);
+        }
+        window.remove_window();
+    }
+
+    // ------------------------------------------------------------ settings
+
+    pub fn settings_changed(&mut self, editor_changed: bool, cx: &mut Context<Self>) {
+        if editor_changed {
+            let docs: Vec<_> = self.tabs.iter().filter_map(Tab::doc).cloned().collect();
+            let handle = cx.entity().downgrade();
+            cx.defer(move |cx| {
+                let Some(ws) = handle.upgrade() else { return };
+                let windows = crate::app::state(cx).windows.clone();
+                let Some(win) = windows.into_iter().find(|w| w.read(cx).is_ok_and(|root| root.view().entity_id() == ws.entity_id())) else {
+                    return;
+                };
+                let _ = win.update(cx, |_, window, cx| {
+                    for d in docs {
+                        d.update(cx, |d, cx| d.apply_settings(window, cx));
+                    }
+                });
+            });
+        }
+        cx.notify();
+    }
+
+    pub fn error(&self, message: &str, window: &mut Window, cx: &mut App) {
+        log::warn!("{message}");
+        window.push_notification(gpui_kit::component::notification::Notification::error(message.to_string()), cx);
+    }
+
+    // ------------------------------------------------------------ editing commands
+
+    fn with_doc(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut Document, &mut Window, &mut Context<Document>),
+    ) {
+        if let Some(d) = self.active_doc().cloned() {
+            d.update(cx, |d, cx| f(d, window, cx));
+            cx.notify();
+        }
+    }
+
+    /// Runs a line operation on the active document.
+    fn line_op(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        op: impl FnOnce(&str, std::ops::Range<usize>, &str) -> Option<text_ops::Edit>,
+    ) {
+        let Some(d) = self.active_doc().cloned() else {
+            return;
+        };
+        let (text, sel, lang) = {
+            let doc = d.read(cx);
+            (doc.text(cx), doc.editor.read(cx).selected_range(), doc.language.clone())
+        };
+        if let Some(edit) = op(&text, sel, &lang) {
+            d.update(cx, |d, cx| d.apply_edit(edit, window, cx));
+        }
+    }
+
+    fn insert_text(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.with_doc(window, cx, |d, window, cx| d.editor.update(cx, |e, cx| e.replace(text, window, cx)));
+    }
+
+    pub fn set_zoom(&mut self, zoom: u16, _window: &mut Window, cx: &mut Context<Self>) {
+        crate::settings::update_quiet(cx, |s| s.zoom = zoom.clamp(rp_core::settings::ZOOM_MIN, rp_core::settings::ZOOM_MAX));
+        // every window shows the same zoom (it is the editor font size)
+        crate::app::settings_changed(&crate::settings::get(cx).clone(), cx);
+        cx.notify();
+    }
+
+    fn zoom_step(&mut self, up: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let z = crate::settings::get(cx).zoom as i32;
+        // Notepad's steps: 10% at a time
+        let next = if up { z + 10 } else { z - 10 };
+        self.set_zoom(next.max(10) as u16, window, cx);
+    }
+
+    pub fn set_eol(&mut self, eol: Eol, window: &mut Window, cx: &mut Context<Self>) {
+        self.with_doc(window, cx, |d, _, cx| {
+            if d.eol != eol {
+                d.eol = eol;
+                // the line ending is part of the file: changing it is an unsaved change
+                d.dirty = true;
+                cx.emit(DocEvent::Meta);
+            }
+        });
+    }
+
+    pub fn set_encoding(&mut self, enc: TextEncoding, reopen: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = self.active_doc().cloned() else {
+            return;
+        };
+        if reopen && d.read(cx).path.is_some() {
+            if let Err(e) = d.update(cx, |d, cx| d.reload(Some(enc), window, cx)) {
+                self.error(&e, window, cx);
+            }
+        } else {
+            d.update(cx, |d, cx| {
+                d.encoding = enc;
+                if d.path.is_some() {
+                    d.dirty = true;
+                }
+                cx.emit(DocEvent::Meta);
+            });
+        }
+        cx.notify();
+    }
+
+    pub fn set_language(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.with_doc(window, cx, |d, _, cx| d.set_language(id, true, cx));
+    }
+
+    fn format_json(&mut self, pretty: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = self.active_doc().cloned() else {
+            return;
+        };
+        let text = d.read(cx).text(cx);
+        match serde_json::from_str::<serde_json::Value>(&text) {
+            Ok(v) => {
+                let out = if pretty { serde_json::to_string_pretty(&v) } else { serde_json::to_string(&v) }.unwrap_or(text.clone());
+                d.update(cx, |d, cx| d.apply_edit(text_ops::Edit { range: 0..text.len(), replacement: out, selection: 0..0 }, window, cx));
+            }
+            Err(e) => self.error(&crate::i18n::tf("Not valid JSON: {error}", &[("error", &e.to_string())]), window, cx),
+        }
+    }
+
+    pub fn go_to_line_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui_kit::component::input::{Input, InputState};
+        let Some(d) = self.active_doc().cloned() else {
+            return;
+        };
+        let (line, lines) = {
+            let doc = d.read(cx);
+            let text = doc.text(cx);
+            let cursor = doc.editor.read(cx).cursor();
+            (text_ops::line_col(&text, cursor).0, text.matches('\n').count() + 1)
+        };
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(line.to_string()));
+        input.update(cx, |i, cx| i.select_all(window, cx));
+        let first = std::cell::Cell::new(true);
+        let go = {
+            let (input, d) = (input.clone(), d.clone());
+            move |window: &mut Window, cx: &mut App| {
+                let v = input.read(cx).value().to_string();
+                let mut parts = v.split([':', ',']).map(|p| p.trim().parse::<u32>().ok());
+                if let Some(Some(l)) = parts.next() {
+                    let c = parts.next().flatten().unwrap_or(1);
+                    d.update(cx, |d, cx| {
+                        d.go_to(l.max(1), c.max(1), window, cx);
+                        d.editor.update(cx, |e, cx| e.focus(window, cx));
+                    });
+                }
+            }
+        };
+        let go_ok = go.clone();
+        window.open_dialog(cx, move |dialog, window, cx| {
+            if first.replace(false) {
+                input.read(cx).focus_handle(cx).focus(window, cx);
+            }
+            let go = go.clone();
+            let go_ok = go_ok.clone();
+            dialog
+                .title(t!("Go to line"))
+                .w(px(360.))
+                .child(
+                    v_flex()
+                        .gap_2()
+                        .child(div().text_sm().child(crate::i18n::tf("Line number (1 – {count})", &[("count", &lines.to_string())])))
+                        .child(
+                            div()
+                                .on_action(move |_: &gpui_kit::component::input::Enter, window, cx| {
+                                    go(window, cx);
+                                    window.close_dialog(cx);
+                                })
+                                .child(Input::new(&input)),
+                        ),
+                )
+                .on_ok(move |_, window, cx| {
+                    go_ok(window, cx);
+                    true
+                })
+                .button_props(
+                    gpui_kit::component::dialog::DialogButtonProps::default()
+                        .ok_text(t!("Go to"))
+                        .cancel_text(t!("Cancel"))
+                        .show_cancel(true),
+                )
+        });
+    }
+
+    fn search_web(&mut self, cx: &mut Context<Self>) {
+        let Some(d) = self.active_doc() else { return };
+        let doc = d.read(cx);
+        let mut q = doc.editor.read(cx).selected_text().to_string();
+        if q.trim().is_empty() {
+            let text = doc.text(cx);
+            let w = text_ops::word_at(&text, doc.editor.read(cx).cursor());
+            q = text[w].to_string();
+        }
+        if q.trim().is_empty() {
+            return;
+        }
+        let enc: String =
+            q.trim().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+        rp_win::system::open_url(&format!("https://www.bing.com/search?q={enc}"));
+    }
+
+    // ------------------------------------------------------------ rendering
+
+    fn render_titlebar(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = crate::settings::get(cx).clone();
+        let h = if s.compact_window { theme::TITLEBAR_H_COMPACT } else { theme::TITLEBAR_H };
+        let mut tabs = h_flex()
+            .id("tabs")
+            .flex_shrink(1.)
+            .min_w_0()
+            .h_full()
+            .items_end()
+            .gap_1()
+            .pl_1()
+            .overflow_x_scroll()
+            .track_scroll(&self.tab_scroll);
+        if self.tab_scrolled_to != Some(self.active) {
+            self.tab_scrolled_to = Some(self.active);
+            self.tab_scroll.scroll_to_item(self.active);
+        }
+        let strip = (self.viewport_w - CAPTION_BUTTONS_W - TITLEBAR_LEAD - 40.).max(120.);
+        let n = self.tabs.len().max(1) as f32;
+        let equal_w = ((strip - 4.) / n - 4.).clamp(TAB_MIN_W, TAB_MAX_W);
+        let (name_px, name_style) = (rems(0.875).to_pixels(window.rem_size()), window.text_style());
+        let roomy = s.tabs_fit_names || equal_w >= 110.;
+        for (i, tab) in self.tabs.iter().enumerate() {
+            let (title, icon, dirty, path) = match &tab.kind {
+                TabKind::Doc(d) => {
+                    let d = d.read(cx);
+                    (d.title(), doc_icon(&d.language), d.dirty, d.path.clone())
+                }
+                TabKind::Settings => (t!("Settings").to_string(), L::Settings, false, None),
+            };
+            let tab_w = if s.tabs_fit_names {
+                let w = window.text_system().layout_line(title.as_str(), name_px, &[name_style.to_run(title.len())], None).width;
+                (f32::from(w) + TAB_CHROME_W).clamp(TAB_MIN_W, TAB_MAX_W)
+            } else {
+                equal_w
+            };
+            let active = i == self.active;
+            let accent = p.accent;
+            let drag = TabDrag { ix: i, title: title.clone().into() };
+            let el = h_flex()
+                .id(("tab", i))
+                .group("tab")
+                .flex_shrink_0()
+                .h(px(28.))
+                .w(px(tab_w))
+                .pl_3()
+                .pr_1()
+                .gap_2()
+                .items_center()
+                .rounded(theme::RADIUS)
+                .mb(px(2.))
+                .text_sm()
+                .when(active, |d| d.bg(p.tab_active))
+                .when(!active, |d| d.text_color(p.text_secondary).hover(|st| st.bg(p.hover)))
+                .child(Icon::new(icon).size(px(14.)).flex_shrink_0().text_color(if active { p.accent } else { p.text_secondary }))
+                .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title.clone()))
+                .when_some(path.map(|p| p.display().to_string()), |d, path| {
+                    d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(path.clone()).build(w, cx))
+                })
+                .child(
+                    // the close button; a dot while there are unsaved changes (Notepad), the x on hover
+                    div()
+                        .id(("tab-close", i))
+                        .size(px(22.))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(theme::RADIUS_SM)
+                        .when(!roomy && !active && !dirty, |d| d.invisible())
+                        .group_hover("tab", |st| st.visible())
+                        .hover(|st| st.bg(p.pressed))
+                        .child(
+                            div()
+                                .relative()
+                                .size(px(12.))
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .inset_0()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .when(dirty, |d| d.group_hover("tab", |st| st.invisible()))
+                                        .child(if dirty {
+                                            div().size(px(8.)).rounded_full().bg(p.text_secondary).into_any_element()
+                                        } else {
+                                            Icon::new(L::X).size(px(12.)).into_any_element()
+                                        }),
+                                )
+                                .when(dirty, |d| {
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .inset_0()
+                                            .invisible()
+                                            .group_hover("tab", |st| st.visible())
+                                            .child(Icon::new(L::X).size(px(12.))),
+                                    )
+                                }),
+                        )
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.close_tab(i, window, cx);
+                        })),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.activate(i, window, cx)
+                    }),
+                )
+                .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _: &MouseDownEvent, window, cx| this.close_tab(i, window, cx)))
+                .on_drag(drag, |d: &TabDrag, _, _, cx| cx.new(|_| d.clone()))
+                .drag_over::<TabDrag>(move |st, _, _, _| st.border_l_2().border_color(accent))
+                .on_drop(cx.listener(move |this, d: &TabDrag, window, cx| this.move_tab(d.ix, i, window, cx)));
+            let el = crate::menus::tab_context_menu(el, i, cx.entity().downgrade());
+            tabs = tabs.child(el);
+        }
+        let new_tab = div()
+            .id("new-tab")
+            .flex_shrink_0()
+            .ml_1()
+            .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(format!("{}  (Ctrl+N)", t!("New tab"))).build(w, cx))
+            .size(px(28.))
+            .mb(px(2.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(theme::RADIUS_SM)
+            .text_color(p.text_secondary)
+            .hover(|st| st.bg(p.hover))
+            .child(Icon::new(L::Plus).size(px(14.)))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(|this, _, window, cx| this.new_tab(window, cx)));
+        TitleBar::new().h(px(h)).bg(p.titlebar_bg).border_color(gpui_kit::transparent_black()).child(
+            h_flex()
+                .h_full()
+                .w(px((self.viewport_w - CAPTION_BUTTONS_W).max(200.)))
+                .min_w_0()
+                .overflow_hidden()
+                .items_end()
+                .child(
+                    // the app's own icon in the corner, as Notepad has
+                    h_flex()
+                        .flex_shrink_0()
+                        .w(px(TITLEBAR_LEAD))
+                        .h_full()
+                        .items_center()
+                        .justify_center()
+                        .child(img(crate::assets::APP_ICON).size(px(18.))),
+                )
+                .child(tabs)
+                .child(new_tab),
+        )
+    }
+}
+
+fn dirs_documents() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(|h| PathBuf::from(h).join("Documents")).filter(|p| p.is_dir())
+}
+
+/// A tab's icon for its language.
+pub fn doc_icon(language: &str) -> L {
+    match language {
+        "" => L::FileText,
+        "md" => L::BookOpen,
+        "json" | "toml" | "yaml" | "ini" | "xml" => L::FileCog,
+        "csv" => L::Sheet,
+        _ => L::FileCode,
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = Palette::for_window(window, cx);
+        crate::app::state(cx).palette = Some(p);
+        self.viewport_w = f32::from(window.viewport_size().width);
+        let s = crate::settings::get(cx).clone();
+        let body: AnyElement = match self.tabs.get(self.active).map(|t| &t.kind) {
+            Some(TabKind::Doc(d)) => crate::editor_view::render(d, &p, window, cx),
+            Some(TabKind::Settings) => crate::settings_view::render(&p, &self.settings_scroll, window, cx),
+            None => div().into_any_element(),
+        };
+        let on_doc = matches!(self.tabs.get(self.active).map(|t| &t.kind), Some(TabKind::Doc(_)));
+        v_flex()
+            .id("workspace")
+            .key_context("Workspace")
+            .track_focus(&self.focus)
+            .size_full()
+            .bg(p.window_bg)
+            .text_color(p.text)
+            .font_family(ui_font())
+            .on_action(cx.listener(|this, _: &NewTab, window, cx| this.new_tab(window, cx)))
+            .on_action(cx.listener(|this, a: &crate::OpenPath, window, cx| this.open_path(PathBuf::from(&a.0), None, None, window, cx)))
+            .on_action(cx.listener(|_, _: &NewWindow, _, cx| crate::open_window(WindowInit::Empty, cx)))
+            .on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
+            .on_action(cx.listener(|this, _: &Save, window, cx| {
+                if let Some(d) = this.active_doc().cloned() {
+                    this.save_doc(&d, false, None, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SaveAs, window, cx| {
+                if let Some(d) = this.active_doc().cloned() {
+                    this.save_doc(&d, true, None, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SaveAll, window, cx| this.save_all(window, cx)))
+            .on_action(cx.listener(|this, _: &Revert, window, cx| {
+                if let Some(d) = this.active_doc().cloned()
+                    && let Err(e) = d.update(cx, |d, cx| d.reload(None, window, cx))
+                {
+                    this.error(&e, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.close_tab(this.active, window, cx)))
+            .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
+                if this.should_close(window, cx) {
+                    window.remove_window();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &OpenContainingFolder, _, cx| {
+                if let Some(p) = this.active_doc().and_then(|d| d.read(cx).path.clone()) {
+                    rp_win::system::reveal(&p);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &CopyFilePath, _, cx| {
+                if let Some(p) = this.active_doc().and_then(|d| d.read(cx).path.clone()) {
+                    cx.write_to_clipboard(ClipboardItem::new_string(p.display().to_string()));
+                }
+            }))
+            .on_action(cx.listener(|_, _: &Quit, _, cx| crate::quit_all(cx)))
+            .on_action(cx.listener(|this, _: &InsertTimeDate, window, cx| {
+                // Notepad's F5: short time, then short date, in the user's format
+                let now = chrono::Local::now();
+                this.insert_text(now.format("%H:%M %x").to_string(), window, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &DuplicateLine, window, cx| {
+                    this.line_op(window, cx, |t, s, _| Some(text_ops::duplicate_lines(t, s)))
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &DeleteLine, window, cx| this.line_op(window, cx, |t, s, _| Some(text_ops::delete_lines(t, s)))),
+            )
+            .on_action(cx.listener(|this, _: &MoveLineUp, window, cx| this.line_op(window, cx, |t, s, _| text_ops::move_lines(t, s, true))))
+            .on_action(
+                cx.listener(|this, _: &MoveLineDown, window, cx| this.line_op(window, cx, |t, s, _| text_ops::move_lines(t, s, false))),
+            )
+            .on_action(cx.listener(|this, _: &JoinLines, window, cx| this.line_op(window, cx, |t, s, _| text_ops::join_lines(t, s))))
+            .on_action(cx.listener(|this, _: &ToggleComment, window, cx| {
+                this.line_op(window, cx, |t, s, lang| {
+                    let l = rp_core::language::by_id(lang)?;
+                    text_ops::toggle_comment(t, s, l.line_comment, l.block_comment)
+                })
+            }))
+            .on_action(cx.listener(|this, _: &UpperCase, window, cx| {
+                this.line_op(window, cx, |t, s, _| Some(text_ops::change_case(t, s, text_ops::Case::Upper)))
+            }))
+            .on_action(cx.listener(|this, _: &LowerCase, window, cx| {
+                this.line_op(window, cx, |t, s, _| Some(text_ops::change_case(t, s, text_ops::Case::Lower)))
+            }))
+            .on_action(cx.listener(|this, _: &TitleCase, window, cx| {
+                this.line_op(window, cx, |t, s, _| Some(text_ops::change_case(t, s, text_ops::Case::Title)))
+            }))
+            .on_action(cx.listener(|this, _: &SortLinesAscending, window, cx| {
+                this.line_op(window, cx, |t, s, _| Some(text_ops::sort_lines(t, s, text_ops::Sort::Ascending)))
+            }))
+            .on_action(cx.listener(|this, _: &SortLinesDescending, window, cx| {
+                this.line_op(window, cx, |t, s, _| Some(text_ops::sort_lines(t, s, text_ops::Sort::Descending)))
+            }))
+            .on_action(cx.listener(|this, _: &RemoveDuplicateLines, window, cx| {
+                this.line_op(window, cx, |t, s, _| Some(text_ops::sort_lines(t, s, text_ops::Sort::Unique)))
+            }))
+            .on_action(cx.listener(|this, _: &ReverseLines, window, cx| {
+                this.line_op(window, cx, |t, s, _| Some(text_ops::sort_lines(t, s, text_ops::Sort::Reverse)))
+            }))
+            .on_action(cx.listener(|this, _: &TrimTrailingWhitespace, window, cx| {
+                this.line_op(window, cx, |t, s, _| {
+                    let out = text_ops::trim_trailing_whitespace(t)?;
+                    let caret = s.start.min(out.len());
+                    Some(text_ops::Edit { range: 0..t.len(), replacement: out, selection: caret..caret })
+                })
+            }))
+            .on_action(cx.listener(|this, _: &SelectLine, window, cx| {
+                this.with_doc(window, cx, |d, _, cx| {
+                    let text = d.text(cx);
+                    d.editor.update(cx, |e, cx| {
+                        let sel = e.selected_range();
+                        let span = text_ops::line_span(&text, &sel);
+                        let end = (span.end + 1).min(text.len());
+                        e.set_selected_range(span.start..end, cx);
+                    });
+                })
+            }))
+            .on_action(cx.listener(|this, _: &Find, window, cx| {
+                this.with_doc(window, cx, |d, _, cx| d.editor.update(cx, |e, cx| e.open_search(false, cx)))
+            }))
+            .on_action(cx.listener(|this, _: &Replace, window, cx| {
+                this.with_doc(window, cx, |d, _, cx| d.editor.update(cx, |e, cx| e.open_search(true, cx)))
+            }))
+            .on_action(cx.listener(|this, _: &FindNext, window, cx| {
+                this.with_doc(window, cx, |d, _, cx| {
+                    d.editor.update(cx, |e, cx| {
+                        if let Some(r) = e.next_search_match(cx) {
+                            e.set_selected_range(r, cx);
+                        } else {
+                            e.open_search(false, cx);
+                        }
+                    })
+                })
+            }))
+            .on_action(cx.listener(|this, _: &FindPrevious, window, cx| {
+                this.with_doc(window, cx, |d, _, cx| {
+                    d.editor.update(cx, |e, cx| {
+                        if let Some(r) = e.previous_search_match(cx) {
+                            e.set_selected_range(r, cx);
+                        } else {
+                            e.open_search(false, cx);
+                        }
+                    })
+                })
+            }))
+            .on_action(cx.listener(|this, _: &GoToLine, window, cx| this.go_to_line_dialog(window, cx)))
+            .on_action(cx.listener(|this, _: &SearchWeb, _, cx| this.search_web(cx)))
+            .on_action(cx.listener(|this, _: &ZoomIn, window, cx| this.zoom_step(true, window, cx)))
+            .on_action(cx.listener(|this, _: &ZoomOut, window, cx| this.zoom_step(false, window, cx)))
+            .on_action(cx.listener(|this, _: &ZoomReset, window, cx| this.set_zoom(100, window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleWordWrap, window, cx| {
+                this.with_doc(window, cx, |d, window, cx| {
+                    let on = d.word_wrap_on(cx);
+                    d.set_word_wrap(!on, window, cx);
+                })
+            }))
+            .on_action(cx.listener(|_, _: &ToggleStatusBar, _, cx| crate::settings::update(cx, |s| s.status_bar = !s.status_bar)))
+            .on_action(cx.listener(|_, _: &ToggleLineNumbers, _, cx| crate::settings::update(cx, |s| s.line_numbers = !s.line_numbers)))
+            .on_action(cx.listener(|_, _: &ToggleMinimap, _, cx| crate::settings::update(cx, |s| s.minimap = !s.minimap)))
+            .on_action(cx.listener(|_, _: &TogglePreview, _, cx| crate::settings::update(cx, |s| s.preview = !s.preview)))
+            .on_action(
+                cx.listener(|_, _: &ToggleWhitespace, _, cx| crate::settings::update(cx, |s| s.show_whitespace = !s.show_whitespace)),
+            )
+            .on_action(cx.listener(|_, _: &ToggleFullScreen, window, _| window.toggle_fullscreen()))
+            .on_action(cx.listener(|this, _: &FoldAll, window, cx| {
+                this.with_doc(window, cx, |d, _, cx| d.editor.update(cx, |e, cx| e.fold_all(cx)))
+            }))
+            .on_action(cx.listener(|this, _: &UnfoldAll, window, cx| {
+                this.with_doc(window, cx, |d, _, cx| d.editor.update(cx, |e, cx| e.unfold_all(cx)))
+            }))
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
+            .on_action(cx.listener(|this, _: &NextTab, window, cx| {
+                let n = this.tabs.len();
+                if n > 1 {
+                    this.activate((this.active + 1) % n, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &PrevTab, window, cx| {
+                let n = this.tabs.len();
+                if n > 1 {
+                    this.activate((this.active + n - 1) % n, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ReopenClosedTab, window, cx| this.reopen_closed(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &CommandPalette, window, cx| crate::palette::open(this, crate::palette::Mode::Commands, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ChangeLanguage, window, cx| crate::palette::open(this, crate::palette::Mode::Languages, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ToggleEol, window, cx| {
+                if let Some(d) = this.active_doc() {
+                    let cur = d.read(cx).eol;
+                    let next = Eol::ALL[(Eol::ALL.iter().position(|e| *e == cur).unwrap_or(0) + 1) % 3];
+                    this.set_eol(next, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &FormatJson, window, cx| this.format_json(true, window, cx)))
+            .on_action(cx.listener(|this, _: &MinifyJson, window, cx| this.format_json(false, window, cx)))
+            // files dropped on the window open in tabs
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                for p in paths.paths() {
+                    if p.is_file() {
+                        this.open_path(p.clone(), None, None, window, cx);
+                    }
+                }
+            }))
+            .child(self.render_titlebar(&p, window, cx))
+            .when(s.menu_bar, |d| d.child(crate::menus::menu_bar(&p, self, cx)))
+            .child(div().flex_1().min_h_0().w_full().child(body))
+            .when(s.status_bar && on_doc, |d| d.child(crate::status_bar::render(&p, self, cx)))
+            .children(self.palette_view.clone())
+    }
+}
+
+/// The interface font: Windows 11's Segoe UI Variable where it exists.
+pub fn ui_font() -> &'static str {
+    if cfg!(windows) {
+        if rp_win::system::windows_build() >= 22000 { "Segoe UI Variable Text" } else { "Segoe UI" }
+    } else {
+        ".SystemUIFont"
+    }
+}

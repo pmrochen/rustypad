@@ -1,0 +1,199 @@
+//! Installation and auto-update with Velopack, the same way rustyfiles does it: updates come
+//! from the GitHub releases of the repository, are checked 30 seconds after start and then every
+//! two hours, downloaded in the background (deltas when smaller), and applied at the next start
+//! or by "Restart and update". Betas (versions with a hyphen) are only taken with the beta
+//! switch on, or by a copy that is a beta itself. ARM64 copies follow their own channel.
+
+use std::sync::Mutex;
+use std::time::Duration;
+
+use gpui_kit::*;
+use velopack::sources::GithubSource;
+use velopack::{UpdateCheck, UpdateInfo, UpdateManager, VelopackApp};
+
+/// The first thing `main` does: Velopack's install/update/uninstall hooks run here and exit.
+pub fn startup() {
+    let first = std::env::args().nth(1);
+    // a start with files (or no arguments) applies a downloaded update first; helper starts do not
+    let applies = match first.as_deref() {
+        None => true,
+        Some(a) => !a.starts_with("--"),
+    };
+    let app = VelopackApp::build().set_auto_apply_on_startup(applies);
+    #[cfg(windows)]
+    let app = app.on_before_uninstall_fast_callback(|_| before_uninstall());
+    let mut app = app;
+    app.run();
+}
+
+/// Undo what rustypad registered (file types, start with Windows, Notepad redirection cannot be
+/// removed without elevation: it is left for the user to switch off first).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn before_uninstall() {
+    let _ = rp_win::startup::set_enabled(false, std::path::Path::new(""));
+    if rp_win::assoc::is_registered() {
+        let exts: Vec<&str> = rp_core::language::LANGUAGES.iter().flat_map(|l| l.extensions.iter().copied()).collect();
+        let _ = rp_win::assoc::unregister(&exts);
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum State {
+    NotInstalled,
+    Idle,
+    Checking,
+    UpToDate,
+    Downloading(String, u8),
+    Ready(String),
+    Failed(String),
+}
+
+static STATE: Mutex<Option<State>> = Mutex::new(None);
+static PENDING: Mutex<Option<UpdateInfo>> = Mutex::new(None);
+static BETAS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn state() -> State {
+    STATE.lock().unwrap().clone().unwrap_or(State::Idle)
+}
+
+fn set(s: State) {
+    *STATE.lock().unwrap() = Some(s);
+}
+
+pub fn busy() -> bool {
+    matches!(state(), State::Checking | State::Downloading(..))
+}
+
+pub fn is_beta(version: &str) -> bool {
+    version.split('+').next().unwrap_or("").contains('-')
+}
+
+fn manager() -> Option<UpdateManager> {
+    let betas = BETAS.load(std::sync::atomic::Ordering::Relaxed) || is_beta(env!("CARGO_PKG_VERSION"));
+    UpdateManager::new(GithubSource::new(rp_core::REPO_URL, None, betas), None, None).ok()
+}
+
+pub fn version() -> String {
+    static V: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    V.get_or_init(|| manager().map(|m| m.get_current_version_as_string()).unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string())).clone()
+}
+
+/// "0.1.0 · a1b2c3d · 28.11.2026 18:00"
+pub fn version_full() -> String {
+    let built = env!("RUSTYPAD_BUILT").parse::<i64>().ok().and_then(|s| chrono::DateTime::from_timestamp(s, 0));
+    let when = built.map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
+    format!("{} · {} · {when}", version(), env!("RUSTYPAD_COMMIT"))
+}
+
+fn deltas_are_smaller(deltas: &[u64], full: u64) -> bool {
+    !deltas.is_empty() && deltas.iter().fold(0u64, |a, b| a.saturating_add(*b)) < full
+}
+
+/// Checks and downloads (blocking: run off the UI thread).
+fn check() {
+    let Some(um) = manager() else {
+        set(State::NotInstalled);
+        return;
+    };
+    if let Some(ready) = um.get_update_pending_restart() {
+        set(State::Ready(ready.Version));
+        return;
+    }
+    set(State::Checking);
+    match um.check_for_updates() {
+        Ok(UpdateCheck::UpdateAvailable(mut info)) => {
+            let deltas: Vec<u64> = info.DeltasToTarget.iter().map(|a| a.Size).collect();
+            if !deltas.is_empty() && !deltas_are_smaller(&deltas, info.TargetFullRelease.Size) {
+                info.DeltasToTarget.clear();
+                info.BaseRelease = None;
+            }
+            let v = info.TargetFullRelease.Version.clone();
+            set(State::Downloading(v.clone(), 0));
+            let (tx, rx) = std::sync::mpsc::channel::<i16>();
+            let pv = v.clone();
+            let progress = std::thread::spawn(move || {
+                for pct in rx {
+                    set(State::Downloading(pv.clone(), pct.clamp(0, 100) as u8));
+                }
+            });
+            let result = um.download_updates(&info, Some(tx));
+            let _ = progress.join();
+            match result {
+                Ok(()) => {
+                    *PENDING.lock().unwrap() = Some(*info);
+                    set(State::Ready(v));
+                }
+                Err(e) => set(State::Failed(e.to_string())),
+            }
+        }
+        Ok(_) => set(State::UpToDate),
+        Err(e) => set(State::Failed(e.to_string())),
+    }
+}
+
+async fn redraw_while_busy(cx: &mut AsyncApp) {
+    cx.background_executor().timer(Duration::from_millis(50)).await;
+    while busy() {
+        cx.update(|cx| cx.refresh_windows());
+        cx.background_executor().timer(Duration::from_millis(150)).await;
+    }
+    cx.update(|cx| cx.refresh_windows());
+}
+
+/// "Check for updates" on the About page.
+pub fn check_now(cx: &mut App) {
+    BETAS.store(crate::settings::get(cx).beta_updates, std::sync::atomic::Ordering::Relaxed);
+    cx.spawn(async move |cx| {
+        let run = cx.background_executor().spawn(async { check() });
+        redraw_while_busy(cx).await;
+        run.await;
+        cx.update(|cx| cx.refresh_windows());
+    })
+    .detach();
+}
+
+/// The periodic check: 30 s after start, then every two hours (when "Download updates
+/// automatically" is on). A copy with its own settings folder (tests) does not check.
+pub fn spawn_checks(cx: &mut App) {
+    if std::env::var_os(rp_core::paths::ENV_CONFIG_DIR).is_some() {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        let mut wait = Duration::from_secs(30);
+        loop {
+            cx.background_executor().timer(wait).await;
+            wait = Duration::from_secs(2 * 3600);
+            let (auto, betas) = cx.update(|cx| {
+                let s = crate::settings::get(cx);
+                (s.auto_update, s.beta_updates)
+            });
+            BETAS.store(betas, std::sync::atomic::Ordering::Relaxed);
+            if !auto {
+                continue;
+            }
+            let run = cx.background_executor().spawn(async { check() });
+            redraw_while_busy(cx).await;
+            run.await;
+        }
+    })
+    .detach();
+}
+
+/// "Restart and update": saves the session, then lets Velopack swap the files and start again.
+pub fn restart_to_update(cx: &mut App) {
+    crate::app::save_session_now(cx);
+    std::thread::spawn(|| {
+        let Some(um) = manager() else { return };
+        let asset = match PENDING.lock().unwrap().clone() {
+            Some(info) => info.TargetFullRelease.clone(),
+            None => match um.get_update_pending_restart() {
+                Some(a) => a,
+                None => return,
+            },
+        };
+        match um.wait_exit_then_apply_updates(&asset, false, true, Vec::<String>::new()) {
+            Ok(()) => std::process::exit(0),
+            Err(e) => set(State::Failed(e.to_string())),
+        }
+    });
+}
