@@ -54,10 +54,13 @@ mod imp {
         Notify { title: String, body: String },
     }
 
+    /// Where tray clicks and menu choices go.
+    type Handler = Box<dyn Fn(TrayEvent) + Send>;
+
     struct Tray {
         hwnd: isize,
         queue: Mutex<VecDeque<Cmd>>,
-        on_event: Mutex<Option<Box<dyn Fn(TrayEvent) + Send>>>,
+        on_event: Mutex<Option<Handler>>,
     }
 
     static TRAY: OnceLock<Tray> = OnceLock::new();
@@ -134,7 +137,7 @@ mod imp {
             let hinst = GetModuleHandleW(None).unwrap_or_default();
             let (cx, cy) = (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
             // resource id 1 = the app icon (rustypad.rc)
-            LoadImageW(Some(hinst.into()), PCWSTR(1 as *const u16), IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR)
+            LoadImageW(Some(hinst.into()), PCWSTR(std::ptr::without_provenance(1)), IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR)
                 .map(|h| HICON(h.0))
                 .unwrap_or_default()
         }
@@ -252,10 +255,10 @@ mod imp {
     }
 
     fn fire(e: TrayEvent) {
-        if let Some(t) = TRAY.get() {
-            if let Some(f) = t.on_event.lock().as_ref() {
-                f(e);
-            }
+        if let Some(t) = TRAY.get()
+            && let Some(f) = t.on_event.lock().as_ref()
+        {
+            f(e);
         }
     }
 

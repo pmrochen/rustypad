@@ -8,10 +8,10 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-log.workspace = true
-parking_lot.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+# the tray thread's queue
+parking_lot.workspace = true
 windows-registry = "0.6"
 windows = { version = "0.62", features = [
     "Win32_Foundation",

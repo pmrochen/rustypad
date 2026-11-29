@@ -34,9 +34,9 @@ pub fn register(exe: &std::path::Path, extensions: &[&str], description: &str) -
         prog.set_string("FriendlyTypeName", "Text Document")?;
         HKCU.create(format!(r"Software\Classes\{PROGID}\DefaultIcon"))?.set_string("", &icon)?;
         HKCU.create(format!(r"Software\Classes\{PROGID}\shell\open\command"))?.set_string("", &open)?;
-        let app = format!(r"Software\Classes\Applications\rustypad.exe");
+        let app = r"Software\Classes\Applications\rustypad.exe";
         HKCU.create(format!(r"{app}\shell\open\command"))?.set_string("", &open)?;
-        HKCU.create(&app)?.set_string("FriendlyAppName", APP_NAME)?;
+        HKCU.create(app)?.set_string("FriendlyAppName", APP_NAME)?;
         let supported = HKCU.create(format!(r"{app}\SupportedTypes"))?;
         let caps = HKCU.create(CAPABILITIES)?;
         caps.set_string("ApplicationName", APP_NAME)?;

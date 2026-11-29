@@ -5854,9 +5854,7 @@ dependencies = [
 name = "rp-core"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "chardetng",
- "chrono",
  "dirs 6.0.0",
  "encoding_rs",
  "log",
@@ -5872,7 +5870,6 @@ name = "rp-win"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "log",
  "parking_lot",
  "windows 0.62.2",
  "windows-registry 0.6.1",

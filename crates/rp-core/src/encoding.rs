@@ -194,7 +194,7 @@ fn utf16_without_bom(bytes: &[u8]) -> Option<TextEncoding> {
     }
     let pairs = head.len() / 2;
     let (mut even0, mut odd0) = (0usize, 0usize);
-    for c in head.chunks_exact(2) {
+    for c in head.as_chunks::<2>().0 {
         even0 += (c[0] == 0) as usize;
         odd0 += (c[1] == 0) as usize;
     }
