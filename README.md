@@ -55,7 +55,7 @@ cargo build --release -p rp-app
 ```
 
 The app is Windows-first, but the workspace builds on Linux too (for development and the planned
-ports); there it needs `libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev`.
+ports); there it needs `libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig1-dev libfreetype-dev libxcb1-dev`.
 See [CLAUDE.md](CLAUDE.md) for the layout of the code and the workflow.
 
 ## License

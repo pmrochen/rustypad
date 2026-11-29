@@ -96,7 +96,7 @@ Checking Windows-only code from Linux: `cargo check -p rp-app --target x86_64-pc
 (needs `gcc-mingw-w64-x86-64`; the MSVC target fails only because `ring` needs a C compiler).
 
 Running on Linux (development; the cloud sandbox has no display): install
-`libxkbcommon-dev libxkbcommon-x11-dev xvfb xdotool imagemagick`, then
+`libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev libfreetype-dev libxcb1-dev xvfb xdotool imagemagick`, then
 `Xvfb :99 &` and `DISPLAY=:99 RUSTYPAD_CONFIG_DIR=/tmp/rp target/debug/rustypad file.rs`;
 screenshot with `DISPLAY=:99 import -window root shot.png`, drive it with `xdotool`.
 `RUSTYPAD_CONFIG_DIR` keeps settings, session and recovery copies out of the real profile and makes
