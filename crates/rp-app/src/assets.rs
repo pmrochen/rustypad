@@ -13,6 +13,12 @@ gpui_kit::assets::icon_assets!(
     ExtraIcons,
     [
         ALargeSmall,
+        ArrowDown,
+        ArrowUp,
+        CaseSensitive,
+        Regex,
+        ReplaceAll,
+        WholeWord,
         Activity,
         AppWindow,
         ArrowDownToLine,

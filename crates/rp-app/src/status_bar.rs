@@ -28,6 +28,11 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
     let selected = if sel.is_empty() { 0 } else { text.slice(sel.start.min(text.len())..sel.end.min(text.len())).chars().count() };
     let zoom = crate::settings::get(cx).zoom;
     let (eol, enc, lang, lossy, conflict) = (d.eol, d.encoding, d.language.clone(), d.lossy, d.conflict);
+    let indent = if d.indent_tabs {
+        crate::i18n::tf("Tab size: {size}", &[("size", &d.indent_width.to_string())])
+    } else {
+        crate::i18n::tf("Spaces: {size}", &[("size", &d.indent_width.to_string())])
+    };
     let sep = || div().w(px(1.)).h(px(14.)).bg(p.divider);
     let part = |id: &'static str, label: String| Button::new(id).ghost().xsmall().label(label);
     let pos = if selected > 0 {
@@ -40,7 +45,7 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
     };
     let count =
         if chars == 1 { t!("1 character").to_string() } else { crate::i18n::tf("{count} characters", &[("count", &chars.to_string())]) };
-    let (w1, w2, w3) = (me.clone(), me.clone(), me.clone());
+    let (w1, w2, w3, w4) = (me.clone(), me.clone(), me.clone(), me.clone());
     crate::i18n::row()
         .h(px(28.))
         .px_2()
@@ -56,6 +61,8 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
         .child(sep())
         .child(div().px_2().child(count))
         .child(div().flex_1())
+        .child(part("st-indent", indent).dropdown_menu(move |m, _, cx| crate::menus::indent_items(m, &w4, cx)))
+        .child(sep())
         .child(part("st-lang", rp_core::language::display_name(&lang)).dropdown_menu(move |m, _, _| crate::menus::language_items(m, &w1)))
         .child(sep())
         .child(part("st-zoom", format!("{zoom}%")).on_click(cx.listener(|this, _, window, cx| this.set_zoom(100, window, cx))))

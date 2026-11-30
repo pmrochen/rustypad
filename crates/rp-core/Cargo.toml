@@ -15,6 +15,8 @@ dirs.workspace = true
 encoding_rs = "0.8"
 chardetng = "0.1"
 similar = "2"
+# find and replace (already in the tree through GPUI)
+regex = "1"
 
 [dev-dependencies]
 tempfile = "3"

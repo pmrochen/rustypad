@@ -4,7 +4,10 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui_kit::component::input::{EditorState, GutterDecoration, GutterDecorationCollection, InputEvent, Position};
+use gpui_kit::component::input::{
+    EditorState, GutterDecoration, GutterDecorationCollection, InputEvent, Position, RangeDecoration, RangeDecorationCollection,
+    RangeDecorationStyle,
+};
 use gpui_kit::*;
 use rp_core::encoding::{self, Eol, TextEncoding};
 use rp_core::session::{Backups, TabSession};
@@ -45,6 +48,13 @@ pub struct Document {
     /// Word wrap of this tab, when it differs from the setting.
     pub word_wrap: Option<bool>,
     markers: Option<GutterDecorationCollection>,
+    /// The find bar's highlights of every match.
+    find_marks: Option<RangeDecorationCollection>,
+    /// Indentation in effect: tab characters or spaces, and columns per level.
+    pub indent_tabs: bool,
+    pub indent_width: u8,
+    /// Chosen in the status bar for this tab (otherwise detected or from the settings).
+    pub indent_forced: bool,
     /// Bumped on every edit; the delayed jobs (markers, recovery copy, Auto Save) check it.
     edit_serial: u64,
     backup_written: u64,
@@ -79,7 +89,8 @@ impl Document {
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .line_number(s.line_numbers)
-                .searchable(true)
+                // rustypad has its own find bar (regex, whole word): the editor's panel stays off
+                .searchable(false)
                 .soft_wrap(s.word_wrap)
                 .folding(s.folding)
                 .indent_guides(s.indent_guides)
@@ -111,6 +122,10 @@ impl Document {
             file_stamp: (0, 0),
             word_wrap: None,
             markers: None,
+            find_marks: None,
+            indent_tabs: !s.insert_spaces,
+            indent_width: s.tab_size,
+            indent_forced: false,
             edit_serial: 0,
             backup_written: 0,
             _subs: subs,
@@ -235,16 +250,64 @@ impl Document {
         cx.emit(DocEvent::Meta);
     }
 
-    fn apply_indentation(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// Works out the indentation from the text (Detect indentation) or takes it from the settings,
+    /// unless this tab's indentation was chosen by hand.
+    fn apply_indentation(&mut self, text: &str, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.indent_forced {
+            return;
+        }
         let s = crate::settings::get(cx);
         let (tabs, width) = match rp_core::indent::detect(text).filter(|_| s.detect_indentation) {
-            Some(i) => (i.tabs, i.width),
+            // a file indented with tabs shows them as wide as the Tab size setting
+            Some(i) if i.tabs => (true, s.tab_size),
+            Some(i) => (false, i.width),
             None => (!s.insert_spaces, s.tab_size),
         };
-        let _ = window;
-        self.editor.update(cx, |e, cx| {
-            e.set_tab_size(gpui_kit::component::input::TabSize { tab_size: width as usize, hard_tabs: tabs }, cx);
-        });
+        self.set_tab_size(tabs, width, cx);
+    }
+
+    fn set_tab_size(&mut self, tabs: bool, width: u8, cx: &mut Context<Self>) {
+        self.indent_tabs = tabs;
+        self.indent_width = width.clamp(1, 16);
+        let size = gpui_kit::component::input::TabSize { tab_size: self.indent_width as usize, hard_tabs: tabs };
+        self.editor.update(cx, |e, cx| e.set_tab_size(size, cx));
+        cx.emit(DocEvent::Meta);
+    }
+
+    /// The status bar's indentation menu: this tab indents with tabs or spaces of `width` columns.
+    pub fn set_indentation(&mut self, tabs: bool, width: u8, cx: &mut Context<Self>) {
+        self.indent_forced = true;
+        self.set_tab_size(tabs, width, cx);
+    }
+
+    /// The status bar's "Detect indentation from content": back to what the file and the settings say.
+    pub fn redetect_indentation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.indent_forced = false;
+        let text = self.text(cx);
+        self.apply_indentation(&text, window, cx);
+    }
+
+    // ------------------------------------------------------------ find highlights
+
+    /// Highlights every match of the find bar, the current one stronger. An empty list clears them.
+    pub fn set_find_marks(&mut self, matches: &[std::ops::Range<usize>], current: Option<usize>, cx: &mut Context<Self>) {
+        let p = crate::app::palette(cx);
+        let marks: Vec<RangeDecoration> = matches
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let color = if Some(i) == current { p.accent.opacity(0.45) } else { p.modified.opacity(if p.dark { 0.30 } else { 0.28 }) };
+                RangeDecoration::new(r.clone()).with_style(RangeDecorationStyle::Fill).with_color(color)
+            })
+            .collect();
+        match &self.find_marks {
+            Some(m) => m.set(marks, cx),
+            None if marks.is_empty() => {}
+            None => {
+                let m = self.editor.update(cx, |e, cx| e.create_range_decorations_collection(marks, cx));
+                self.find_marks = Some(m);
+            }
+        }
     }
 
     // ------------------------------------------------------------ saving
@@ -521,6 +584,8 @@ impl Document {
             e.set_scroll_beyond_last_line(beyond_rows(s.scroll_beyond_last_line), window, cx);
             e.set_active_line_only_when_focused(!s.highlight_current_line, window, cx);
         });
+        let text = self.text(cx);
+        self.apply_indentation(&text, window, cx);
         let lang = self.language.clone();
         let forced = self.language_forced;
         self.set_language(lang, forced, cx);

@@ -10,6 +10,7 @@ pub mod assets;
 pub mod background;
 pub mod document;
 pub mod editor_view;
+pub mod find_bar;
 pub mod i18n;
 pub mod installer;
 pub mod menus;

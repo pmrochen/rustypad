@@ -87,6 +87,8 @@ pub struct Workspace {
     autosave_serial: u64,
     pub settings_scroll: ScrollHandle,
     pub palette_view: Option<Entity<crate::palette::Palette>>,
+    /// Find and replace (one bar per window, it follows the active tab).
+    pub find: Entity<crate::find_bar::FindBar>,
     /// The last time each document was checked for outside changes.
     disk_prompt_open: bool,
     _subs: Vec<Subscription>,
@@ -114,6 +116,7 @@ impl Workspace {
             autosave_serial: 0,
             settings_scroll: ScrollHandle::new(),
             palette_view: None,
+            find: cx.new(|cx| crate::find_bar::FindBar::new(window, cx)),
             disk_prompt_open: false,
             _subs: subs,
         };
@@ -180,6 +183,8 @@ impl Workspace {
         }
         self.active = ix;
         self.focus_active(window, cx);
+        let doc = self.active_doc().cloned();
+        self.find.update(cx, |f, cx| f.retarget(doc.as_ref(), cx));
         if let Some(d) = self.active_doc().cloned() {
             self.check_disk(&d, window, cx);
         }
@@ -524,6 +529,10 @@ impl Workspace {
     fn on_doc_event(&mut self, doc: &Entity<Document>, ev: &DocEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             DocEvent::Changed => {
+                // (the highlights of the find bar follow the text)
+                if self.find.read(cx).open {
+                    self.find.update(cx, |f, cx| f.refresh(false, cx));
+                }
                 if autosave::uses_timer(crate::settings::get(cx).autosave) {
                     self.autosave_serial += 1;
                     let serial = self.autosave_serial;
@@ -808,6 +817,22 @@ impl Workspace {
         }
     }
 
+    fn show_find(&mut self, replace: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.active_doc().cloned() else { return };
+        self.find.update(cx, |f, cx| f.show(&doc, replace, window, cx));
+        cx.notify();
+    }
+
+    /// F3 / Shift+F3: the next or previous match; with the bar closed it opens first.
+    fn find_step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.active_doc().cloned() else { return };
+        if !self.find.read(cx).open {
+            self.find.update(cx, |f, cx| f.show(&doc, false, window, cx));
+        }
+        self.find.update(cx, |f, cx| f.step(forward, window, cx));
+        cx.notify();
+    }
+
     pub fn go_to_line_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use gpui_kit::component::input::{Input, InputState};
         let Some(d) = self.active_doc().cloned() else {
@@ -1073,7 +1098,16 @@ impl Render for Workspace {
         self.viewport_w = f32::from(window.viewport_size().width);
         let s = crate::settings::get(cx).clone();
         let body: AnyElement = match self.tabs.get(self.active).map(|t| &t.kind) {
-            Some(TabKind::Doc(d)) => crate::editor_view::render(d, &p, window, cx),
+            Some(TabKind::Doc(d)) => div()
+                .relative()
+                .size_full()
+                .child(crate::editor_view::render(d, &p, window, cx))
+                // the find bar floats over the top of the editor, at the far end, as in Notepad
+                .when(self.find.read(cx).open, |el| {
+                    let bar = div().absolute().top_2().child(self.find.clone());
+                    el.child(if crate::i18n::rtl() { bar.left_4() } else { bar.right(px(24.)) })
+                })
+                .into_any_element(),
             Some(TabKind::Settings) => crate::settings_view::render(&p, &self.settings_scroll, window, cx),
             None => div().into_any_element(),
         };
@@ -1188,34 +1222,10 @@ impl Render for Workspace {
                     });
                 })
             }))
-            .on_action(cx.listener(|this, _: &Find, window, cx| {
-                this.with_doc(window, cx, |d, _, cx| d.editor.update(cx, |e, cx| e.open_search(false, cx)))
-            }))
-            .on_action(cx.listener(|this, _: &Replace, window, cx| {
-                this.with_doc(window, cx, |d, _, cx| d.editor.update(cx, |e, cx| e.open_search(true, cx)))
-            }))
-            .on_action(cx.listener(|this, _: &FindNext, window, cx| {
-                this.with_doc(window, cx, |d, _, cx| {
-                    d.editor.update(cx, |e, cx| {
-                        if let Some(r) = e.next_search_match(cx) {
-                            e.set_selected_range(r, cx);
-                        } else {
-                            e.open_search(false, cx);
-                        }
-                    })
-                })
-            }))
-            .on_action(cx.listener(|this, _: &FindPrevious, window, cx| {
-                this.with_doc(window, cx, |d, _, cx| {
-                    d.editor.update(cx, |e, cx| {
-                        if let Some(r) = e.previous_search_match(cx) {
-                            e.set_selected_range(r, cx);
-                        } else {
-                            e.open_search(false, cx);
-                        }
-                    })
-                })
-            }))
+            .on_action(cx.listener(|this, _: &Find, window, cx| this.show_find(false, window, cx)))
+            .on_action(cx.listener(|this, _: &Replace, window, cx| this.show_find(true, window, cx)))
+            .on_action(cx.listener(|this, _: &FindNext, window, cx| this.find_step(true, window, cx)))
+            .on_action(cx.listener(|this, _: &FindPrevious, window, cx| this.find_step(false, window, cx)))
             .on_action(cx.listener(|this, _: &GoToLine, window, cx| this.go_to_line_dialog(window, cx)))
             .on_action(cx.listener(|this, _: &SearchWeb, _, cx| this.search_web(cx)))
             .on_action(cx.listener(|this, _: &ZoomIn, window, cx| this.zoom_step(true, window, cx)))

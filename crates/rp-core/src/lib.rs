@@ -4,6 +4,7 @@
 pub mod autosave;
 pub mod cli;
 pub mod encoding;
+pub mod find;
 pub mod indent;
 pub mod keymap;
 pub mod language;

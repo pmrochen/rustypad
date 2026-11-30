@@ -123,7 +123,10 @@ fn apply_settings_change(before: &rp_core::settings::Settings, cx: &mut App) {
         || before.highlight_current_line != after.highlight_current_line
         || before.syntax_highlighting != after.syntax_highlighting
         || before.change_markers != after.change_markers
-        || before.large_file_mb != after.large_file_mb;
+        || before.large_file_mb != after.large_file_mb
+        || before.tab_size != after.tab_size
+        || before.insert_spaces != after.insert_spaces
+        || before.detect_indentation != after.detect_indentation;
     for w in workspaces(cx) {
         w.update(cx, |w, cx| w.settings_changed(editor_changed, cx));
     }
