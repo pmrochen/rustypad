@@ -1,0 +1,241 @@
+//! Spell checking with the system's own dictionaries: Windows' Spell Checking API
+//! (`ISpellCheckerFactory` / `ISpellChecker`, Windows 8 and later), the one Notepad, Edge and
+//! Office use. The dictionaries come with the user's Windows language packs, words added to the
+//! dictionary go to the user's shared Windows dictionary (`%AppData%\Microsoft\Spelling`), and the
+//! auto-corrections ("teh" → "the") are Windows' own list. Nothing is downloaded or shipped.
+//!
+//! The COM objects live on one thread of their own; the functions here send it a request and wait
+//! for the answer, so call them off the UI thread. Outside Windows they report "not available"
+//! (the macOS port will use NSSpellChecker, Linux Hunspell).
+
+use std::ops::Range;
+
+/// A word the checker flagged, as byte offsets into the text that was checked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Issue {
+    pub range: Range<usize>,
+    /// Windows' automatic correction for it ("teh" → "the"), when it has one.
+    pub replacement: Option<String>,
+    /// Suggestions (only when asked for).
+    pub suggestions: Vec<String>,
+}
+
+/// Byte offset in `text` of each UTF-16 offset (the API counts in UTF-16 units). The table has
+/// one entry per UTF-16 unit, plus the end.
+pub fn utf16_to_byte_table(text: &str) -> Vec<usize> {
+    let mut table = Vec::with_capacity(text.len() + 1);
+    for (i, c) in text.char_indices() {
+        for _ in 0..c.len_utf16() {
+            table.push(i);
+        }
+    }
+    table.push(text.len());
+    table
+}
+
+#[cfg(windows)]
+mod imp {
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+    use std::sync::mpsc::{Sender, channel};
+
+    use windows::Win32::Globalization::{
+        CORRECTIVE_ACTION_GET_SUGGESTIONS, CORRECTIVE_ACTION_REPLACE, ISpellChecker, ISpellCheckerFactory, ISpellingError,
+        SpellCheckerFactory,
+    };
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, IEnumString,
+    };
+    use windows::core::{HSTRING, PWSTR};
+
+    use super::Issue;
+
+    type Job = Box<dyn FnOnce(&mut Service) + Send>;
+
+    pub(super) struct Service {
+        factory: Option<ISpellCheckerFactory>,
+        checkers: HashMap<String, Option<ISpellChecker>>,
+    }
+
+    fn take(p: PWSTR) -> String {
+        if p.is_null() {
+            return String::new();
+        }
+        let s = unsafe { p.to_string() }.unwrap_or_default();
+        unsafe { CoTaskMemFree(Some(p.0 as *const _)) };
+        s
+    }
+
+    fn strings(e: IEnumString) -> Vec<String> {
+        let mut out = Vec::new();
+        loop {
+            let mut one = [PWSTR::null()];
+            let mut fetched = 0u32;
+            let hr = unsafe { e.Next(&mut one, Some(&mut fetched)) };
+            if hr.is_err() || fetched == 0 {
+                break;
+            }
+            out.push(take(one[0]));
+        }
+        out
+    }
+
+    impl Service {
+        fn checker(&mut self, lang: &str) -> Option<ISpellChecker> {
+            let factory = self.factory.as_ref()?;
+            self.checkers
+                .entry(lang.to_string())
+                .or_insert_with(|| unsafe {
+                    let tag = HSTRING::from(lang);
+                    if !factory.IsSupported(&tag).ok()?.as_bool() {
+                        return None;
+                    }
+                    factory.CreateSpellChecker(&tag).ok()
+                })
+                .clone()
+        }
+
+        pub(super) fn languages(&self) -> Vec<String> {
+            self.factory.as_ref().and_then(|f| unsafe { f.SupportedLanguages() }.ok()).map(strings).unwrap_or_default()
+        }
+
+        pub(super) fn check(&mut self, lang: &str, text: &str, suggestions: bool) -> Vec<Issue> {
+            let Some(checker) = self.checker(lang) else { return Vec::new() };
+            let table = super::utf16_to_byte_table(text);
+            let Ok(errors) = (unsafe { checker.Check(&HSTRING::from(text)) }) else { return Vec::new() };
+            let mut out = Vec::new();
+            loop {
+                let mut err: Option<ISpellingError> = None;
+                if unsafe { errors.Next(&mut err) }.is_err() {
+                    break;
+                }
+                let Some(err) = err else { break };
+                let (Ok(start), Ok(len), Ok(action)) = (unsafe { (err.StartIndex(), err.Length(), err.CorrectiveAction()) }) else {
+                    continue;
+                };
+                let (s, e) = (start as usize, (start + len) as usize);
+                let (Some(&bs), Some(&be)) = (table.get(s), table.get(e)) else { continue };
+                let replacement =
+                    (action == CORRECTIVE_ACTION_REPLACE).then(|| take(unsafe { err.Replacement() }.unwrap_or(PWSTR::null())));
+                let suggestions = if suggestions && action == CORRECTIVE_ACTION_GET_SUGGESTIONS {
+                    unsafe { checker.Suggest(&HSTRING::from(&text[bs..be])) }.map(strings).unwrap_or_default()
+                } else {
+                    replacement.iter().cloned().collect()
+                };
+                out.push(Issue { range: bs..be, replacement, suggestions });
+            }
+            out
+        }
+
+        pub(super) fn add(&mut self, lang: &str, word: &str) {
+            if let Some(c) = self.checker(lang) {
+                let _ = unsafe { c.Add(&HSTRING::from(word)) };
+            }
+        }
+
+        pub(super) fn ignore(&mut self, lang: &str, word: &str) {
+            if let Some(c) = self.checker(lang) {
+                let _ = unsafe { c.Ignore(&HSTRING::from(word)) };
+            }
+        }
+    }
+
+    /// Runs `job` on the spell thread and waits for its answer.
+    pub(super) fn run<R: Send + 'static>(job: impl FnOnce(&mut Service) -> R + Send + 'static) -> Option<R> {
+        static QUEUE: OnceLock<Option<Sender<Job>>> = OnceLock::new();
+        let queue = QUEUE.get_or_init(|| {
+            let (tx, rx) = channel::<Job>();
+            std::thread::Builder::new()
+                .name("rp-spell".into())
+                .spawn(move || {
+                    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+                    let factory: Option<ISpellCheckerFactory> =
+                        unsafe { CoCreateInstance(&SpellCheckerFactory, None, CLSCTX_INPROC_SERVER) }.ok();
+                    let mut service = Service { factory, checkers: HashMap::new() };
+                    for job in rx {
+                        job(&mut service);
+                    }
+                })
+                .ok()
+                .map(|_| tx)
+        });
+        let (reply, answer) = channel();
+        queue
+            .as_ref()?
+            .send(Box::new(move |s: &mut Service| {
+                let _ = reply.send(job(s));
+            }))
+            .ok()?;
+        answer.recv().ok()
+    }
+}
+
+/// Whether the system can check spelling at all.
+pub fn available() -> bool {
+    !languages().is_empty()
+}
+
+/// The languages the system has dictionaries for ("en-US", "pl-PL").
+pub fn languages() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        imp::run(|s| s.languages()).unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
+/// Checks `text` in `lang`. With `suggestions`, each issue carries the system's suggestions.
+pub fn check(lang: &str, text: &str, suggestions: bool) -> Vec<Issue> {
+    #[cfg(windows)]
+    {
+        let (lang, text) = (lang.to_string(), text.to_string());
+        imp::run(move |s| s.check(&lang, &text, suggestions)).unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (lang, text, suggestions);
+        Vec::new()
+    }
+}
+
+/// Windows' automatic correction of one word, if it has one.
+pub fn auto_correction(lang: &str, word: &str) -> Option<String> {
+    check(lang, word, false).into_iter().find(|i| i.range == (0..word.len())).and_then(|i| i.replacement)
+}
+
+/// Adds a word to the user's Windows dictionary (shared with other apps).
+pub fn add_to_dictionary(lang: &str, word: &str) {
+    #[cfg(windows)]
+    {
+        let (lang, word) = (lang.to_string(), word.to_string());
+        let _ = imp::run(move |s| s.add(&lang, &word));
+    }
+    #[cfg(not(windows))]
+    let _ = (lang, word);
+}
+
+/// Ignores a word for the rest of this session.
+pub fn ignore(lang: &str, word: &str) {
+    #[cfg(windows)]
+    {
+        let (lang, word) = (lang.to_string(), word.to_string());
+        let _ = imp::run(move |s| s.ignore(&lang, &word));
+    }
+    #[cfg(not(windows))]
+    let _ = (lang, word);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utf16_offsets_map_to_bytes() {
+        // 'ż' is one UTF-16 unit and two bytes; '😀' is two units and four bytes
+        let t = utf16_to_byte_table("aż😀b");
+        assert_eq!(t, vec![0, 1, 3, 3, 7, 8]);
+    }
+}

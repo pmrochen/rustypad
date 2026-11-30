@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use gpui_kit::component::input::{
     EditorState, GutterDecoration, GutterDecorationCollection, InputEvent, Position, RangeDecoration, RangeDecorationCollection,
-    RangeDecorationStyle,
+    RangeDecorationStyle, TextDecoration, TextDecorationCollection,
 };
 use gpui_kit::*;
 use rp_core::encoding::{self, Eol, TextEncoding};
@@ -50,6 +50,11 @@ pub struct Document {
     markers: Option<GutterDecorationCollection>,
     /// The find bar's highlights of every match.
     find_marks: Option<RangeDecorationCollection>,
+    /// Wavy underlines of misspelled words, and the words with the system's suggestions.
+    spell_marks: Option<TextDecorationCollection>,
+    misspellings: Vec<(std::ops::Range<usize>, Vec<String>)>,
+    /// The text's length after the last change (auto-correction acts on one typed character).
+    prev_len: usize,
     /// Indentation in effect: tab characters or spaces, and columns per level.
     pub indent_tabs: bool,
     pub indent_width: u8,
@@ -123,6 +128,9 @@ impl Document {
             word_wrap: None,
             markers: None,
             find_marks: None,
+            spell_marks: None,
+            misspellings: Vec::new(),
+            prev_len: 0,
             indent_tabs: !s.insert_spaces,
             indent_width: s.tab_size,
             indent_forced: false,
@@ -211,11 +219,13 @@ impl Document {
         self.path.is_none() && !self.dirty && self.editor.read(cx).text().len() == 0
     }
 
-    fn on_change(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    fn on_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.edit_serial += 1;
         self.refresh_dirty(cx);
         self.schedule_markers(cx);
         self.schedule_backup(cx);
+        self.auto_correct(window, cx);
+        self.recheck_spelling(cx);
         cx.emit(DocEvent::Changed);
     }
 
@@ -285,6 +295,148 @@ impl Document {
         self.indent_forced = false;
         let text = self.text(cx);
         self.apply_indentation(&text, window, cx);
+    }
+
+    // ------------------------------------------------------------ spelling
+
+    /// The misspelled word at `offset` and the system's suggestions for it.
+    pub fn misspelling_at(&self, offset: usize) -> Option<(std::ops::Range<usize>, &[String])> {
+        self.misspellings.iter().find(|(r, _)| r.start <= offset && offset <= r.end).map(|(r, s)| (r.clone(), s.as_slice()))
+    }
+
+    fn clear_spelling(&mut self, cx: &mut Context<Self>) {
+        self.misspellings.clear();
+        if let Some(m) = &self.spell_marks {
+            m.set(Vec::new(), cx);
+        }
+    }
+
+    /// Checks the spelling again a moment after the last change (off the UI thread), when
+    /// Spell checking is on.
+    pub fn recheck_spelling(&mut self, cx: &mut Context<Self>) {
+        let s = crate::settings::get(cx);
+        let len = self.editor.read(cx).text().len();
+        if !s.spell_check || self.large || len > rp_core::spell::MAX_BYTES {
+            self.clear_spelling(cx);
+            return;
+        }
+        let setting = s.spell_language.clone();
+        let serial = self.edit_serial;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(500)).await;
+            let Some((text, language)) =
+                this.update(cx, |this, cx| (this.edit_serial == serial).then(|| (this.text(cx), this.language.clone()))).ok().flatten()
+            else {
+                return;
+            };
+            let ui = crate::i18n::current_code();
+            let found = cx
+                .background_executor()
+                .spawn(async move {
+                    let Some(lang) = crate::spelling::resolve(&setting, ui) else { return Vec::new() };
+                    let mut out = Vec::new();
+                    for r in rp_core::spell::prose_ranges(&text, &language) {
+                        for issue in rp_win::spell::check(&lang, &text[r.clone()], true) {
+                            let range = r.start + issue.range.start..r.start + issue.range.end;
+                            if !rp_core::spell::ignorable(&text, &range) {
+                                out.push((range, issue.suggestions));
+                            }
+                        }
+                    }
+                    out
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.edit_serial == serial {
+                    this.paint_spelling(found, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn paint_spelling(&mut self, found: Vec<(std::ops::Range<usize>, Vec<String>)>, cx: &mut Context<Self>) {
+        let style = crate::spelling::underline(crate::app::palette(cx).dark);
+        let marks: Vec<TextDecoration> = found.iter().map(|(r, _)| TextDecoration::new(r.clone(), style)).collect();
+        self.misspellings = found;
+        match &self.spell_marks {
+            Some(m) => m.set(marks, cx),
+            None if marks.is_empty() => {}
+            None => {
+                let m = self.editor.update(cx, |e, cx| e.create_decorations_collection(marks, cx));
+                self.spell_marks = Some(m);
+            }
+        }
+    }
+
+    /// Replaces the misspelled word under the cursor with `with` (a suggestion).
+    pub fn replace_misspelling(&mut self, with: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let cursor = self.editor.read(cx).cursor();
+        let Some((range, _)) = self.misspelling_at(cursor) else { return };
+        let end = range.start + with.len();
+        self.apply_edit(rp_core::text_ops::Edit { range, replacement: with.to_string(), selection: end..end }, window, cx);
+    }
+
+    /// Auto-correction: when a word was just finished by typing a space or punctuation, the
+    /// system's correction for it (if it has one) replaces it. Only one typed character counts, so
+    /// pasting or undoing never corrects anything.
+    fn auto_correct(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (len, cursor) = {
+            let e = self.editor.read(cx);
+            (e.text().len(), e.cursor())
+        };
+        let typed_one = len > self.prev_len && len - self.prev_len <= 4;
+        self.prev_len = len;
+        let s = crate::settings::get(cx);
+        if !s.auto_correct || !typed_one || cursor == 0 || self.large {
+            return;
+        }
+        // the current line up to the cursor is enough to find the word and whether it is prose
+        let (line_start, line) = {
+            let rope = self.editor.read(cx).text();
+            let cursor = cursor.min(rope.len());
+            let row = rope.byte_to_line_idx(cursor, ropey::LineType::LF);
+            let start = rope.line_to_byte_idx(row, ropey::LineType::LF);
+            (start, rope.slice(start..cursor).to_string())
+        };
+        let Some(last) = line.chars().next_back() else { return };
+        if !rp_core::spell::ends_word(last) {
+            return;
+        }
+        let before = line.len() - last.len_utf8();
+        let Some(word_range) = rp_core::spell::word_before(&line, before) else { return };
+        if !rp_core::spell::is_prose_at(&line, &self.language, word_range.start) || rp_core::spell::ignorable(&line, &word_range) {
+            return;
+        }
+        let word = line[word_range.clone()].to_string();
+        let range = line_start + word_range.start..line_start + word_range.end;
+        let setting = s.spell_language.clone();
+        let ui = crate::i18n::current_code();
+        cx.spawn_in(window, async move |this, cx| {
+            let w = word.clone();
+            let fix = cx
+                .background_executor()
+                .spawn(async move { crate::spelling::resolve(&setting, ui).and_then(|lang| rp_win::spell::auto_correction(&lang, &w)) })
+                .await;
+            let Some(fix) = fix.filter(|f| *f != word) else { return };
+            let _ = this.update_in(cx, |this, window, cx| {
+                // only if the word is still there as it was typed
+                let rope = this.editor.read(cx).text();
+                let still = range.end <= rope.len()
+                    && rope.is_char_boundary(range.start)
+                    && rope.is_char_boundary(range.end)
+                    && rope.slice(range.clone()) == word.as_str();
+                if !still {
+                    return;
+                }
+                let cursor = this.editor.read(cx).cursor();
+                let shift = fix.len() as isize - word.len() as isize;
+                let caret = if cursor >= range.end { (cursor as isize + shift).max(0) as usize } else { cursor };
+                let edit = rp_core::text_ops::Edit { range: range.clone(), replacement: fix, selection: caret..caret };
+                this.apply_edit(edit, window, cx);
+            });
+        })
+        .detach();
     }
 
     // ------------------------------------------------------------ find highlights
@@ -591,6 +743,7 @@ impl Document {
         self.set_language(lang, forced, cx);
         self.edit_serial += 1;
         self.schedule_markers(cx);
+        self.recheck_spelling(cx);
     }
 
     pub fn set_word_wrap(&mut self, wrap: bool, window: &mut Window, cx: &mut Context<Self>) {

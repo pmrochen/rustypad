@@ -126,7 +126,9 @@ fn apply_settings_change(before: &rp_core::settings::Settings, cx: &mut App) {
         || before.large_file_mb != after.large_file_mb
         || before.tab_size != after.tab_size
         || before.insert_spaces != after.insert_spaces
-        || before.detect_indentation != after.detect_indentation;
+        || before.detect_indentation != after.detect_indentation
+        || before.spell_check != after.spell_check
+        || before.spell_language != after.spell_language;
     for w in workspaces(cx) {
         w.update(cx, |w, cx| w.settings_changed(editor_changed, cx));
     }
@@ -134,6 +136,28 @@ fn apply_settings_change(before: &rp_core::settings::Settings, cx: &mut App) {
         crate::background::sync(cx);
     }
     cx.refresh_windows();
+}
+
+/// Adds a word to the dictionary (`add`) or ignores it, off the UI thread, then every open
+/// document checks its spelling again.
+pub fn spelling_word(word: String, add: bool, cx: &mut App) {
+    let setting = crate::settings::get(cx).spell_language.clone();
+    let ui = crate::i18n::current_code();
+    cx.spawn(async move |cx| {
+        cx.background_executor()
+            .spawn(async move {
+                if let Some(lang) = crate::spelling::resolve(&setting, ui) {
+                    if add { rp_win::spell::add_to_dictionary(&lang, &word) } else { rp_win::spell::ignore(&lang, &word) }
+                }
+            })
+            .await;
+        cx.update(|cx| {
+            for w in workspaces(cx) {
+                w.update(cx, |w, cx| w.recheck_spelling(cx));
+            }
+        });
+    })
+    .detach();
 }
 
 /// The last window closed: quit, or stay in the notification area.

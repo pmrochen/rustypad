@@ -692,6 +692,15 @@ impl Workspace {
 
     // ------------------------------------------------------------ settings
 
+    /// Every document of this window checks its spelling again (a word was added or ignored).
+    pub fn recheck_spelling(&mut self, cx: &mut Context<Self>) {
+        for t in &self.tabs {
+            if let Some(d) = t.doc() {
+                d.update(cx, |d, cx| d.recheck_spelling(cx));
+            }
+        }
+    }
+
     pub fn settings_changed(&mut self, editor_changed: bool, cx: &mut Context<Self>) {
         if editor_changed {
             let docs: Vec<_> = self.tabs.iter().filter_map(Tab::doc).cloned().collect();
@@ -1222,6 +1231,11 @@ impl Render for Workspace {
                     });
                 })
             }))
+            .on_action(cx.listener(|this, a: &crate::spelling::ReplaceMisspelling, window, cx| {
+                this.with_doc(window, cx, |d, window, cx| d.replace_misspelling(&a.0, window, cx))
+            }))
+            .on_action(cx.listener(|_, a: &crate::spelling::AddToDictionary, _, cx| crate::app::spelling_word(a.0.clone(), true, cx)))
+            .on_action(cx.listener(|_, a: &crate::spelling::IgnoreWord, _, cx| crate::app::spelling_word(a.0.clone(), false, cx)))
             .on_action(cx.listener(|this, _: &Find, window, cx| this.show_find(false, window, cx)))
             .on_action(cx.listener(|this, _: &Replace, window, cx| this.show_find(true, window, cx)))
             .on_action(cx.listener(|this, _: &FindNext, window, cx| this.find_step(true, window, cx)))

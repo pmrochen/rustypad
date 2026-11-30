@@ -13,6 +13,7 @@ pub mod paths;
 pub mod rustyfiles;
 pub mod session;
 pub mod settings;
+pub mod spell;
 pub mod text_ops;
 
 /// The product name, as written everywhere (always lower case, like rustyfiles).

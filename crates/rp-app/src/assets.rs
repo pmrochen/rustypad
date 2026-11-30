@@ -73,6 +73,7 @@ gpui_kit::assets::icon_assets!(
         Settings,
         Sheet,
         Space,
+        SpellCheck,
         Sparkles,
         SquareArrowOutUpRight,
         SquarePen,
@@ -84,6 +85,7 @@ gpui_kit::assets::icon_assets!(
         Type,
         Upload,
         TextWrap,
+        WandSparkles,
         Wrench,
         X,
         Zap

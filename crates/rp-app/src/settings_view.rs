@@ -804,6 +804,19 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
             Some(t!("A live view beside the editor: Markdown rendered, CSV and TSV as a table, JSON as a tree.")),
             sw("preview", p, s.preview, |s, v| s.preview = v),
         ),
+        section(p, t!("Spelling")),
+        spelling_card(p, s),
+        card_with_notes(
+            p,
+            L::WandSparkles,
+            t!("Autocorrect"),
+            Some(t!(
+                "Fixes common typos as you finish a word, with Windows' own list of corrections (teh → the). Undo puts the word back."
+            )),
+            sw("autocorrect", p, s.auto_correct, |s, v| s.auto_correct = v),
+            spelling_notes(),
+        ),
+        spell_language_card(p, s),
         section(p, t!("Typing")),
         card(
             p,
@@ -855,6 +868,59 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
             number("large", p, s.large_file_mb, 8, 1, 1024, " MB", |s, v| s.large_file_mb = v),
         ),
     ]
+}
+
+/// The notes under the spelling cards where the system has no spell checker.
+fn spelling_notes() -> Vec<String> {
+    if crate::spelling::languages().is_empty() {
+        vec![t!("Uses Windows' own dictionaries, as Notepad does: not available on this system.").to_string()]
+    } else {
+        Vec::new()
+    }
+}
+
+fn spelling_card(p: &Palette, s: &Settings) -> Row {
+    card_with_notes(
+        p,
+        L::SpellCheck,
+        t!("Spell checking"),
+        Some(t!(
+            "Underlines misspelled words with Windows' own dictionaries, the ones Notepad uses. In code, only comments and strings are checked. Right-click a word for suggestions."
+        )),
+        sw("spellcheck", p, s.spell_check, |s, v| s.spell_check = v),
+        spelling_notes(),
+    )
+}
+
+fn spell_language_card(p: &Palette, s: &Settings) -> Row {
+    let langs = crate::spelling::languages().to_vec();
+    let name = |tag: &str| {
+        let native = crate::i18n::native_name(tag);
+        if native == "?" { tag.to_string() } else { format!("{native} ({tag})") }
+    };
+    let current = s.spell_language.clone();
+    let label = if current.is_empty() { t!("Same as the app").to_string() } else { name(&current) };
+    let field = select_field("spell-lang", p, label, move |mut menu| {
+        let auto = current.is_empty();
+        menu = menu.item(
+            PopupMenuItem::new(t!("Same as the app")).checked(auto).on_click(|_, _, cx| cfg::update(cx, |s| s.spell_language.clear())),
+        );
+        for tag in langs.iter().cloned() {
+            let on = tag == current;
+            let t2 = tag.clone();
+            menu = menu.item(
+                PopupMenuItem::new(name(&tag)).checked(on).on_click(move |_, _, cx| cfg::update(cx, |s| s.spell_language = t2.clone())),
+            );
+        }
+        menu
+    });
+    card(
+        p,
+        L::Languages,
+        t!("Spelling language"),
+        Some(t!("The dictionary to check with. The list shows the languages installed in Windows.")),
+        field,
+    )
 }
 
 fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {

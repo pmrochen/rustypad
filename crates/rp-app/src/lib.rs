@@ -20,6 +20,7 @@ pub mod preview;
 pub mod settings;
 pub mod settings_view;
 pub mod single_instance;
+pub mod spelling;
 pub mod status_bar;
 pub mod theme;
 pub mod workspace;

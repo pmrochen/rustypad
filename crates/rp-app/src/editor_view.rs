@@ -15,6 +15,7 @@ pub fn render(doc: &Entity<Document>, p: &Palette, window: &mut Window, cx: &mut
     let large = d.large;
     let preview = rp_core::language::preview_kind(&d.language, d.path.as_ref().and_then(|p| p.file_name()).and_then(|n| n.to_str()));
     let id = d.id;
+    let weak = doc.downgrade();
     let width = f32::from(window.viewport_size().width);
     let show_preview = s.preview && preview.is_some();
     let text_w = if show_preview { width / 2. } else { width };
@@ -30,7 +31,9 @@ pub fn render(doc: &Entity<Document>, p: &Palette, window: &mut Window, cx: &mut
                     .bordered(false)
                     .h_full()
                     .font_family(SharedString::from(crate::theme::editor_font(window, &s.font_family)))
-                    .text_size(font_size),
+                    .text_size(font_size)
+                    // the editor's menu, with the spelling suggestions on top when there are some
+                    .context_menu(move |_, _, cx| crate::spelling::context_menu(&weak, cx)),
             ),
         )
         .when(show_minimap, |el| el.child(crate::minimap::Minimap::new(editor.clone(), *p, text_w)))
