@@ -15,7 +15,7 @@ Notepad and like rustyfiles**.
 ### Never add
 
 - Compiling or running code, a terminal, debugging.
-- Language checking, spell checking or auto-correction (explicitly out of scope for now).
+- Grammar or style checking, or a dictionary of our own: spelling uses the system's dictionaries only.
 - Anything that makes start-up slower without a strong reason (measure first).
 
 ### References
@@ -42,6 +42,7 @@ Notepad and like rustyfiles**.
 | rustyfiles companion | same look & settings layout; optional "Match rustyfiles" (theme, material, accent, language from its settings.toml); CLI/single-instance hooks so rustyfiles can use rustypad as its editor; same Velopack/update/About setup |
 | App icon | graphite notepad sheet with orange `</>` brackets, rustyfiles' palette (`#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) |
 | Defaults | system theme and language; Cascadia Mono; word wrap on; line numbers on; minimap off; Auto Save off; recovery of unsaved text on |
+| Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; code files are checked in comments and strings only. Ports: NSSpellChecker (macOS), Hunspell (Linux) |
 | Versions | below 1.0.0 until the owner decides otherwise (start: 0.1.0) |
 | Platforms | Windows x64 + ARM64 now; macOS and Linux ports planned, so keep code portable |
 
@@ -53,15 +54,19 @@ removing a feature, changing file formats).
 ```
 crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings, sessions and
                  recovery store, Auto Save rules, command/keymap table, language detection,
-                 line operations, change-marker diff, CLI parsing, rustyfiles look reader
+                 line operations, find/replace (regex, whole word), change-marker diff, CLI parsing,
+                 spelling helpers (prose ranges, words to skip), rustyfiles look reader
 crates/rp-win    Windows integration with the same API everywhere (stubs off Windows): tray,
-                 file associations, Notepad (IFEO) redirect, start with Windows, accent/version
+                 file associations, Notepad (IFEO) redirect, start with Windows, accent/version,
+                 spell checking (ISpellChecker on its own COM thread)
 crates/rp-app    the GPUI app (binary `rustypad`)
   src/lib.rs          start-up order: Velopack hooks → elevated helper → single instance → GPUI
   src/app.rs          windows, session saving, settings side effects, quit/background
   src/workspace.rs    a window: tab strip (rustyfiles' look), commands, file open/save, close logic
   src/document.rs     one document: EditorState + path/encoding/EOL/dirty, markers, recovery, reload
   src/editor_view.rs  editor + minimap + preview; minimap.rs, preview.rs
+  src/find_bar.rs     find/replace bar (match case, whole word, regex), match highlights
+  src/spelling.rs     dictionary choice, wavy underlines, the editor's right-click menu with suggestions
   src/menus.rs        Notepad menu bar, tab context menu; status_bar.rs; palette.rs (Ctrl+Shift+P)
   src/settings_view.rs  the Settings page (cards, rustyfiles style) incl. keyboard shortcut editor
   src/settings.rs     settings global: get / update (saves + applies) / update_quiet / look()
@@ -121,6 +126,10 @@ a separate single-instance group.
   `Workspace::render`, and a menu item if it belongs in a menu. The Actions page, the command
   palette and menu shortcut hints pick it up automatically. Default keys must not conflict
   (a test checks it).
+- **Indentation** of a document: detected from the file (Detect indentation), else the Tab size /
+  Insert spaces settings; the status bar shows it and can change it for one tab
+  (`Document::set_indentation`). The editor's own search panel is off (`searchable(false)`): find
+  and replace is rustypad's `find_bar.rs` on top of `rp_core::find`.
 - **Never block the UI thread** with file or network I/O: use `cx.background_spawn` /
   `cx.spawn_in(window, …)` and come back with `update_in`.
 - **Re-entrancy**: never update the entity or window you are inside of (GPUI panics, or a window
@@ -146,11 +155,11 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
 
 ## Known gaps / next steps
 
-- The find panel is gpui-component's built-in one (no regex / whole-word toggles of our own yet).
 - Per-document right-to-left reading order (Notepad's Ctrl+Right Shift) is not available: the
   editor aligns RTL paragraphs automatically, and the UI mirrors for Arabic and Hebrew. Long wrapped
   Arabic/Hebrew lines are misplaced by GPUI's Linux text backend; check the Windows rendering.
 - Printing is not implemented.
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
-- The window material, tray, file associations, IFEO redirect and Velopack updates are compiled and
-  type-checked for Windows but must be verified on a real Windows machine.
+- The window material, tray, file associations, IFEO redirect, Velopack updates and spell checking /
+  Autocorrect are compiled and type-checked for Windows but must be verified on a real Windows
+  machine (the Linux sandbox has no spell checker: there the settings say "not available").

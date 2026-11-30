@@ -197,6 +197,37 @@ pub fn eol_items(mut sub: PopupMenu, ws: &WeakEntity<Workspace>) -> PopupMenu {
     sub
 }
 
+/// The status bar's indentation menu: spaces or tabs, the width, or back to detecting it.
+pub fn indent_items(mut sub: PopupMenu, ws: &WeakEntity<Workspace>, cx: &App) -> PopupMenu {
+    let Some(doc) = ws.upgrade().and_then(|w| w.read(cx).active_doc().cloned()) else { return sub };
+    let (tabs, width) = {
+        let d = doc.read(cx);
+        (d.indent_tabs, d.indent_width)
+    };
+    let set = |tabs: bool, width: u8| {
+        let doc = doc.downgrade();
+        move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            if let Some(doc) = doc.upgrade() {
+                doc.update(cx, |d, cx| d.set_indentation(tabs, width, cx));
+            }
+        }
+    };
+    sub = sub
+        .item(PopupMenuItem::new(t!("Indent using spaces")).checked(!tabs).on_click(set(false, width)))
+        .item(PopupMenuItem::new(t!("Indent using tabs")).checked(tabs).on_click(set(true, width)))
+        .separator()
+        .label(t!("Tab size"));
+    for w in [1u8, 2, 3, 4, 6, 8] {
+        sub = sub.item(PopupMenuItem::new(w.to_string()).checked(w == width).on_click(set(tabs, w)));
+    }
+    let redetect = doc.downgrade();
+    sub.separator().item(PopupMenuItem::new(t!("Detect indentation from content")).on_click(move |_, window, cx| {
+        if let Some(doc) = redetect.upgrade() {
+            doc.update(cx, |d, cx| d.redetect_indentation(window, cx));
+        }
+    }))
+}
+
 pub fn encoding_label(enc: TextEncoding) -> String {
     match enc {
         TextEncoding::Utf8Bom => t!("UTF-8 with BOM").to_string(),

@@ -150,6 +150,12 @@ pub struct Settings {
     pub auto_close_brackets: bool,
     pub smart_indent: bool,
     pub scroll_beyond_last_line: bool,
+    /// Underline misspelled words, with the system's dictionaries (off by default: opt-in).
+    pub spell_check: bool,
+    /// Fix common typos while typing, with the system's list of corrections (opt-in).
+    pub auto_correct: bool,
+    /// The dictionary's language tag ("pl-PL"); empty: the UI language when the system has it.
+    pub spell_language: String,
     /// Documents larger than this (MB) open without highlighting, minimap and markers.
     pub large_file_mb: u32,
 
@@ -229,6 +235,9 @@ impl Default for Settings {
             smart_indent: true,
             scroll_beyond_last_line: false,
             large_file_mb: 32,
+            spell_check: false,
+            auto_correct: false,
+            spell_language: String::new(),
 
             default_encoding: TextEncoding::Utf8,
             default_eol: Eol::platform(),
@@ -369,6 +378,12 @@ mod tests {
         assert_eq!(s.recent_files, ["A", "b"]);
         s.note_recent("c");
         assert_eq!(s.recent_files, ["c", "A"]);
+    }
+
+    #[test]
+    fn spelling_is_opt_in() {
+        let s = Settings::default();
+        assert!(!s.spell_check && !s.auto_correct && s.spell_language.is_empty());
     }
 
     #[test]

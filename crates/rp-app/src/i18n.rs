@@ -119,6 +119,12 @@ pub fn activate(setting: &str) -> &'static str {
     code
 }
 
+/// The UI language in use ("pl-PL", or "en" for the English source).
+pub fn current_code() -> &'static str {
+    let i = ACTIVE.load(Ordering::Relaxed);
+    LOCALES.get(i).map_or("en", |(c, _)| *c)
+}
+
 /// Whether the UI is in a right-to-left language now (rows are mirrored then).
 pub fn rtl() -> bool {
     let i = ACTIVE.load(Ordering::Relaxed);
