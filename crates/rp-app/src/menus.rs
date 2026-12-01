@@ -150,7 +150,7 @@ fn view_menu(menu: PopupMenu, ws: &WeakEntity<Workspace>, window: &mut Window, c
     .menu(t!("Fold all"), a(FoldAll))
     .menu(t!("Unfold all"), a(UnfoldAll))
     .separator()
-    .submenu(t!("Language"), window, cx, move |sub, _, _| language_items(sub, &ws_lang))
+    .submenu(t!("Language"), window, cx, move |sub, _, cx| language_items(sub, &ws_lang, cx))
     .submenu(t!("Encoding"), window, cx, move |sub, _, _| encoding_items(sub, &ws_enc, false))
     .submenu(t!("Line ending"), window, cx, move |sub, _, _| eol_items(sub, &ws_eol))
     .separator()
@@ -158,12 +158,14 @@ fn view_menu(menu: PopupMenu, ws: &WeakEntity<Workspace>, window: &mut Window, c
     .menu(t!("Full screen"), a(ToggleFullScreen))
 }
 
-pub fn language_items(mut sub: PopupMenu, ws: &WeakEntity<Workspace>) -> PopupMenu {
+pub fn language_items(mut sub: PopupMenu, ws: &WeakEntity<Workspace>, cx: &App) -> PopupMenu {
     sub = sub.scrollable(true).max_h(px(480.));
+    let current = ws.upgrade().and_then(|w| w.read(cx).active_doc().map(|d| d.read(cx).language.clone()));
     for l in rp_core::language::LANGUAGES {
         let ws = ws.clone();
         let id = l.id.to_string();
-        sub = sub.item(PopupMenuItem::new(crate::i18n::t(l.name)).on_click(move |_, window, cx| {
+        let checked = current.as_deref() == Some(l.id);
+        sub = sub.item(PopupMenuItem::new(crate::i18n::t(l.name)).checked(checked).on_click(move |_, window, cx| {
             if let Some(ws) = ws.upgrade() {
                 ws.update(cx, |ws, cx| ws.set_language(id.clone(), window, cx));
             }

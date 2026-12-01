@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName as L;
+use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::{Icon, TitleBar, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -89,6 +90,8 @@ pub struct Workspace {
     pub palette_view: Option<Entity<crate::palette::Palette>>,
     /// Find and replace (one bar per window, it follows the active tab).
     pub find: Entity<crate::find_bar::FindBar>,
+    /// The zoom slider of the status bar (it follows the zoom however it is changed).
+    pub zoom_slider: Entity<SliderState>,
     /// The last time each document was checked for outside changes.
     disk_prompt_open: bool,
     _subs: Vec<Subscription>,
@@ -102,9 +105,23 @@ impl Focusable for Workspace {
 
 impl Workspace {
     pub fn new(init: WindowInit, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let zoom = crate::settings::get(cx).zoom;
+        let zoom_slider = cx.new(|_| {
+            SliderState::new()
+                .min(rp_core::settings::ZOOM_MIN as f32)
+                .max(rp_core::settings::ZOOM_MAX as f32)
+                // Notepad's zoom steps
+                .step(10.)
+                .default_value(zoom as f32)
+        });
         let subs = vec![
             cx.observe_window_activation(window, |this, window, cx| this.on_activation(window, cx)),
             cx.observe_window_appearance(window, |_, window, cx| crate::theme::apply(window, cx)),
+            cx.subscribe_in(&zoom_slider, window, |this, _, ev: &SliderEvent, window, cx| {
+                if let SliderEvent::Change(v) = ev {
+                    this.set_zoom(v.start().round() as u16, window, cx);
+                }
+            }),
         ];
         let mut this = Self {
             tabs: Vec::new(),
@@ -117,6 +134,7 @@ impl Workspace {
             settings_scroll: ScrollHandle::new(),
             palette_view: None,
             find: cx.new(|cx| crate::find_bar::FindBar::new(window, cx)),
+            zoom_slider,
             disk_prompt_open: false,
             _subs: subs,
         };
@@ -1103,6 +1121,10 @@ impl Render for Workspace {
         crate::app::state(cx).palette = Some(p);
         self.viewport_w = f32::from(window.viewport_size().width);
         let s = crate::settings::get(cx).clone();
+        // the zoom also changes from the keyboard, the mouse wheel and other windows
+        if self.zoom_slider.read(cx).value().start().round() as u16 != s.zoom {
+            self.zoom_slider.update(cx, |z, cx| z.set_value(s.zoom as f32, window, cx));
+        }
         let body: AnyElement = match self.tabs.get(self.active).map(|t| &t.kind) {
             Some(TabKind::Doc(d)) => div()
                 .relative()
