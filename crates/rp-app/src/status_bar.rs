@@ -37,16 +37,12 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
     };
     let sep = || div().w(px(1.)).h(px(14.)).bg(p.divider);
     let part = |id: &'static str, label: String| Button::new(id).ghost().xsmall().label(label);
-    let pos = if selected > 0 {
-        crate::i18n::tf(
-            "Ln {line}, Col {col} ({count} selected)",
-            &[("line", &(line + 1).to_string()), ("col", &col.to_string()), ("count", &selected.to_string())],
-        )
-    } else {
-        crate::i18n::tf("Ln {line}, Col {col}", &[("line", &(line + 1).to_string()), ("col", &col.to_string())])
-    };
-    let count =
+    let pos = crate::i18n::tf("Ln {line}, Col {col}", &[("line", &(line + 1).to_string()), ("col", &col.to_string())]);
+    let mut count =
         if chars == 1 { t!("1 character").to_string() } else { crate::i18n::tf("{count} characters", &[("count", &chars.to_string())]) };
+    if selected > 0 {
+        count = crate::i18n::tf("{characters} ({count} selected)", &[("characters", &count), ("count", &selected.to_string())]);
+    }
     let (w1, w2, w3, w4) = (me.clone(), me.clone(), me.clone(), me.clone());
     crate::i18n::row()
         .h(px(28.))
