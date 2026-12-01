@@ -16,19 +16,18 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
   (as in Notepad), plus **Auto Save** like VS Code (after a delay, on focus change, on window change).
 - **Syntax highlighting** for 150+ languages (syntect with bat's grammars), detected from the file
   name or the first line; Language menu and command palette to change it.
-- **Notepad Pro's features**: line numbers (wrap-aware, current line styled), change markers in the
-  gutter, minimap, indent guides, live preview for Markdown, CSV/TSV and JSON.
-- **Developer basics**: find and replace, go to line, duplicate / move / delete / join lines, toggle
+- **Developer features**: find and replace, go to line, duplicate / move / delete / join lines, toggle
   comment, sort, case conversion, trim whitespace, format / minify JSON, folding, bracket closing,
-  smart indent, indentation detection, show whitespace.
+  smart indent, indentation detection, show whitespace, line numbers (wrap-aware, current line styled),
+  change markers in the gutter, minimap, indent guides, live preview for Markdown, CSV/TSV and JSON.
 - **Encodings**: UTF-8 (with or without BOM), UTF-16 LE/BE, and legacy code pages (Windows-125x,
   ISO-8859, Shift_JIS, GBK, Big5, …) detected automatically; CRLF / LF / CR kept per file.
-- **Fully customisable keyboard shortcuts** (Settings › Actions), as in rustyfiles.
+- **Fully customisable keyboard shortcuts** (Settings › Actions).
 - **Stays out of the way**: one instance per user (later launches hand their files over), optional
   background mode in the notification area for instant windows, start with Windows.
 - **Replaces Notepad if you want**: register for text and code files (per user), or redirect
   `notepad.exe` itself (needs administrator rights; switch it off at any time).
-- **Updates itself** from GitHub Releases with Velopack, like rustyfiles (betas are opt-in).
+- **Updates itself** from GitHub Releases with Velopack (betas are opt-in).
 - **16 languages**: English, Polski, Deutsch, Français, Español, Italiano, Português (Brasil),
   Русский, Українська, Türkçe, 日本語, 한국어, 简体中文, 繁體中文, العربية, עברית — the right-to-left
   ones mirror the interface.
