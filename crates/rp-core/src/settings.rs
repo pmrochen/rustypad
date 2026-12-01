@@ -115,8 +115,6 @@ pub struct Settings {
     pub backdrop: BackdropPref,
     /// "#RRGGBB" or empty for the Windows accent.
     pub accent_color: String,
-    /// Take theme, material, accent and language from rustyfiles' own settings when it is installed.
-    pub follow_rustyfiles: bool,
     pub tabs_fit_names: bool,
     pub animations: AnimPref,
     pub compact_window: bool,
@@ -204,7 +202,6 @@ impl Default for Settings {
             theme: ThemePref::System,
             backdrop: BackdropPref::Mica,
             accent_color: String::new(),
-            follow_rustyfiles: false,
             tabs_fit_names: false,
             animations: AnimPref::System,
             compact_window: false,
@@ -343,6 +340,13 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removed_options_are_ignored() {
+        // "Match rustyfiles" was removed in 0.2.x: settings files that still have it must load
+        let s = Settings::parse_lenient("follow_rustyfiles = true\ntheme = \"dark\"\n");
+        assert_eq!(s.theme, ThemePref::Dark);
+    }
 
     #[test]
     fn defaults_round_trip() {

@@ -87,8 +87,7 @@ gpui_kit::assets::icon_assets!(
         TextWrap,
         WandSparkles,
         Wrench,
-        X,
-        Zap
+        X
     ]
 );
 

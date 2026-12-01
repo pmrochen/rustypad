@@ -77,7 +77,7 @@ pub fn main() {
     gpui_kit::application().with_assets(assets::AppAssets).run(move |cx| {
         gpui_kit::init(cx);
         settings::init(loaded, cx);
-        i18n::activate(&settings::look(cx).language);
+        i18n::activate(&settings::get(cx).language);
         apply_layout_direction(cx);
         actions::bind_keys(cx);
         cx.on_action(|_: &actions::Quit, cx| quit_all(cx));
@@ -123,7 +123,7 @@ fn init_logging() {
 /// The UI mirrors for right-to-left languages (Arabic, Hebrew).
 pub fn apply_layout_direction(cx: &mut App) {
     let code = i18n::resolve(&{
-        let l = settings::look(cx).language;
+        let l = settings::get(cx).language.clone();
         if l == "system" { i18n::system_locale() } else { l }
     });
     let dir = if i18n::is_rtl(code) { gpui_kit::base::LayoutDirection::Rtl } else { gpui_kit::base::LayoutDirection::Ltr };

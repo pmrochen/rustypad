@@ -66,11 +66,6 @@ pub fn log_file() -> Option<PathBuf> {
     Some(local_dir()?.join("rustypad.log"))
 }
 
-/// rustyfiles' settings file (`%APPDATA%\rustyfiles\settings.toml`), for "Match rustyfiles".
-pub fn rustyfiles_settings_file() -> Option<PathBuf> {
-    Some(dirs::config_dir()?.join("rustyfiles").join("settings.toml"))
-}
-
 /// Writes `bytes` to `path` through a temporary file in the same folder, so a crash or a full
 /// disk never leaves a half-written file behind.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
