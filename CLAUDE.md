@@ -39,7 +39,7 @@ Notepad and like rustyfiles**.
 | GPUI | latest upstream gpui-kit (0.11, gpui-pre 0.3.14), **not** rustyfiles' gpui-pre-windows fork |
 | UI languages | 16: en, pl-PL, de-DE, fr-FR, es-ES, it-IT, pt-BR, ru-RU, uk-UA, tr-TR, ja-JP, ko-KR, zh-CN, zh-TW, ar, he-IL |
 | Replacing Notepad | opt-in, both ways: per-user file associations (HKCU) **and** an IFEO `notepad.exe` redirect (elevated helper); both off by default |
-| rustyfiles companion | same look & settings layout; optional "Match rustyfiles" (theme, material, accent, language from its settings.toml); CLI/single-instance hooks so rustyfiles can use rustypad as its editor; same Velopack/update/About setup |
+| rustyfiles companion | same look & settings layout; CLI/single-instance hooks so rustyfiles can use rustypad as its editor; same Velopack/update/About setup. No "Match rustyfiles" option: rustypad never reads rustyfiles' settings (removed at the owner's request) |
 | App icon | graphite notepad sheet with orange `</>` brackets, rustyfiles' palette (`#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) |
 | Defaults | system theme and language; Cascadia Mono; word wrap on; line numbers on; minimap off; Auto Save off; recovery of unsaved text on |
 | Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; code files are checked in comments and strings only. Ports: NSSpellChecker (macOS), Hunspell (Linux) |
@@ -55,7 +55,7 @@ removing a feature, changing file formats).
 crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings, sessions and
                  recovery store, Auto Save rules, command/keymap table, language detection,
                  line operations, find/replace (regex, whole word), change-marker diff, CLI parsing,
-                 spelling helpers (prose ranges, words to skip), rustyfiles look reader
+                 spelling helpers (prose ranges, words to skip)
 crates/rp-win    Windows integration with the same API everywhere (stubs off Windows): tray,
                  file associations, Notepad (IFEO) redirect, start with Windows, accent/version,
                  spell checking (ISpellChecker on its own COM thread)
@@ -69,7 +69,7 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/spelling.rs     dictionary choice, wavy underlines, the editor's right-click menu with suggestions
   src/menus.rs        Notepad menu bar, tab context menu; status_bar.rs; palette.rs (Ctrl+Shift+P)
   src/settings_view.rs  the Settings page (cards, rustyfiles style) incl. keyboard shortcut editor
-  src/settings.rs     settings global: get / update (saves + applies) / update_quiet / look()
+  src/settings.rs     settings global: get / update (saves + applies) / update_quiet
   src/theme.rs        Palette (rustyfiles' Fluent values), backdrop, gpui-component theme sync
   src/i18n.rs         t!() / tf(), locale loading, RTL
   src/installer.rs    Velopack: hooks, periodic checks, restart to update (same model as rustyfiles)

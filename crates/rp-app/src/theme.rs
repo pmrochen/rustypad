@@ -56,9 +56,9 @@ pub fn parse_hex(s: &str) -> Option<u32> {
     (s.len() == 6).then(|| u32::from_str_radix(s, 16).ok()).flatten()
 }
 
-/// The accent: the colour chosen in Settings (or rustyfiles'), else Windows' accent, else Fluent blue.
+/// The accent: the colour chosen in Settings, else Windows' accent, else Fluent blue.
 fn accent(dark: bool, cx: &App) -> Hsla {
-    let chosen = parse_hex(&crate::settings::look(cx).accent_color);
+    let chosen = parse_hex(&crate::settings::get(cx).accent_color);
     match chosen.or_else(rp_win::system::accent_color) {
         // a lighter tone on dark surfaces, a deeper one on light ones (Fluent's light2 / dark1)
         Some(c) => {
@@ -149,14 +149,14 @@ impl Palette {
 
     /// The palette for a window, from the theme setting and the system's light/dark mode.
     pub fn for_window(window: &Window, cx: &App) -> Self {
-        let look = crate::settings::look(cx);
-        let dark = match look.theme {
+        let theme = crate::settings::get(cx).theme;
+        let dark = match theme {
             ThemePref::Light => false,
             ThemePref::Dark | ThemePref::Black => true,
             ThemePref::System => matches!(window.appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark),
         };
         let a = accent(dark, cx);
-        let mut p = match look.theme {
+        let mut p = match theme {
             ThemePref::Black => return Self::black(a),
             _ if dark => Self::dark(a),
             _ => Self::light(a),
@@ -176,8 +176,8 @@ impl Palette {
 
 /// Whether windows are drawn without a material (chosen, black theme, or not available).
 pub fn solid(cx: &App) -> bool {
-    let look = crate::settings::look(cx);
-    look.backdrop == BackdropPref::Solid || look.theme == ThemePref::Black || !materials_available()
+    let s = crate::settings::get(cx);
+    s.backdrop == BackdropPref::Solid || s.theme == ThemePref::Black || !materials_available()
 }
 
 pub fn materials_available() -> bool {
@@ -189,7 +189,7 @@ pub fn background_appearance(cx: &App) -> WindowBackgroundAppearance {
     if solid(cx) {
         return WindowBackgroundAppearance::Opaque;
     }
-    match crate::settings::look(cx).backdrop {
+    match crate::settings::get(cx).backdrop {
         BackdropPref::Mica => WindowBackgroundAppearance::MicaBackdrop,
         BackdropPref::MicaAlt => WindowBackgroundAppearance::MicaAltBackdrop,
         BackdropPref::Acrylic => WindowBackgroundAppearance::Blurred,

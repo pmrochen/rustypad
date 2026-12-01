@@ -578,7 +578,7 @@ fn own_color_dialog(current: String, window: &mut Window, cx: &mut App) {
     });
 }
 
-fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
+fn appearance(p: &Palette, s: &Settings) -> Vec<Row> {
     let mut v = vec![
         card(
             p,
@@ -601,15 +601,6 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
         backdrop_card(p, s),
         accent_card(p, s),
     ];
-    let installed = cfg::rustyfiles_installed(cx);
-    v.push(card_with_notes(
-        p,
-        L::Zap,
-        t!("Match rustyfiles"),
-        Some(t!("Use the theme, background material, accent color and language set in rustyfiles, so both apps look the same.")),
-        sw("follow-rf", p, s.follow_rustyfiles, |s, v| s.follow_rustyfiles = v),
-        if installed { vec![] } else { vec![t!("rustyfiles is not installed: these settings are used as they are.").to_string()] },
-    ));
     v.push(section(p, t!("Window")));
     v.push(card(
         p,
@@ -1458,7 +1449,7 @@ fn update_card(p: &Palette) -> Row {
 fn build_page(page: Page, p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<Row> {
     match page {
         Page::General => general(p, s, cx),
-        Page::Appearance => appearance(p, s, cx),
+        Page::Appearance => appearance(p, s),
         Page::Editor => editor(p, s, window, cx),
         Page::Files => files(p, s, cx),
         Page::Actions => actions_page(p, s, cx),
