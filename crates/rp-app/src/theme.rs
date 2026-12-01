@@ -251,6 +251,7 @@ pub fn apply(window: &mut Window, cx: &mut App) {
         t.primary_active = p.accent.opacity(0.8);
         t.primary_foreground = p.accent_text;
         t.ring = p.accent;
+        t.slider_bar = p.accent;
         t.caret = p.text;
         t.selection = p.selection_bg();
         t.title_bar = p.titlebar_bg;
