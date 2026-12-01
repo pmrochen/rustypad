@@ -53,6 +53,8 @@ pub struct Document {
     /// Wavy underlines of misspelled words, and the words with the system's suggestions.
     spell_marks: Option<TextDecorationCollection>,
     misspellings: Vec<(std::ops::Range<usize>, Vec<String>)>,
+    /// The pending spelling check (a newer one replaces it, which cancels it).
+    spell_job: Option<Task<()>>,
     /// The text's length after the last change (auto-correction acts on one typed character).
     prev_len: usize,
     /// Indentation in effect: tab characters or spaces, and columns per level.
@@ -130,6 +132,7 @@ impl Document {
             find_marks: None,
             spell_marks: None,
             misspellings: Vec::new(),
+            spell_job: None,
             prev_len: 0,
             indent_tabs: !s.insert_spaces,
             indent_width: s.tab_size,
@@ -157,7 +160,10 @@ impl Document {
         self.editor.update(cx, |e, cx| e.set_value(text, window, cx));
         self.detect_language(cx);
         self.dirty = false;
+        // (setting the text is not an edit: the delayed jobs and the spelling start over here)
+        self.edit_serial += 1;
         self.clear_markers(cx);
+        self.recheck_spelling(cx);
         cx.emit(DocEvent::Meta);
     }
 
@@ -196,6 +202,7 @@ impl Document {
         self.refresh_dirty(cx);
         self.edit_serial += 1;
         self.schedule_markers(cx);
+        self.recheck_spelling(cx);
     }
 
     pub fn text(&self, cx: &App) -> String {
@@ -253,7 +260,12 @@ impl Document {
 
     pub fn set_language(&mut self, id: String, forced: bool, cx: &mut Context<Self>) {
         self.language_forced = forced;
+        // another language has other comments and strings to check
+        let changed = self.language != id;
         self.language = id;
+        if changed {
+            self.recheck_spelling(cx);
+        }
         let highlight = crate::settings::get(cx).syntax_highlighting && !self.large;
         let token = if highlight && !self.language.is_empty() { self.language.clone() } else { "text".to_string() };
         self.editor.update(cx, |e, cx| e.set_highlighter(token, cx));
@@ -317,12 +329,13 @@ impl Document {
         let s = crate::settings::get(cx);
         let len = self.editor.read(cx).text().len();
         if !s.spell_check || self.large || len > rp_core::spell::MAX_BYTES {
+            self.spell_job = None;
             self.clear_spelling(cx);
             return;
         }
         let setting = s.spell_language.clone();
         let serial = self.edit_serial;
-        cx.spawn(async move |this, cx| {
+        self.spell_job = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(500)).await;
             let Some((text, language)) =
                 this.update(cx, |this, cx| (this.edit_serial == serial).then(|| (this.text(cx), this.language.clone()))).ok().flatten()
@@ -351,8 +364,7 @@ impl Document {
                     this.paint_spelling(found, cx);
                 }
             });
-        })
-        .detach();
+        }));
     }
 
     fn paint_spelling(&mut self, found: Vec<(std::ops::Range<usize>, Vec<String>)>, cx: &mut Context<Self>) {
