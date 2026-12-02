@@ -92,6 +92,12 @@ pub struct Workspace {
     pub find: Entity<crate::find_bar::FindBar>,
     /// The zoom slider of the status bar (it follows the zoom however it is changed).
     pub zoom_slider: Entity<SliderState>,
+    /// The menu bar's open menu (File, Edit, View: 0, 1, 2) and its popup; see `menus::set_menu`.
+    pub menu_open: Option<usize>,
+    pub menu_popup: Option<Entity<gpui_kit::component::menu::PopupMenu>>,
+    pub menu_dismiss: Option<Subscription>,
+    /// What had the focus before a menu opened, to get it back when the menus close.
+    pub menu_return_focus: Option<FocusHandle>,
     /// The last time each document was checked for outside changes.
     disk_prompt_open: bool,
     _subs: Vec<Subscription>,
@@ -135,6 +141,10 @@ impl Workspace {
             palette_view: None,
             find: cx.new(|cx| crate::find_bar::FindBar::new(window, cx)),
             zoom_slider,
+            menu_open: None,
+            menu_popup: None,
+            menu_dismiss: None,
+            menu_return_focus: None,
             disk_prompt_open: false,
             _subs: subs,
         };

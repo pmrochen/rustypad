@@ -67,7 +67,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/editor_view.rs  editor + minimap + preview; minimap.rs, preview.rs
   src/find_bar.rs     find/replace bar (match case, whole word, regex), match highlights
   src/spelling.rs     dictionary choice, wavy underlines, the editor's right-click menu with suggestions
-  src/menus.rs        Notepad menu bar, tab context menu; status_bar.rs; palette.rs (Ctrl+Shift+P)
+  src/menus.rs        Notepad menu bar (menus open on hover once one is open; icons on every item) with
+                      rustyfiles-style toolbar buttons, tab context menu; status_bar.rs; palette.rs (Ctrl+Shift+P)
   src/settings_view.rs  the Settings page (cards, rustyfiles style) incl. keyboard shortcut editor
   src/settings.rs     settings global: get / update (saves + applies) / update_quiet
   src/theme.rs        Palette (rustyfiles' Fluent values), backdrop, gpui-component theme sync

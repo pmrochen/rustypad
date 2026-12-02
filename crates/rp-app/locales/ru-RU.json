@@ -260,6 +260,7 @@
  "Title Case": "Каждое Слово С Заглавной",
  "To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default.": "Чтобы изменить сочетание, щёлкните команду и нажмите новые клавиши (Esc — отмена, Backspace — без сочетания). ↺ возвращает исходное.",
  "Toggle comment": "Закомментировать/раскомментировать",
+ "Toolbar buttons": "Кнопки панели инструментов",
  "Trim trailing whitespace": "Удалить пробелы в конце строк",
  "Trim trailing whitespace on save": "Удалять пробелы в конце строк при сохранении",
  "Type a command": "Введите команду",

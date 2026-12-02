@@ -159,16 +159,32 @@ fn card_with_notes(p: &Palette, icon: L, title: &str, desc: Option<&str>, contro
 
 #[allow(clippy::too_many_arguments)]
 /// A card that opens to show child settings (its state kept per `key`).
-fn expander(
+/// A row inside an expander: words, an optional description and icon, and its control.
+struct SubRow {
+    title: String,
+    desc: Option<String>,
+    icon: Option<L>,
+    control: AnyElement,
+}
+
+impl From<(String, Option<String>, AnyElement)> for SubRow {
+    fn from((title, desc, control): (String, Option<String>, AnyElement)) -> Self {
+        Self { title, desc, icon: None, control }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn expander<C: Into<SubRow>>(
     key: &'static str,
     p: &Palette,
     icon: L,
     title: &str,
     desc: Option<&str>,
     control: Option<AnyElement>,
-    children: Vec<(String, Option<String>, AnyElement)>,
+    children: Vec<C>,
     cx: &mut App,
 ) -> Row {
+    let children: Vec<SubRow> = children.into_iter().map(Into::into).collect();
     let open = ui(cx).open.contains(key);
     let chevron = div()
         .size(px(28.))
@@ -180,7 +196,7 @@ fn expander(
     let control = control.map(|c| div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(c));
     let header = h_flex().gap_2().items_center().children(control).child(chevron).into_any_element();
     let mut words = String::new();
-    for (t, d, _) in &children {
+    for SubRow { title: t, desc: d, .. } in &children {
         words.push_str(t);
         words.push(' ');
         if let Some(d) = d {
@@ -205,23 +221,26 @@ fn expander(
         .child(body)
         .when(open, |d| {
             d.child(div().h(px(1.)).bg(pp.divider))
-                .child(v_flex().py_1().children(children.into_iter().map(|(t, desc, c)| sub(&pp, &t, desc.as_deref(), c))))
+                .child(v_flex().py_1().children(children.into_iter().map(|r| sub(&pp, r.icon, &r.title, r.desc.as_deref(), r.control))))
         })
         .into_any_element();
     Row { title: title.to_string(), desc: Some(format!("{} {words}", desc.unwrap_or(""))), el, section: false }
 }
 
-fn sub(p: &Palette, title: &str, desc: Option<&str>, control: AnyElement) -> AnyElement {
+fn sub(p: &Palette, icon: Option<L>, title: &str, desc: Option<&str>, control: AnyElement) -> AnyElement {
     let rtl = crate::i18n::rtl();
+    // (with an icon, as rustyfiles lists its toolbar buttons: the icon stands where the words would start)
+    let inset = if icon.is_some() { px(30.) } else { px(56.) };
     crate::i18n::row()
         .min_h(px(48.))
-        .when(!rtl, |d| d.pl(px(56.)).pr_4())
-        .when(rtl, |d| d.pr(px(56.)).pl_4())
+        .when(!rtl, |d| d.pl(inset).pr_4())
+        .when(rtl, |d| d.pr(inset).pl_4())
         .py_2()
         .gap_x_4()
         .gap_y_2()
         .items_center()
         .flex_wrap()
+        .children(icon.map(|i| div().w(px(16.)).flex_shrink_0().child(Icon::new(i).size(px(16.)).text_color(p.text_secondary))))
         .child(
             v_flex()
                 .flex_1()
@@ -578,7 +597,7 @@ fn own_color_dialog(current: String, window: &mut Window, cx: &mut App) {
     });
 }
 
-fn appearance(p: &Palette, s: &Settings) -> Vec<Row> {
+fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
     let mut v = vec![
         card(
             p,
@@ -636,6 +655,31 @@ fn appearance(p: &Palette, s: &Settings) -> Vec<Row> {
         Some(t!("File, Edit and View under the tabs, as in Notepad.")),
         sw("menu-bar", p, s.menu_bar, |s, v| s.menu_bar = v),
     ));
+    // the buttons after the menus, each on or off (as rustyfiles' Toolbar buttons)
+    let pp = *p;
+    let buttons: Vec<SubRow> = rp_core::settings::TOOLBAR_BUTTONS
+        .iter()
+        .map(|&key| {
+            let (icon, label) = match key {
+                "cut" => (L::Scissors, t!("Cut")),
+                "copy" => (L::Copy, t!("Copy")),
+                "paste" => (L::ClipboardPaste, t!("Paste")),
+                "undo" => (L::Undo2, t!("Undo")),
+                _ => (L::Redo2, t!("Redo")),
+            };
+            let shown = !s.toolbar_hidden.iter().any(|h| h == key);
+            let control = switch(SharedString::from(format!("tb-{key}")), &pp, shown, move |_, cx| {
+                cfg::update(cx, |s| {
+                    s.toolbar_hidden.retain(|h| h != key);
+                    if shown {
+                        s.toolbar_hidden.push(key.to_string());
+                    }
+                })
+            });
+            SubRow { title: label.to_string(), desc: None, icon: Some(icon), control }
+        })
+        .collect();
+    v.push(expander("toolbar-buttons", p, L::PanelTop, t!("Toolbar buttons"), None, None, buttons, cx));
     v.push(card(
         p,
         L::PanelBottom,
@@ -1449,7 +1493,7 @@ fn update_card(p: &Palette) -> Row {
 fn build_page(page: Page, p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<Row> {
     match page {
         Page::General => general(p, s, cx),
-        Page::Appearance => appearance(p, s),
+        Page::Appearance => appearance(p, s, cx),
         Page::Editor => editor(p, s, window, cx),
         Page::Files => files(p, s, cx),
         Page::Actions => actions_page(p, s, cx),

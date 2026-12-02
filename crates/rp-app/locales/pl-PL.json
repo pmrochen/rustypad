@@ -260,6 +260,7 @@
  "Title Case": "Jak W Tytule",
  "To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default.": "Aby zmienić skrót, kliknij polecenie i naciśnij nowe klawisze (Esc: anuluj, Backspace: bez skrótu). ↺ przywraca domyślny.",
  "Toggle comment": "Przełącz komentarz",
+ "Toolbar buttons": "Przyciski paska narzędzi",
  "Trim trailing whitespace": "Usuń końcowe białe znaki",
  "Trim trailing whitespace on save": "Usuwaj końcowe białe znaki przy zapisie",
  "Type a command": "Wpisz polecenie",
