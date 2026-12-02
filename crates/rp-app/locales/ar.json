@@ -260,6 +260,7 @@
  "Title Case": "أحرف العنوان",
  "To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default.": "لتغيير اختصار، انقر على أمر واضغط على المفاتيح الجديدة (Esc: إلغاء، Backspace: بلا اختصار). ↺ يستعيد الافتراضي.",
  "Toggle comment": "تبديل التعليق",
+ "Toolbar buttons": "أزرار شريط الأدوات",
  "Trim trailing whitespace": "إزالة المسافات اللاحقة",
  "Trim trailing whitespace on save": "إزالة المسافات اللاحقة عند الحفظ",
  "Type a command": "اكتب أمرًا",

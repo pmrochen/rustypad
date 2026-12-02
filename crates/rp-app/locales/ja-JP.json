@@ -260,6 +260,7 @@
  "Title Case": "単語の先頭を大文字",
  "To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default.": "ショートカットを変更するには、コマンドをクリックして新しいキーを押します (Esc: キャンセル、Backspace: ショートカットなし)。↺ で既定に戻ります。",
  "Toggle comment": "コメントの切り替え",
+ "Toolbar buttons": "ツールバーのボタン",
  "Trim trailing whitespace": "行末の空白を削除",
  "Trim trailing whitespace on save": "保存時に行末の空白を削除",
  "Type a command": "コマンドを入力",

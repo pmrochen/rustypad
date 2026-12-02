@@ -260,6 +260,7 @@
  "Title Case": "Baş Harfler Büyük",
  "To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default.": "Bir kısayolu değiştirmek için bir komuta tıklayıp yeni tuşlara basın (Esc: vazgeç, Geri: kısayol yok). ↺ varsayılana döndürür.",
  "Toggle comment": "Yorumu aç/kapat",
+ "Toolbar buttons": "Araç çubuğu düğmeleri",
  "Trim trailing whitespace": "Satır sonundaki boşlukları kırp",
  "Trim trailing whitespace on save": "Kaydederken satır sonundaki boşlukları kırp",
  "Type a command": "Bir komut yazın",

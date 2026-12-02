@@ -260,6 +260,7 @@
  "Title Case": "Casse De Titre",
  "To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default.": "Pour changer un raccourci, cliquez sur une commande et appuyez sur les nouvelles touches (Échap : annuler, Retour arrière : aucun raccourci). ↺ restaure la valeur par défaut.",
  "Toggle comment": "Basculer le commentaire",
+ "Toolbar buttons": "Boutons de la barre d'outils",
  "Trim trailing whitespace": "Supprimer les espaces en fin de ligne",
  "Trim trailing whitespace on save": "Supprimer les espaces en fin de ligne à l’enregistrement",
  "Type a command": "Tapez une commande",

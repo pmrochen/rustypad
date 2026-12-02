@@ -260,6 +260,7 @@
  "Title Case": "단어 첫 글자 대문자",
  "To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default.": "바로 가기를 바꾸려면 명령을 클릭하고 새 키를 누르세요(Esc: 취소, Backspace: 바로 가기 없음). ↺는 기본값으로 되돌립니다.",
  "Toggle comment": "주석 전환",
+ "Toolbar buttons": "도구 모음 단추",
  "Trim trailing whitespace": "줄 끝 공백 제거",
  "Trim trailing whitespace on save": "저장할 때 줄 끝 공백 제거",
  "Type a command": "명령 입력",

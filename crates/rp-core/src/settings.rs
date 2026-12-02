@@ -122,6 +122,8 @@ pub struct Settings {
     pub status_bar: bool,
     /// The Notepad menu (File, Edit, View) under the tabs.
     pub menu_bar: bool,
+    /// The menu bar's buttons that are turned off (keys of [`TOOLBAR_BUTTONS`]); all are shown by default.
+    pub toolbar_hidden: Vec<String>,
 
     // ---------------------------------------------------------------- Editor
     pub font_family: String,
@@ -208,6 +210,7 @@ impl Default for Settings {
             smooth_scroll: true,
             status_bar: true,
             menu_bar: true,
+            toolbar_hidden: Vec::new(),
 
             font_family: DEFAULT_FONT.into(),
             font_size: 14.0,
@@ -264,6 +267,9 @@ impl Default for Settings {
 
 /// The default editor font. Windows 11 ships it; elsewhere GPUI falls back to the system monospace.
 pub const DEFAULT_FONT: &str = "Cascadia Mono";
+
+/// The buttons beside the menu, in their order: Settings > Appearance > Toolbar buttons turns each on or off.
+pub const TOOLBAR_BUTTONS: [&str; 5] = ["cut", "copy", "paste", "undo", "redo"];
 
 pub const ZOOM_MIN: u16 = 10;
 pub const ZOOM_MAX: u16 = 500;

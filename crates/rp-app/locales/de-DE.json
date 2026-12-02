@@ -260,6 +260,7 @@
  "Title Case": "Wie Im Titel",
  "To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default.": "Um eine Tastenkombination zu ändern, auf einen Befehl klicken und die neuen Tasten drücken (Esc: abbrechen, Rücktaste: keine). ↺ stellt den Standard wieder her.",
  "Toggle comment": "Kommentar umschalten",
+ "Toolbar buttons": "Symbolleistenschaltflächen",
  "Trim trailing whitespace": "Leerzeichen am Zeilenende entfernen",
  "Trim trailing whitespace on save": "Leerzeichen am Zeilenende beim Speichern entfernen",
  "Type a command": "Befehl eingeben",

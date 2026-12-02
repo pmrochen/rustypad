@@ -260,6 +260,7 @@
  "Title Case": "Кожне Слово З Великої",
  "To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default.": "Щоб змінити сполучення, клацніть команду й натисніть нові клавіші (Esc — скасувати, Backspace — без сполучення). ↺ повертає типове.",
  "Toggle comment": "Закоментувати/розкоментувати",
+ "Toolbar buttons": "Кнопки панелі інструментів",
  "Trim trailing whitespace": "Видалити пробіли в кінці рядків",
  "Trim trailing whitespace on save": "Видаляти пробіли в кінці рядків під час збереження",
  "Type a command": "Введіть команду",

@@ -260,6 +260,7 @@
  "Title Case": "Tipo Título",
  "To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default.": "Para cambiar un atajo, haz clic en un comando y pulsa las teclas nuevas (Esc: cancelar, Retroceso: sin atajo). ↺ restaura el predeterminado.",
  "Toggle comment": "Alternar comentario",
+ "Toolbar buttons": "Botones de la barra de herramientas",
  "Trim trailing whitespace": "Quitar espacios finales",
  "Trim trailing whitespace on save": "Quitar espacios finales al guardar",
  "Type a command": "Escribe un comando",

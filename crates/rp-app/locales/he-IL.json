@@ -260,6 +260,7 @@
  "Title Case": "אות ראשונה רישית",
  "To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default.": "כדי לשנות קיצור, לחצו על פקודה והקישו על המקשים החדשים (Esc: ביטול, Backspace: ללא קיצור). ↺ משחזר את ברירת המחדל.",
  "Toggle comment": "החלפת הערה",
+ "Toolbar buttons": "לחצני סרגל הכלים",
  "Trim trailing whitespace": "הסרת רווחים בסוף שורות",
  "Trim trailing whitespace on save": "הסרת רווחים בסוף שורות בשמירה",
  "Type a command": "הקלידו פקודה",
