@@ -87,11 +87,12 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
         .when(!tools.is_empty(), |d| d.child(div().w(px(1.)).h(px(20.)).mx_1().bg(p.divider)).children(tools))
         .child(div().flex_1())
         .child(
-            Button::new("menu-settings")
-                .ghost()
-                .small()
-                .icon(Icon::new(L::Settings).text_color(p.text_secondary))
-                .tooltip(t!("Settings"))
+            // (rustyfiles' Settings button: 32 × 32, as its command buttons are high)
+            bar_button(p, "menu-settings", L::Settings, true)
+                .w(px(32.))
+                .tooltip(|window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(t!("Settings")).action(&OpenSettings, None).build(window, cx)
+                })
                 .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx))),
         )
         .into_any_element()
@@ -114,8 +115,27 @@ fn tool_button(
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let tip_action = action.boxed_clone();
+    bar_button(p, SharedString::from(format!("tool-{key}")), icon, enabled)
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(label).action(tip_action.as_ref(), Some("Input")).build(window, cx)
+        })
+        .when(enabled, |d| {
+            d.on_click(cx.listener(move |_, _, window, cx| {
+                let Some(editor) = editor.as_ref() else { return };
+                // the editor gets the focus back, then does what its menu item does
+                let focus = editor.read(cx).focus_handle(cx);
+                focus.focus(window, cx);
+                focus.dispatch_action(action.as_ref(), window, cx);
+            }))
+        })
+        .into_any_element()
+}
+
+/// rustyfiles' command button: 36 × 32, a 16 px icon, rounded 6, a hover and a pressed shade.
+fn bar_button(p: &Palette, id: impl Into<ElementId>, icon: L, enabled: bool) -> Stateful<Div> {
+    let (hover, pressed) = (p.hover, p.pressed);
     div()
-        .id(SharedString::from(format!("tool-{key}")))
+        .id(id)
         .w(px(36.))
         .h(px(32.))
         .flex_shrink_0()
@@ -124,21 +144,8 @@ fn tool_button(
         .justify_center()
         .rounded(crate::theme::RADIUS_SM)
         .text_color(if enabled { p.text } else { p.text_tertiary })
-        .tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(label).action(tip_action.as_ref(), Some("Input")).build(window, cx)
-        })
-        .when(enabled, |d| {
-            let (hover, pressed) = (p.hover, p.pressed);
-            d.hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed)).on_click(cx.listener(move |_, _, window, cx| {
-                let Some(editor) = editor.as_ref() else { return };
-                // the editor gets the focus back, then does what its menu item does
-                let focus = editor.read(cx).focus_handle(cx);
-                focus.focus(window, cx);
-                focus.dispatch_action(action.as_ref(), window, cx);
-            }))
-        })
+        .when(enabled, |d| d.hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed)))
         .child(Icon::new(icon).size(px(16.)))
-        .into_any_element()
 }
 
 /// Opens menu `ix` of the bar (closing the one that was open), or closes the menus (`None`).
