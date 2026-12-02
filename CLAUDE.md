@@ -133,7 +133,10 @@ a separate single-instance group.
 - **Never block the UI thread** with file or network I/O: use `cx.background_spawn` /
   `cx.spawn_in(window, …)` and come back with `update_in`.
 - **Re-entrancy**: never update the entity or window you are inside of (GPUI panics, or a window
-  update silently fails). Defer with `cx.defer` when a change fans out to all windows.
+  update silently fails). Defer with `cx.defer` when a change fans out to all windows. Reading
+  counts too: anything that walks `app::workspaces(cx)` (saving the session, `next_untitled`)
+  must not run inside a workspace's update. With `panic = "abort"` such a panic is a crash that
+  Windows takes seconds to tear down, which looks like a slow close rather than a crash.
 - **Look**: colours come from `theme::Palette` (rustyfiles' values); radius 8 / 6; cards on
   `p.hover` with `p.border`; Lucide icons via `gpui_kit::assets::IconName` — a new icon must be
   added to `icon_assets!` in `assets.rs` (only listed icons are embedded).
@@ -159,6 +162,17 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   editor aligns RTL paragraphs automatically, and the UI mirrors for Arabic and Hebrew. Long wrapped
   Arabic/Hebrew lines are misplaced by GPUI's Linux text backend; check the Windows rendering.
 - Printing is not implemented.
+- accesskit 0.34 (pulled in by gpui-pre-windows) can panic on a UI Automation thread while a window
+  closes: `accesskit_windows` `util.rs` `client_top_left` unwraps `ClientToScreen`, which fails once
+  the window is gone, when an automation client (screen reader, test driver) asks for an element's
+  position at that moment. Seen after "Don't save" in about half of the runs; the process still
+  exits in under 55 ms, after the session is saved. Fixing it means accesskit 0.35+, i.e. patching
+  GPUI: left for now (owner's call, December 2026).
+- Testing the UI on Windows from a script: when the desktop is locked, SendInput and screen capture
+  are refused, but UI Automation still works. The app exposes its tree (title-bar Close, menu bar,
+  menu items, the editor); the save prompt is a native task dialog whose buttons are UIA-invokable;
+  GPUI buttons without UIA Invoke can be clicked with posted `WM_LBUTTONDOWN/UP` at their bounding
+  box (to the HWND owning the element, as menus are popups), and text typed with posted `WM_CHAR`.
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
 - The window material, tray, file associations, IFEO redirect, Velopack updates and spell checking /
   Autocorrect are compiled and type-checked for Windows but must be verified on a real Windows
