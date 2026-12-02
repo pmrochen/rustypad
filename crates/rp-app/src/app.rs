@@ -51,8 +51,13 @@ pub fn workspaces(cx: &mut App) -> Vec<Entity<Workspace>> {
 }
 
 /// The lowest "Untitled N" number not in use.
-pub fn next_untitled(cx: &mut App) -> u32 {
-    let used: Vec<u32> = workspaces(cx).iter().flat_map(|w| w.read(cx).untitled_numbers(cx)).collect();
+/// `this` is the workspace asking, with the numbers it uses: it is being updated, and GPUI
+/// panics when an entity is read from inside its own update, so it is not read here.
+pub fn next_untitled(this: EntityId, used_here: Vec<u32>, cx: &mut App) -> u32 {
+    let mut used = used_here;
+    for w in workspaces(cx).iter().filter(|w| w.entity_id() != this) {
+        used.extend(w.read(cx).untitled_numbers(cx));
+    }
     (1..).find(|n| !used.contains(n)).unwrap_or(1)
 }
 
@@ -95,6 +100,14 @@ pub fn save_session_now(cx: &mut App) {
         log::error!("saving the session: {e}");
     }
     crate::settings::save_now(cx);
+}
+
+/// A window is about to close: when it is the last one, its tabs are saved as the session.
+/// Must not be called from inside a workspace's update (it updates every workspace).
+pub fn save_session_if_last(cx: &mut App) {
+    if workspaces(cx).len() <= 1 {
+        save_session_now(cx);
+    }
 }
 
 /// Something in the settings changed: windows, editors and the theme follow. Deferred: a change

@@ -173,7 +173,7 @@ impl Workspace {
 
     pub fn new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let id = crate::app::take_id(cx);
-        let n = crate::app::next_untitled(cx);
+        let n = crate::app::next_untitled(cx.entity_id(), self.untitled_numbers(cx), cx);
         let doc = self.make_doc(id, n, window, cx);
         self.insert_tab(Tab { kind: TabKind::Doc(doc) }, true, window, cx);
     }
@@ -641,14 +641,15 @@ impl Workspace {
 
     /// The window's close button: with recovery on, the last window closes at once (everything
     /// comes back next time); otherwise unsaved documents are asked about first.
+    ///
+    /// It does not save the session itself: that updates every workspace, this one included,
+    /// and GPUI panics when an entity is updated again from inside its own update. A caller that
+    /// gets `true` saves it once this update has returned (`app::save_session_if_last`).
     pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let recover = crate::settings::get(cx).recover_unsaved;
         let last = crate::app::workspaces(cx).len() <= 1;
         let dirty: Vec<Entity<Document>> = self.tabs.iter().filter_map(Tab::doc).filter(|d| d.read(cx).dirty).cloned().collect();
         if (recover && last) || dirty.is_empty() {
-            if last {
-                crate::app::save_session_now(cx);
-            }
             return true;
         }
         let msg = if dirty.len() == 1 {
@@ -698,11 +699,14 @@ impl Workspace {
         self.close_window_now(window, cx);
     }
 
+    /// Closes the window from inside this workspace's own update: the session save and the
+    /// removal wait until the update has returned (see `should_close`).
     fn close_window_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if crate::app::workspaces(cx).len() <= 1 {
-            crate::app::save_session_now(cx);
-        }
-        window.remove_window();
+        let handle = window.window_handle();
+        cx.defer(move |cx| {
+            crate::app::save_session_if_last(cx);
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+        });
     }
 
     // ------------------------------------------------------------ settings
@@ -1146,7 +1150,8 @@ impl Render for Workspace {
             .font_family(ui_font())
             .on_action(cx.listener(|this, _: &NewTab, window, cx| this.new_tab(window, cx)))
             .on_action(cx.listener(|this, a: &crate::OpenPath, window, cx| this.open_path(PathBuf::from(&a.0), None, None, window, cx)))
-            .on_action(cx.listener(|_, _: &NewWindow, _, cx| crate::open_window(WindowInit::Empty, cx)))
+            // deferred: the new window's first tab reads every workspace, this one included
+            .on_action(cx.listener(|_, _: &NewWindow, _, cx| cx.defer(|cx| crate::open_window(WindowInit::Empty, cx))))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| {
                 if let Some(d) = this.active_doc().cloned() {
@@ -1169,7 +1174,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.close_tab(this.active, window, cx)))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
                 if this.should_close(window, cx) {
-                    window.remove_window();
+                    this.close_window_now(window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &OpenContainingFolder, _, cx| {
@@ -1182,7 +1187,8 @@ impl Render for Workspace {
                     cx.write_to_clipboard(ClipboardItem::new_string(p.display().to_string()));
                 }
             }))
-            .on_action(cx.listener(|_, _: &Quit, _, cx| crate::quit_all(cx)))
+            // deferred: quitting saves the session, which updates this workspace too
+            .on_action(cx.listener(|_, _: &Quit, _, cx| cx.defer(crate::quit_all)))
             .on_action(cx.listener(|this, _: &InsertTimeDate, window, cx| {
                 // Notepad's F5: short time, then short date, in the user's format
                 let now = chrono::Local::now();

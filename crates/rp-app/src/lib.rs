@@ -273,7 +273,13 @@ pub fn open_window(init: WindowInit, cx: &mut App) {
                     maximized,
                 })
             });
-            weak.upgrade().is_none_or(|ws| ws.update(cx, |ws, cx| ws.should_close(window, cx)))
+            let Some(ws) = weak.upgrade() else { return true };
+            let close = ws.update(cx, |ws, cx| ws.should_close(window, cx));
+            if close {
+                // outside the workspace's update: saving the session updates every workspace
+                app::save_session_if_last(cx);
+            }
+            close
         });
         app::state(cx).workspaces.push(ws.downgrade());
         ws
@@ -307,6 +313,7 @@ pub fn quit_all(cx: &mut App) {
             if let Ok(ws) = root.view().clone().downcast::<Workspace>()
                 && ws.update(cx, |ws, cx| ws.should_close(window, cx))
             {
+                app::save_session_if_last(cx);
                 window.remove_window();
             }
         });
