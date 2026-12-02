@@ -250,6 +250,11 @@ pub fn apply(window: &mut Window, cx: &mut App) {
         t.primary_hover = p.accent.opacity(0.9);
         t.primary_active = p.accent.opacity(0.8);
         t.primary_foreground = p.accent_text;
+        // Fluent's accent button (dialogs' main button)
+        t.button_primary = p.accent;
+        t.button_primary_hover = p.accent.opacity(0.9);
+        t.button_primary_active = p.accent.opacity(0.8);
+        t.button_primary_foreground = p.accent_text;
         t.ring = p.accent;
         t.slider_bar = p.accent;
         t.caret = p.text;

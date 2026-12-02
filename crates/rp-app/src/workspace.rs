@@ -898,6 +898,7 @@ impl Workspace {
                 .child(
                     v_flex()
                         .gap_2()
+                        .pb(DIALOG_RING_ROOM)
                         .child(div().text_sm().child(crate::i18n::tf("Line number (1 – {count})", &[("count", &lines.to_string())])))
                         .child(
                             div()
@@ -912,12 +913,7 @@ impl Workspace {
                     go_ok(window, cx);
                     true
                 })
-                .button_props(
-                    gpui_kit::component::dialog::DialogButtonProps::default()
-                        .ok_text(t!("Go to"))
-                        .cancel_text(t!("Cancel"))
-                        .show_cancel(true),
-                )
+                .footer(dialog_footer(t!("Go to")))
         });
     }
 
@@ -1327,6 +1323,20 @@ impl Render for Workspace {
             .when(s.status_bar && on_doc, |d| d.child(crate::status_bar::render(&p, self, cx)))
             .children(self.palette_view.clone())
     }
+}
+
+/// Room under a dialog's last input for its focus ring: the dialog body clips what sticks out.
+pub const DIALOG_RING_ROOM: Pixels = px(4.);
+
+/// OK and Cancel buttons for a dialog, the main one first as in Windows 11's dialogs. A plain
+/// gpui-component dialog draws no buttons of its own (its `button_props` only set up the
+/// actions), so every dialog with buttons takes this footer; OK runs the dialog's `on_ok`.
+pub fn dialog_footer(ok: &str) -> impl IntoElement {
+    use gpui_kit::component::button::{Button, ButtonVariants as _};
+    use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogFooter};
+    DialogFooter::new()
+        .child(DialogAction::new().child(Button::new("dialog-ok").primary().label(ok.to_string())))
+        .child(DialogClose::new().trigger(|b| b.label(t!("Cancel"))))
 }
 
 /// The interface font: Windows 11's Segoe UI Variable where it exists.
