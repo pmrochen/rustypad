@@ -86,7 +86,7 @@ impl Palette {
                 rp_core::keymap::effective(&user)
                     .into_iter()
                     .map(|(c, keys)| Entry {
-                        label: format!("{}: {}", crate::i18n::t(c.group.label()), crate::i18n::t(c.label)),
+                        label: format!("{}: {}", crate::i18n::t(c.group.label()), crate::actions::label(c, cx)),
                         detail: keys.first().map(|k| rp_core::keymap::pretty(k)).unwrap_or_default(),
                         run: Choice::Command(c.action),
                     })

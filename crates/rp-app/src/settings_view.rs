@@ -14,7 +14,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rp_core::autosave::AutoSaveMode;
 use rp_core::encoding::{Eol, TextEncoding};
-use rp_core::settings::{AnimPref, BackdropPref, LineNumberHighlight, MinimapClick, OpenFilesIn, Settings, StartupPref, ThemePref};
+use rp_core::settings::{
+    AnimPref, BackdropPref, LineNumberHighlight, MinimapClick, OpenFilesIn, Settings, StartupPref, ThemePref, WebSearch,
+};
 
 use crate::settings as cfg;
 use crate::t;
@@ -486,6 +488,16 @@ fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
             t!("Recent files"),
             Some(t!("How many files File > Recent remembers.")),
             number("recent-max", p, s.recent_files_max, 5, 0, 100, "", |s, v| s.recent_files_max = v),
+        ),
+        // (rustyfiles' Web search, with Perplexity in place of its Yandex)
+        card(
+            p,
+            L::Globe,
+            t!("Web search"),
+            None,
+            dropdown("web-search", p, s.web_search, WebSearch::ALL.iter().map(|w| (*w, w.name().into())).collect(), |s, v| {
+                s.web_search = v
+            }),
         ),
     ]
 }
@@ -1123,7 +1135,7 @@ fn actions_page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
         let clash = conflicts
             .get(cmd.action)
             .and_then(|o| rp_core::keymap::command(o))
-            .map(|o| format!("{} {}", t!("Same shortcut:"), crate::i18n::t(o.label)));
+            .map(|o| format!("{} {}", t!("Same shortcut:"), crate::actions::label(o, cx)));
         let waiting = capturing == Some(cmd.action);
         let shown: SharedString = if waiting {
             t!("Press keys…").into()
@@ -1154,7 +1166,7 @@ fn actions_page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
                     }
                     window.refresh();
                 })
-                .child(crate::i18n::t(cmd.label))
+                .child(crate::actions::label(cmd, cx))
                 .child(
                     h_flex()
                         .id(("kb-keys", i))

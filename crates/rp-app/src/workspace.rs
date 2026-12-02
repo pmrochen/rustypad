@@ -943,9 +943,8 @@ impl Workspace {
         if q.trim().is_empty() {
             return;
         }
-        let enc: String =
-            q.trim().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
-        rp_win::system::open_url(&format!("https://www.bing.com/search?q={enc}"));
+        // with the engine chosen in Settings (Google by default)
+        rp_win::system::open_url(&crate::settings::get(cx).web_search.url(&q));
     }
 
     // ------------------------------------------------------------ rendering

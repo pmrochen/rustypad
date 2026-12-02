@@ -287,6 +287,7 @@ fn file_menu(menu: PopupMenu, ws: &WeakEntity<Workspace>, window: &mut Window, c
 
 fn edit_menu(menu: PopupMenu, _ws: &WeakEntity<Workspace>, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
     use gpui_kit::component::input as ed;
+    let search_label = crate::i18n::tf("Search with {engine}", &[("engine", crate::settings::get(cx).web_search.name())]);
     menu.cmd(t!("Undo"), L::Undo2, a(ed::Undo))
         .cmd(t!("Redo"), L::Redo2, a(ed::Redo))
         .separator()
@@ -299,7 +300,7 @@ fn edit_menu(menu: PopupMenu, _ws: &WeakEntity<Workspace>, window: &mut Window, 
         .cmd(t!("Find previous"), L::ArrowUp, a(FindPrevious))
         .cmd(t!("Replace"), L::Replace, a(Replace))
         .cmd(t!("Go to line…"), L::ArrowRightToLine, a(GoToLine))
-        .cmd(t!("Search with Bing"), L::Globe, a(SearchWeb))
+        .cmd(&search_label, L::Globe, a(SearchWeb))
         .separator()
         .cmd(t!("Select all"), L::SquareDashedMousePointer, a(ed::SelectAll))
         .cmd(t!("Select line"), L::TextCursorInput, a(SelectLine))

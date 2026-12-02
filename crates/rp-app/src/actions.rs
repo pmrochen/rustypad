@@ -72,6 +72,12 @@ pub fn action_name(command: &str) -> String {
     if EDITOR_ACTIONS.contains(&command) { format!("input::{command}") } else { format!("rustypad::{command}") }
 }
 
+/// A command's label in the UI language. "Search with {engine}" names the search engine chosen in
+/// Settings (the menu, the command palette and the Actions page all show it).
+pub fn label(command: &rp_core::keymap::Command, cx: &App) -> String {
+    crate::i18n::tf(command.label, &[("engine", crate::settings::get(cx).web_search.name())])
+}
+
 pub fn build(command: &str, cx: &App) -> Option<Box<dyn Action>> {
     cx.build_action(&action_name(command), None).ok()
 }

@@ -64,6 +64,50 @@ pub enum OpenFilesIn {
     NewWindow,
 }
 
+/// Where Edit > "Search with …" sends the selected text (rustyfiles' Web search, with Perplexity
+/// in place of its Yandex).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum WebSearch {
+    #[default]
+    Google,
+    Bing,
+    DuckDuckGo,
+    Perplexity,
+}
+
+impl WebSearch {
+    pub const ALL: [WebSearch; 4] = [WebSearch::Google, WebSearch::Bing, WebSearch::DuckDuckGo, WebSearch::Perplexity];
+
+    /// The engine's name (a product name: not translated).
+    pub fn name(self) -> &'static str {
+        match self {
+            WebSearch::Google => "Google",
+            WebSearch::Bing => "Bing",
+            WebSearch::DuckDuckGo => "DuckDuckGo",
+            WebSearch::Perplexity => "Perplexity",
+        }
+    }
+
+    /// The address that searches for `query` (form-encoded, as browsers send it).
+    pub fn url(self, query: &str) -> String {
+        let mut q = String::new();
+        for b in query.trim().bytes() {
+            match b {
+                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => q.push(b as char),
+                b' ' => q.push('+'),
+                _ => q.push_str(&format!("%{b:02X}")),
+            }
+        }
+        match self {
+            WebSearch::Google => format!("https://www.google.com/search?q={q}"),
+            WebSearch::Bing => format!("https://www.bing.com/search?q={q}"),
+            WebSearch::DuckDuckGo => format!("https://duckduckgo.com/?q={q}"),
+            WebSearch::Perplexity => format!("https://www.perplexity.ai/search?q={q}"),
+        }
+    }
+}
+
 /// Notepad Pro's "current line highlight style" for the line-number gutter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -107,6 +151,8 @@ pub struct Settings {
     /// (Notepad's "continue where you left off" behaviour). Off: closing asks to save.
     pub recover_unsaved: bool,
     pub open_files_in: OpenFilesIn,
+    /// The search engine of Edit > "Search with …".
+    pub web_search: WebSearch,
     pub focus_new_tab: bool,
     pub recent_files_max: u32,
 
@@ -198,6 +244,7 @@ impl Default for Settings {
             startup: StartupPref::Continue,
             recover_unsaved: true,
             open_files_in: OpenFilesIn::NewTab,
+            web_search: WebSearch::Google,
             focus_new_tab: true,
             recent_files_max: 20,
 
@@ -346,6 +393,16 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_search_addresses() {
+        assert_eq!(WebSearch::Google.url(" rust gpui "), "https://www.google.com/search?q=rust+gpui");
+        assert_eq!(WebSearch::DuckDuckGo.url("ç&="), "https://duckduckgo.com/?q=%C3%A7%26%3D");
+        assert_eq!(WebSearch::Perplexity.url("a.b"), "https://www.perplexity.ai/search?q=a.b");
+        // the default, and a value written by hand
+        assert_eq!(Settings::default().web_search, WebSearch::Google);
+        assert_eq!(Settings::parse_lenient("web_search = \"duckduckgo\"\n").web_search, WebSearch::DuckDuckGo);
+    }
 
     #[test]
     fn removed_options_are_ignored() {

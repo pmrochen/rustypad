@@ -93,7 +93,8 @@ pub static COMMANDS: &[Command] = &[
     c("FindPrevious", "Find previous", Group::Search, "shift-f3"),
     c("Replace", "Replace", Group::Search, "secondary-h"),
     c("GoToLine", "Go to line…", Group::Search, "secondary-g"),
-    c("SearchWeb", "Search with Bing", Group::Search, "secondary-e"),
+    // ({engine} is the search engine chosen in Settings)
+    c("SearchWeb", "Search with {engine}", Group::Search, "secondary-e"),
     // View
     c("ZoomIn", "Zoom in", Group::View, "secondary-=|secondary-+|secondary-shift-="),
     c("ZoomOut", "Zoom out", Group::View, "secondary--"),
