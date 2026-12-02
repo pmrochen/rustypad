@@ -7,7 +7,6 @@ use std::collections::HashSet;
 
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{Icon, WindowExt as _, h_flex, v_flex};
@@ -561,10 +560,11 @@ fn own_color_dialog(current: String, window: &mut Window, cx: &mut App) {
             .child(
                 v_flex()
                     .gap_2()
+                    .pb(crate::workspace::DIALOG_RING_ROOM)
                     .child(div().text_sm().child(t!("Write the color as #RRGGBB, for example #F7630C.")))
                     .child(Input::new(&input)),
             )
-            .button_props(DialogButtonProps::default().ok_text(t!("Save")).cancel_text(t!("Cancel")).show_cancel(true))
+            .footer(crate::workspace::dialog_footer(t!("Save")))
             .on_ok(move |_, _, cx| {
                 let v = input2.read(cx).value().to_string();
                 match theme::parse_hex(&v) {
