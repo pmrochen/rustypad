@@ -4,7 +4,7 @@
 
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::{Icon, Selectable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -13,7 +13,7 @@ use rp_core::encoding::{Eol, TextEncoding};
 use std::rc::Rc;
 
 use crate::actions::*;
-use crate::ctx_menu::{Bar, ContextMenu, Item, Run};
+use crate::ctx_menu::{Anchor, ContextMenu, Item, Run};
 use crate::t;
 use crate::theme::Palette;
 use crate::workspace::Workspace;
@@ -199,8 +199,8 @@ pub fn set_menu(this: &mut Workspace, ix: Option<usize>, window: &mut Window, cx
                 _ => view_items(&b, &ws),
             }
         };
-        let bar = Bar { ws: ws.clone(), ix, anchor };
-        let menu = cx.new(|cx| ContextMenu::new(Vec::new(), items, anchor.origin, Some(bar), restore, window, cx));
+        let anchor = Anchor { bounds: anchor, above: false, bar: Some((ws.clone(), ix)) };
+        let menu = cx.new(|cx| ContextMenu::new(Vec::new(), items, anchor.bounds.origin, Some(anchor), restore, window, cx));
         entity.update(cx, |w, cx| w.show_context_menu(menu, Some(ix), window, cx));
     });
 }
@@ -253,7 +253,7 @@ fn sub(label: &str, icon: L, items: Vec<Item>) -> Item {
 }
 
 /// A list's choices as rows: the words alone, the current one ticked.
-fn choice_items(choices: Vec<Choice>) -> Vec<Item> {
+pub fn choice_items(choices: Vec<Choice>) -> Vec<Item> {
     choices
         .into_iter()
         .map(|c| Item::Action { label: c.label, icon: None, checked: c.checked, enabled: true, hint: None, run: c.run })
@@ -428,15 +428,6 @@ pub struct Choice {
     pub run: Run,
 }
 
-/// The status bar's list: a gpui-component dropdown with the same choices.
-fn popup_choices(mut sub: PopupMenu, choices: Vec<Choice>) -> PopupMenu {
-    for c in choices {
-        let run = c.run;
-        sub = sub.item(PopupMenuItem::new(c.label).checked(c.checked).on_click(move |_, window, cx| run(window, cx)));
-    }
-    sub
-}
-
 fn on_workspace(ws: &WeakEntity<Workspace>, f: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static) -> Run {
     let ws = ws.clone();
     Rc::new(move |window, cx| {
@@ -485,52 +476,9 @@ pub fn eol_choices(ws: &WeakEntity<Workspace>, cx: &App) -> Vec<Choice> {
         .collect()
 }
 
-pub fn language_items(sub: PopupMenu, ws: &WeakEntity<Workspace>, cx: &App) -> PopupMenu {
-    popup_choices(sub.scrollable(true).max_h(px(480.)), language_choices(ws, cx))
-}
-
 /// The active document's encoding and line ending (the lists tick them).
 fn current_format(ws: &WeakEntity<Workspace>, cx: &App) -> Option<(TextEncoding, Eol)> {
     ws.upgrade().and_then(|w| w.read(cx).active_doc().map(|d| (d.read(cx).encoding, d.read(cx).eol)))
-}
-
-pub fn encoding_items(sub: PopupMenu, ws: &WeakEntity<Workspace>, reopen: bool, cx: &App) -> PopupMenu {
-    popup_choices(sub.scrollable(true).max_h(px(480.)), encoding_choices(ws, reopen, cx))
-}
-
-pub fn eol_items(sub: PopupMenu, ws: &WeakEntity<Workspace>, cx: &App) -> PopupMenu {
-    popup_choices(sub, eol_choices(ws, cx))
-}
-
-/// The status bar's indentation menu: spaces or tabs, the width, or back to detecting it.
-pub fn indent_items(mut sub: PopupMenu, ws: &WeakEntity<Workspace>, cx: &App) -> PopupMenu {
-    let Some(doc) = ws.upgrade().and_then(|w| w.read(cx).active_doc().cloned()) else { return sub };
-    let (tabs, width) = {
-        let d = doc.read(cx);
-        (d.indent_tabs, d.indent_width)
-    };
-    let set = |tabs: bool, width: u8| {
-        let doc = doc.downgrade();
-        move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-            if let Some(doc) = doc.upgrade() {
-                doc.update(cx, |d, cx| d.set_indentation(tabs, width, cx));
-            }
-        }
-    };
-    sub = sub
-        .item(PopupMenuItem::new(t!("Indent using spaces")).checked(!tabs).on_click(set(false, width)))
-        .item(PopupMenuItem::new(t!("Indent using tabs")).checked(tabs).on_click(set(true, width)))
-        .separator()
-        .label(t!("Tab size"));
-    for w in [1u8, 2, 3, 4, 6, 8] {
-        sub = sub.item(PopupMenuItem::new(w.to_string()).checked(w == width).on_click(set(tabs, w)));
-    }
-    let redetect = doc.downgrade();
-    sub.separator().item(PopupMenuItem::new(t!("Detect indentation from content")).on_click(move |_, window, cx| {
-        if let Some(doc) = redetect.upgrade() {
-            doc.update(cx, |d, cx| d.redetect_indentation(window, cx));
-        }
-    }))
 }
 
 pub fn encoding_label(enc: TextEncoding) -> String {

@@ -1,6 +1,6 @@
 //! The app's own menus, drawn like rustyfiles' modern (Fluent) menu: the editor's right-click menu
-//! (a row of icon buttons on top: cut, copy, paste, select all, delete, undo, redo) and the menu
-//! bar's File, Edit and View. Rows of icon, label and shortcut, with cascading submenus; an item
+//! (a row of icon buttons on top: cut, copy, paste, select all, delete, undo, redo), the menu
+//! bar's File, Edit and View, and the status bar's lists. Rows of icon, label and shortcut, with cascading submenus; an item
 //! that is on shows a tick in place of its icon; a level taller than the window scrolls.
 //!
 //! It is drawn inside the window: a layer the workspace paints over everything, with the panels
@@ -31,17 +31,31 @@ use crate::workspace::Workspace;
 pub type Run = Rc<dyn Fn(&mut Window, &mut App)>;
 
 pub enum Item {
-    Action { label: SharedString, icon: Option<L>, checked: bool, enabled: bool, hint: Option<SharedString>, run: Run },
-    Sub { label: SharedString, icon: Option<L>, items: Vec<Item> },
+    Action {
+        label: SharedString,
+        icon: Option<L>,
+        checked: bool,
+        enabled: bool,
+        hint: Option<SharedString>,
+        run: Run,
+    },
+    Sub {
+        label: SharedString,
+        icon: Option<L>,
+        items: Vec<Item>,
+    },
     Separator,
+    /// A small heading over the rows that follow ("Tab size").
+    Label(SharedString),
 }
 
-/// A menu of the menu bar: it drops from under its button (`anchor`), a click on that button
-/// closes it, and Left/Right go to the next menu of the bar.
-pub struct Bar {
-    pub ws: WeakEntity<Workspace>,
-    pub ix: usize,
-    pub anchor: Bounds<Pixels>,
+/// A menu that belongs to a button: it drops from under it (the menu bar) or rises above it (the
+/// status bar), and a click on that button closes it.
+pub struct Anchor {
+    pub bounds: Bounds<Pixels>,
+    pub above: bool,
+    /// The menu bar's menu it is (Left/Right go to the next one).
+    pub bar: Option<(WeakEntity<Workspace>, usize)>,
 }
 
 /// A button of the row on top: an icon, and a tooltip with its name and shortcut.
@@ -69,7 +83,7 @@ pub struct ContextMenu {
     items: Vec<Item>,
     /// Where the pointer was, in the window.
     pos: Point<Pixels>,
-    bar: Option<Bar>,
+    anchor: Option<Anchor>,
     /// The scroll of each level (when it is taller than the window).
     scroll: [ScrollHandle; 2],
     /// The open submenu: the index of its row in the first level.
@@ -92,7 +106,7 @@ impl ContextMenu {
         quick: Vec<Quick>,
         items: Vec<Item>,
         pos: Point<Pixels>,
-        bar: Option<Bar>,
+        anchor: Option<Anchor>,
         restore: Option<FocusHandle>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -101,7 +115,7 @@ impl ContextMenu {
         // (taken at once: the editor sees it and keeps its selection painted while the menu is open)
         focus.focus(window, cx);
         let scroll = [ScrollHandle::new(), ScrollHandle::new()];
-        Self { quick, items, pos, bar, scroll, open: None, hl: None, hover_gen: 0, focus, restore }
+        Self { quick, items, pos, anchor, scroll, open: None, hl: None, hover_gen: 0, focus, restore }
     }
 
     pub fn restore_focus(&self) -> Option<FocusHandle> {
@@ -110,9 +124,8 @@ impl ContextMenu {
 
     /// The menu bar's menu `delta` places away (Left/Right in a menu of the bar), round the bar.
     fn switch_bar(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(bar) = &self.bar else { return false };
-        let next = (bar.ix as isize + delta).rem_euclid(3) as usize;
-        let ws = bar.ws.clone();
+        let Some((ws, ix)) = self.anchor.as_ref().and_then(|a| a.bar.clone()) else { return false };
+        let next = (ix as isize + delta).rem_euclid(3) as usize;
         window.defer(cx, move |window, cx| {
             let _ = ws.update(cx, |ws, cx| crate::menus::set_menu(ws, Some(next), window, cx));
         });
@@ -252,12 +265,19 @@ impl ContextMenu {
         let (vw, vh) = (f32::from(viewport.width), f32::from(viewport.height));
         let rtl = crate::i18n::rtl();
         let full0 = level_h(&self.items, !self.quick.is_empty());
-        let (x0, y0, h0) = match &self.bar {
-            Some(bar) => {
-                let a = bar.anchor;
+        let (x0, y0, h0) = match &self.anchor {
+            Some(anchor) => {
+                let a = anchor.bounds;
                 let x = if rtl { f32::from(a.right()) - MENU_W } else { f32::from(a.left()) };
-                let y = f32::from(a.bottom()) + 2.;
-                (x.clamp(EDGE, (vw - EDGE - MENU_W).max(EDGE)), y, full0.min(vh - EDGE - y))
+                let x = x.clamp(EDGE, (vw - EDGE - MENU_W).max(EDGE));
+                if anchor.above {
+                    let bottom = f32::from(a.top()) - 2.;
+                    let h = full0.min(bottom - EDGE);
+                    (x, bottom - h, h)
+                } else {
+                    let y = f32::from(a.bottom()) + 2.;
+                    (x, y, full0.min(vh - EDGE - y))
+                }
             }
             None => {
                 let (px0, py0) = (f32::from(self.pos.x), f32::from(self.pos.y));
@@ -340,6 +360,20 @@ impl ContextMenu {
                     .flex()
                     .items_center()
                     .child(div().h(px(1.)).flex_1().bg(p.divider))
+                    .into_any_element();
+            }
+            Item::Label(text) => {
+                // (in line with the rows' labels)
+                return crate::i18n::row()
+                    .h(px(ROW_H))
+                    .flex_shrink_0()
+                    .px_3()
+                    .gap_3()
+                    .items_center()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .child(div().w(px(16.)).flex_shrink_0())
+                    .child(text.clone())
                     .into_any_element();
             }
             Item::Action { label, icon, checked, enabled, hint, .. } => (label.clone(), *icon, *checked, *enabled, hint.clone(), false),
@@ -456,7 +490,7 @@ impl Render for ContextMenu {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|m, ev: &MouseDownEvent, window, cx| {
-                    if m.bar.as_ref().is_some_and(|b| b.anchor.contains(&ev.position)) {
+                    if m.anchor.as_ref().is_some_and(|a| a.bounds.contains(&ev.position)) {
                         cx.stop_propagation();
                     }
                     m.close(window, cx)

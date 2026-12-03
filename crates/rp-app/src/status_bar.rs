@@ -1,13 +1,16 @@
 //! Notepad's status bar: position, characters, zoom, line ending, encoding, plus the language.
-//! Each part is a button: position opens Go to line, zoom shows a slider, the others open their menus.
+//! Each part is a button: position opens Go to line, zoom shows a slider, the others open their
+//! lists, drawn like the app's other menus (`ctx_menu`) and rising from the part.
 
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::slider::Slider;
 use gpui_kit::*;
 
+use std::rc::Rc;
+
+use crate::ctx_menu::{self, ContextMenu, Item, Run};
 use crate::t;
 use crate::theme::Palette;
 use crate::workspace::Workspace;
@@ -43,7 +46,26 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
     if selected > 0 {
         count = crate::i18n::tf("{characters} ({count} selected)", &[("characters", &count), ("count", &selected.to_string())]);
     }
-    let (w1, w2, w3, w4) = (me.clone(), me.clone(), me.clone(), me.clone());
+    let _ = me;
+    // a list's field: it remembers where it is (its list rises from it) and opens the list
+    let list = |which: usize, id: &'static str, label: String, cx: &mut Context<Workspace>| {
+        let anchors = ws.status_anchors.clone();
+        div()
+            .relative()
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        let mut a = anchors.get();
+                        a[which] = bounds;
+                        anchors.set(a);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
+            .child(part(id, label).on_click(cx.listener(move |this, _, window, cx| open_list(this, which, window, cx))))
+    };
     crate::i18n::row()
         .h(px(28.))
         .px_2()
@@ -59,19 +81,79 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
         .child(sep())
         .child(div().px_2().child(count))
         .child(div().flex_1())
-        .child(part("st-indent", indent).dropdown_menu(move |m, _, cx| crate::menus::indent_items(m, &w4, cx)))
+        .child(list(0, "st-indent", indent, cx))
         .child(sep())
-        .child(part("st-lang", language_label(&lang)).dropdown_menu(move |m, _, cx| crate::menus::language_items(m, &w1, cx)))
+        .child(list(1, "st-lang", language_label(&lang), cx))
         .child(sep())
         .child(zoom_popover(p, ws, part("st-zoom", format!("{zoom}%")), cx))
         .child(sep())
-        .child(part("st-eol", eol.display_name().to_string()).dropdown_menu(move |m, _, cx| crate::menus::eol_items(m, &w2, cx)))
+        .child(list(2, "st-eol", eol.display_name().to_string(), cx))
         .child(sep())
-        .child(
-            part("st-enc", crate::menus::encoding_label(enc))
-                .dropdown_menu(move |m, _, cx| crate::menus::encoding_items(m, &w3, false, cx)),
-        )
+        .child(list(3, "st-enc", crate::menus::encoding_label(enc), cx))
         .into_any_element()
+}
+
+/// Opens list `which` (0 indentation, 1 language, 2 line ending, 3 encoding) above its part,
+/// replacing a menu that is open. Built after this update: the lists read the workspace.
+fn open_list(this: &mut Workspace, which: usize, window: &mut Window, cx: &mut Context<Workspace>) {
+    let ws = cx.entity().downgrade();
+    let bounds = this.status_anchors.get()[which];
+    window.defer(cx, move |window, cx| {
+        let Some(entity) = ws.upgrade() else { return };
+        let restore = entity.read(cx).open_menu().and_then(|m| m.read(cx).restore_focus()).or_else(|| window.focused(cx));
+        let items = match which {
+            0 => indent_items(&ws, cx),
+            1 => crate::menus::choice_items(crate::menus::language_choices(&ws, cx)),
+            2 => crate::menus::choice_items(crate::menus::eol_choices(&ws, cx)),
+            _ => crate::menus::choice_items(crate::menus::encoding_choices(&ws, false, cx)),
+        };
+        if items.is_empty() {
+            return;
+        }
+        let anchor = ctx_menu::Anchor { bounds, above: true, bar: None };
+        let menu = cx.new(|cx| ContextMenu::new(Vec::new(), items, bounds.origin, Some(anchor), restore, window, cx));
+        entity.update(cx, |w, cx| w.show_context_menu(menu, None, window, cx));
+    });
+}
+
+/// The indentation list: spaces or tabs, the width, or back to detecting it (for this tab).
+fn indent_items(ws: &WeakEntity<Workspace>, cx: &App) -> Vec<Item> {
+    let Some(doc) = ws.upgrade().and_then(|w| w.read(cx).active_doc().cloned()) else { return Vec::new() };
+    let (tabs, width) = {
+        let d = doc.read(cx);
+        (d.indent_tabs, d.indent_width)
+    };
+    let row =
+        |label: String, checked: bool, run: Run| Item::Action { label: label.into(), icon: None, checked, enabled: true, hint: None, run };
+    let set = |tabs: bool, width: u8| -> Run {
+        let doc = doc.downgrade();
+        Rc::new(move |_, cx| {
+            if let Some(doc) = doc.upgrade() {
+                doc.update(cx, |d, cx| d.set_indentation(tabs, width, cx));
+            }
+        })
+    };
+    let mut items = vec![
+        row(t!("Indent using spaces").into(), !tabs, set(false, width)),
+        row(t!("Indent using tabs").into(), tabs, set(true, width)),
+        Item::Separator,
+        Item::Label(t!("Tab size").into()),
+    ];
+    for w in [1u8, 2, 3, 4, 6, 8] {
+        items.push(row(w.to_string(), w == width, set(tabs, w)));
+    }
+    let redetect = doc.downgrade();
+    items.push(Item::Separator);
+    items.push(row(
+        t!("Detect indentation from content").into(),
+        false,
+        Rc::new(move |window, cx| {
+            if let Some(doc) = redetect.upgrade() {
+                doc.update(cx, |d, cx| d.redetect_indentation(window, cx));
+            }
+        }),
+    ));
+    items
 }
 
 /// The language's name in the UI language ("Plain text" is translated, product names stay).
