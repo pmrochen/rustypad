@@ -4,7 +4,6 @@
 
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::{Icon, Selectable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -488,39 +487,48 @@ pub fn encoding_label(enc: TextEncoding) -> String {
     }
 }
 
-/// The right-click menu of tab `ix`.
-pub fn tab_context_menu<E: InteractiveElement + ParentElement + Styled + IntoElement + 'static>(
-    el: E,
-    ix: usize,
-    ws: WeakEntity<Workspace>,
-) -> AnyElement {
-    el.context_menu(move |menu, _, cx| {
-        let path = ws.upgrade().and_then(|w| w.read(cx).tabs.get(ix).and_then(|t| t.doc()).and_then(|d| d.read(cx).path.clone()));
-        let on = |f: fn(&mut Workspace, usize, &mut Window, &mut Context<Workspace>)| {
+/// The right-click menu of tab `ix`, drawn like the app's other menus (`ctx_menu`).
+pub fn tab_context_menu<E: InteractiveElement + IntoElement + 'static>(el: E, ix: usize, ws: WeakEntity<Workspace>) -> AnyElement {
+    el.on_mouse_down(MouseButton::Right, move |_, window, cx| {
+        let Some(entity) = ws.upgrade() else { return };
+        let path = entity.read(cx).tabs.get(ix).and_then(|t| t.doc()).and_then(|d| d.read(cx).path.clone());
+        let on = |f: fn(&mut Workspace, usize, &mut Window, &mut Context<Workspace>)| -> Run {
             let ws = ws.clone();
-            move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+            Rc::new(move |window, cx| {
                 if let Some(ws) = ws.upgrade() {
                     ws.update(cx, |ws, cx| f(ws, ix, window, cx));
                 }
-            }
+            })
         };
-        let mut m = menu
-            .item(PopupMenuItem::new(t!("Close tab")).on_click(on(|ws, ix, w, cx| ws.close_tab(ix, w, cx))))
-            .item(PopupMenuItem::new(t!("Close other tabs")).on_click(on(|ws, ix, w, cx| ws.close_others(ix, w, cx))))
-            .item(PopupMenuItem::new(t!("Close tabs to the right")).on_click(on(|ws, ix, w, cx| ws.close_to_right(ix, w, cx))))
-            .separator()
-            .item(PopupMenuItem::new(t!("Reopen closed tab")).on_click(on(|ws, _, w, cx| ws.reopen_closed(w, cx))));
+        let row = |label: &str, icon: L, run: Run| Item::Action {
+            label: label.to_string().into(),
+            icon: Some(icon),
+            checked: false,
+            enabled: true,
+            hint: None,
+            run,
+        };
+        let mut items = vec![
+            row(t!("Close tab"), L::X, on(|ws, ix, w, cx| ws.close_tab(ix, w, cx))),
+            row(t!("Close other tabs"), L::CopyX, on(|ws, ix, w, cx| ws.close_others(ix, w, cx))),
+            row(t!("Close tabs to the right"), L::PanelRightClose, on(|ws, ix, w, cx| ws.close_to_right(ix, w, cx))),
+            Item::Separator,
+            row(t!("Reopen closed tab"), L::ArchiveRestore, on(|ws, _, w, cx| ws.reopen_closed(w, cx))),
+        ];
         if let Some(path) = path {
             let (p1, p2) = (path.clone(), path);
-            m = m
-                .separator()
-                .item(
-                    PopupMenuItem::new(t!("Copy file path"))
-                        .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(p1.display().to_string()))),
-                )
-                .item(PopupMenuItem::new(t!("Open containing folder")).on_click(move |_, _, _| rp_win::system::reveal(&p2)));
+            items.push(Item::Separator);
+            items.push(row(
+                t!("Copy file path"),
+                L::Link,
+                Rc::new(move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(p1.display().to_string()))),
+            ));
+            items.push(row(t!("Open containing folder"), L::FolderSearch, Rc::new(move |_, _| rp_win::system::reveal(&p2))));
         }
-        m
+        let pos = window.mouse_position();
+        let restore = entity.read(cx).open_menu().and_then(|m| m.read(cx).restore_focus()).or_else(|| window.focused(cx));
+        let menu = cx.new(|cx| ContextMenu::new(Vec::new(), items, pos, None, restore, window, cx));
+        entity.update(cx, |w, cx| w.show_context_menu(menu, None, window, cx));
     })
     .into_any_element()
 }

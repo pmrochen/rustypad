@@ -119,6 +119,9 @@ gpui_kit::assets::icon_assets!(
         BookPlus,
         EyeOff,
         ChevronLeft,
+        CopyX,
+        PanelRightClose,
+        ArchiveRestore,
         X
     ]
 );

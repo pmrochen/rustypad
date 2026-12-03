@@ -992,6 +992,7 @@ impl Workspace {
     fn render_titlebar(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = crate::settings::get(cx).clone();
         let h = if s.compact_window { theme::TITLEBAR_H_COMPACT } else { theme::TITLEBAR_H };
+        let menu_closed = self.context_menu.is_none();
         let mut tabs = h_flex()
             .id("tabs")
             .flex_shrink(1.)
@@ -1045,7 +1046,8 @@ impl Workspace {
                 .when(!active, |d| d.text_color(p.text_secondary).hover(|st| st.bg(p.hover)))
                 .child(Icon::new(icon).size(px(14.)).flex_shrink_0().text_color(if active { p.accent } else { p.text_secondary }))
                 .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title.clone()))
-                .when_some(path.map(|p| p.display().to_string()), |d, path| {
+                // (no tooltip over an open menu, as in rustyfiles)
+                .when_some(path.filter(|_| menu_closed).map(|p| p.display().to_string()), |d, path| {
                     d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(path.clone()).build(w, cx))
                 })
                 .child(
