@@ -51,10 +51,12 @@ jobs:
         run: dotnet tool install -g vpk --version ${{ env.VPK_VERSION }}
       - name: Previous release (for delta updates)
         continue-on-error: true
-        run: vpk download github --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '' }}
+        run: vpk download github -c win-x64 --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '' }}
       - name: Pack (x64)
-        run: vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -p publish -e rustypad.exe --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.ico -s crates/rp-app/assets/splash.png --splashProgressColor "#ff6a1a"
-      # ARM64 is a Velopack channel of its own (win-arm64): an installed copy only ever takes its own architecture's build.
+        run: vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r win-x64 -c win-x64 -p publish -e rustypad.exe --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.ico -s crates/rp-app/assets/splash.png --splashProgressColor "#ff6a1a"
+      # Each architecture is a Velopack channel of its own (win-x64, win-arm64), so the file names say which
+      # it is and an installed copy only ever takes its own architecture's build. (x64 was the unnamed "win"
+      # channel up to 0.3.0: copies installed from those releases do not see later ones and are reinstalled once.)
       - name: Previous release (ARM64, for delta updates)
         continue-on-error: true
         run: vpk download github -c win-arm64 -o Releases-arm64 --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '' }}
@@ -62,7 +64,7 @@ jobs:
         run: vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r win-arm64 -c win-arm64 -o Releases-arm64 -p publish-arm64 -e rustypad.exe --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.ico -s crates/rp-app/assets/splash.png --splashProgressColor "#ff6a1a"
       - name: Publish
         if: steps.v.outputs.pre != 'true'
-        run: vpk upload github --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} --publish --releaseName "rustypad ${{ steps.v.outputs.version }}" --tag ${{ github.ref_name }}
+        run: vpk upload github -c win-x64 --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} --publish --releaseName "rustypad ${{ steps.v.outputs.version }}" --tag ${{ github.ref_name }}
       - name: Publish (beta)
         if: steps.v.outputs.pre == 'true'
         shell: pwsh
@@ -70,7 +72,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         # uploaded as a draft, then made public and marked pre-release in one call: a beta is never an ordinary release
         run: |
-          vpk upload github --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} --pre --releaseName "rustypad ${{ steps.v.outputs.version }}" --tag ${{ github.ref_name }}
+          vpk upload github -c win-x64 --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} --pre --releaseName "rustypad ${{ steps.v.outputs.version }}" --tag ${{ github.ref_name }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           gh release edit ${{ github.ref_name }} --repo ${{ github.repository }} --draft=false --prerelease
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
