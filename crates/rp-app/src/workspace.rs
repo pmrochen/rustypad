@@ -98,6 +98,9 @@ pub struct Workspace {
     pub menu_dismiss: Option<Subscription>,
     /// What had the focus before a menu opened, to get it back when the menus close.
     pub menu_return_focus: Option<FocusHandle>,
+    /// The editor's right-click menu, while it is open (`ctx_menu`).
+    context_menu: Option<Entity<crate::ctx_menu::ContextMenu>>,
+    context_menu_dismiss: Option<Subscription>,
     /// The last time each document was checked for outside changes.
     disk_prompt_open: bool,
     _subs: Vec<Subscription>,
@@ -145,6 +148,8 @@ impl Workspace {
             menu_popup: None,
             menu_dismiss: None,
             menu_return_focus: None,
+            context_menu: None,
+            context_menu_dismiss: None,
             disk_prompt_open: false,
             _subs: subs,
         };
@@ -931,6 +936,19 @@ impl Workspace {
         });
     }
 
+    /// Shows the editor's right-click menu (replacing one that is open) until it is dismissed.
+    pub fn show_context_menu(&mut self, menu: Entity<crate::ctx_menu::ContextMenu>, window: &mut Window, cx: &mut Context<Self>) {
+        self.context_menu_dismiss = Some(cx.subscribe_in(&menu, window, |this, menu, _: &DismissEvent, _, cx| {
+            if this.context_menu.as_ref() == Some(menu) {
+                this.context_menu = None;
+                this.context_menu_dismiss = None;
+                cx.notify();
+            }
+        }));
+        self.context_menu = Some(menu);
+        cx.notify();
+    }
+
     fn search_web(&mut self, cx: &mut Context<Self>) {
         let Some(d) = self.active_doc() else { return };
         let doc = d.read(cx);
@@ -1138,7 +1156,7 @@ impl Render for Workspace {
             Some(TabKind::Doc(d)) => div()
                 .relative()
                 .size_full()
-                .child(crate::editor_view::render(d, &p, window, cx))
+                .child(crate::editor_view::render(d, &p, cx.entity().downgrade(), window, cx))
                 // the find bar floats over the top of the editor, at the far end, as in Notepad
                 .when(self.find.read(cx).open, |el| {
                     let bar = div().absolute().top_2().child(self.find.clone());
@@ -1151,6 +1169,7 @@ impl Render for Workspace {
         let on_doc = matches!(self.tabs.get(self.active).map(|t| &t.kind), Some(TabKind::Doc(_)));
         v_flex()
             .id("workspace")
+            .relative()
             .key_context("Workspace")
             .track_focus(&self.focus)
             .size_full()
@@ -1337,6 +1356,8 @@ impl Render for Workspace {
             .child(div().flex_1().min_h_0().w_full().child(body))
             .when(s.status_bar && on_doc, |d| d.child(crate::status_bar::render(&p, self, cx)))
             .children(self.palette_view.clone())
+            // over everything: the editor's right-click menu
+            .children(self.context_menu.clone())
     }
 }
 

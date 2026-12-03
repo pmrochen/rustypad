@@ -64,6 +64,22 @@ pub enum OpenFilesIn {
     NewWindow,
 }
 
+/// The background of the app's menus (the editor's context menu, the menu bar's menus and the
+/// lists), rustyfiles' "Popup menu material" without its HyperGlass. The menus are drawn inside
+/// the window for now, so the materials show as the solid colours Windows uses for them when
+/// transparency effects are off; real materials need menus in popup windows of their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum MenuMaterial {
+    #[default]
+    #[serde(alias = "auto")]
+    Automatic,
+    Mica,
+    MicaAlt,
+    Acrylic,
+    Solid,
+}
+
 /// Where Edit > "Search with …" sends the selected text (rustyfiles' Web search, with Perplexity
 /// in place of its Yandex).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -159,6 +175,8 @@ pub struct Settings {
     // ---------------------------------------------------------------- Appearance
     pub theme: ThemePref,
     pub backdrop: BackdropPref,
+    /// The menus' background, independent of the window's.
+    pub menu_material: MenuMaterial,
     /// "#RRGGBB" or empty for the Windows accent.
     pub accent_color: String,
     pub tabs_fit_names: bool,
@@ -250,6 +268,7 @@ impl Default for Settings {
 
             theme: ThemePref::System,
             backdrop: BackdropPref::Mica,
+            menu_material: MenuMaterial::Automatic,
             accent_color: String::new(),
             tabs_fit_names: false,
             animations: AnimPref::System,
@@ -393,6 +412,14 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn menu_material_is_read_as_rustyfiles_writes_it() {
+        assert_eq!(Settings::default().menu_material, MenuMaterial::Automatic);
+        for (stored, expected) in [("auto", MenuMaterial::Automatic), ("micaalt", MenuMaterial::MicaAlt), ("solid", MenuMaterial::Solid)] {
+            assert_eq!(Settings::parse_lenient(&format!("menu_material = \"{stored}\"\n")).menu_material, expected);
+        }
+    }
 
     #[test]
     fn web_search_addresses() {

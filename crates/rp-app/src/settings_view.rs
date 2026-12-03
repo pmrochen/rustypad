@@ -15,7 +15,7 @@ use gpui_kit::*;
 use rp_core::autosave::AutoSaveMode;
 use rp_core::encoding::{Eol, TextEncoding};
 use rp_core::settings::{
-    AnimPref, BackdropPref, LineNumberHighlight, MinimapClick, OpenFilesIn, Settings, StartupPref, ThemePref, WebSearch,
+    AnimPref, BackdropPref, LineNumberHighlight, MenuMaterial, MinimapClick, OpenFilesIn, Settings, StartupPref, ThemePref, WebSearch,
 };
 
 use crate::settings as cfg;
@@ -502,6 +502,31 @@ fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
     ]
 }
 
+/// rustyfiles' "Popup menu material" (without its HyperGlass): the menus' own background.
+fn menu_material_card(p: &Palette, s: &Settings) -> Row {
+    card_with_notes(
+        p,
+        L::Layers,
+        t!("Popup menu material"),
+        Some(t!("Sets the background of context menus and dropdown lists. Colors follow the selected theme.")),
+        dropdown(
+            "menu-material",
+            p,
+            s.menu_material,
+            vec![
+                (MenuMaterial::Automatic, t!("Automatic").into()),
+                (MenuMaterial::Mica, "Mica".into()),
+                (MenuMaterial::MicaAlt, "Mica Alt".into()),
+                (MenuMaterial::Acrylic, t!("Acrylic").into()),
+                (MenuMaterial::Solid, t!("Solid").into()),
+            ],
+            |s, v| s.menu_material = v,
+        ),
+        // (until menus are windows of their own, which needs rustyfiles' patched GPUI)
+        vec![t!("Menus are drawn inside the window for now: each material shows as the solid color Windows uses for it when transparency effects are off.").to_string()],
+    )
+}
+
 fn backdrop_card(p: &Palette, s: &Settings) -> Row {
     let choices = if theme::materials_available() {
         vec![
@@ -630,6 +655,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             ),
         ),
         backdrop_card(p, s),
+        menu_material_card(p, s),
         accent_card(p, s),
     ];
     v.push(section(p, t!("Window")));

@@ -65,9 +65,12 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
         .child(sep())
         .child(zoom_popover(p, ws, part("st-zoom", format!("{zoom}%")), cx))
         .child(sep())
-        .child(part("st-eol", eol.display_name().to_string()).dropdown_menu(move |m, _, _| crate::menus::eol_items(m, &w2)))
+        .child(part("st-eol", eol.display_name().to_string()).dropdown_menu(move |m, _, cx| crate::menus::eol_items(m, &w2, cx)))
         .child(sep())
-        .child(part("st-enc", crate::menus::encoding_label(enc)).dropdown_menu(move |m, _, _| crate::menus::encoding_items(m, &w3, false)))
+        .child(
+            part("st-enc", crate::menus::encoding_label(enc))
+                .dropdown_menu(move |m, _, cx| crate::menus::encoding_items(m, &w3, false, cx)),
+        )
         .into_any_element()
 }
 
