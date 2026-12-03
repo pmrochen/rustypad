@@ -10,7 +10,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rp_core::encoding::{Eol, TextEncoding};
 
+use std::rc::Rc;
+
 use crate::actions::*;
+use crate::ctx_menu::{Bar, ContextMenu, Item, Run};
 use crate::t;
 use crate::theme::Palette;
 use crate::workspace::Workspace;
@@ -28,10 +31,25 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
     let has_selection = editor.as_ref().is_some_and(|e| !e.read(cx).selected_range().is_empty());
     let on_doc = editor.is_some();
     let open = ws.menu_open;
+    let anchors = ws.menu_anchors.clone();
     let menu = |ix: usize, id: &'static str, label: &'static str, cx: &mut Context<Workspace>| {
+        let anchors = anchors.clone();
         div()
             .id(id)
             .relative()
+            // (where the button is: its menu drops from under it)
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        let mut a = anchors.get();
+                        a[ix] = bounds;
+                        anchors.set(a);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
             .child(
                 Button::new(id)
                     .ghost()
@@ -55,11 +73,6 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
                     set_menu(this, Some(ix), window, cx);
                 }
             }))
-            .when_some(ws.menu_popup.clone().filter(|_| open == Some(ix)), |d, popup| {
-                d.child(deferred(
-                    anchored().anchor(Anchor::TopLeft).snap_to_window_with_margin(px(8.)).child(div().occlude().top_1().child(popup)),
-                ))
-            })
     };
     // (key, icon, words, action) of the buttons after the menus, as in rustyfiles' command bar
     use gpui_kit::component::input as ed;
@@ -148,236 +161,332 @@ fn bar_button(p: &Palette, id: impl Into<ElementId>, icon: L, enabled: bool) -> 
         .child(Icon::new(icon).size(px(16.)))
 }
 
-/// Opens menu `ix` of the bar (closing the one that was open), or closes the menus (`None`).
-/// The menus are built when they open, so they show the current state (checks, recent files).
+/// Opens menu `ix` of the bar (replacing the menu that is open), or closes the menus (`None`).
+/// The menus are built when they open, so they show the current state (ticks, recent files), and
+/// drawn by `ctx_menu` like the editor's right-click menu.
 pub fn set_menu(this: &mut Workspace, ix: Option<usize>, window: &mut Window, cx: &mut Context<Workspace>) {
-    if ix == this.menu_open {
-        return;
-    }
-    this.menu_dismiss = None;
-    this.menu_popup = None;
-    match ix {
-        Some(ix) => {
-            if this.menu_open.is_none() {
-                this.menu_return_focus = window.focused(cx);
-            }
-            let focus = this.active_doc().map(|d| d.read(cx).editor.read(cx).focus_handle(cx)).unwrap_or_else(|| this.focus_handle(cx));
-            let ws = cx.entity().downgrade();
-            // Built after this update: the menus read the workspace (checks, the current file),
-            // which cannot be read while it is being updated.
-            window.defer(cx, move |window, cx| {
-                let Some(entity) = ws.upgrade() else { return };
-                if entity.read(cx).menu_open != Some(ix) {
-                    return;
-                }
-                let popup = PopupMenu::build(window, cx, move |menu, window, cx| {
-                    let menu = menu.action_context(focus.clone());
-                    match ix {
-                        0 => file_menu(menu, &ws, window, cx),
-                        1 => edit_menu(menu, &ws, window, cx),
-                        _ => view_menu(menu, &ws, window, cx),
-                    }
-                });
-                popup.read(cx).focus_handle(cx).focus(window, cx);
-                entity.update(cx, |this, cx| {
-                    // an item chosen, Escape, or a click elsewhere: the menus close
-                    this.menu_dismiss = Some(cx.subscribe_in(&popup, window, |this, popup, _: &DismissEvent, window, cx| {
-                        if this.menu_popup.as_ref() == Some(popup) {
-                            set_menu(this, None, window, cx);
-                        }
-                    }));
-                    this.menu_popup = Some(popup);
-                    cx.notify();
-                });
-            });
-        }
-        None => {
-            if let Some(f) = this.menu_return_focus.take() {
-                f.focus(window, cx);
-            }
-        }
-    }
+    this.menu_gen += 1;
+    let generation = this.menu_gen;
     this.menu_open = ix;
     cx.notify();
-}
-
-/// Menu items with their icon (a checked item shows a tick in its place).
-trait MenuExt: Sized {
-    fn cmd(self, label: &str, icon: L, action: Box<dyn Action>) -> Self;
-    fn cmd_if(self, label: &str, icon: L, action: Box<dyn Action>, enabled: bool) -> Self;
-    fn toggle(self, label: &str, icon: L, checked: bool, action: Box<dyn Action>) -> Self;
-    fn sub(
-        self,
-        label: &str,
-        icon: L,
-        window: &mut Window,
-        cx: &mut Context<PopupMenu>,
-        f: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
-    ) -> Self;
-}
-
-impl MenuExt for PopupMenu {
-    fn cmd(self, label: &str, icon: L, action: Box<dyn Action>) -> Self {
-        self.menu_with_icon(label.to_string(), Icon::new(icon), action)
-    }
-
-    fn cmd_if(self, label: &str, icon: L, action: Box<dyn Action>, enabled: bool) -> Self {
-        self.menu_with_icon_and_disabled(label.to_string(), Icon::new(icon), action, !enabled)
-    }
-
-    fn toggle(self, label: &str, icon: L, checked: bool, action: Box<dyn Action>) -> Self {
-        // (the menu draws an item's own icon over its tick, so a checked item gets the tick as its icon)
-        let icon = if checked { L::Check } else { icon };
-        self.item(PopupMenuItem::new(label.to_string()).icon(Icon::new(icon)).checked(checked).action(action))
-    }
-
-    fn sub(
-        self,
-        label: &str,
-        icon: L,
-        window: &mut Window,
-        cx: &mut Context<PopupMenu>,
-        f: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
-    ) -> Self {
-        self.submenu_with_icon(Some(Icon::new(icon)), label.to_string(), window, cx, f)
-    }
-}
-
-fn file_menu(menu: PopupMenu, ws: &WeakEntity<Workspace>, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
-    let recent = crate::settings::get(cx).recent_files.clone();
-    let ws_recent = ws.clone();
-    let has_file = ws.upgrade().and_then(|w| w.read(cx).active_doc().map(|d| d.read(cx).path.is_some())).unwrap_or(false);
-    let ws_enc = ws.clone();
-    menu.cmd(t!("New tab"), L::SquarePlus, a(NewTab))
-        .cmd(t!("New window"), L::AppWindow, a(NewWindow))
-        .cmd(t!("Open…"), L::FolderOpen, a(Open))
-        .sub(t!("Recent"), L::Clock, window, cx, move |mut sub, _, _| {
-            if recent.is_empty() {
-                return sub.item(PopupMenuItem::new(t!("No recent files")).disabled(true));
+    let Some(ix) = ix else {
+        if let Some(menu) = this.open_menu().cloned() {
+            menu.update(cx, |m, cx| m.close(window, cx));
+        }
+        return;
+    };
+    let ws = cx.entity().downgrade();
+    let anchor = this.menu_anchors.get()[ix];
+    // Built after this update: the menus read the workspace (ticks, the current file), which
+    // cannot be read while it is being updated.
+    window.defer(cx, move |window, cx| {
+        let Some(entity) = ws.upgrade() else { return };
+        let (restore, focus) = {
+            let w = entity.read(cx);
+            if w.menu_gen != generation {
+                return;
             }
-            for path in recent.iter().take(20) {
-                let ws = ws_recent.clone();
-                let p = path.clone();
-                sub = sub.item(PopupMenuItem::new(path.clone()).on_click(move |_, window, cx| {
+            // (a menu that replaces another gives the focus back to what had it before the first)
+            let restore = w.open_menu().and_then(|m| m.read(cx).restore_focus()).or_else(|| window.focused(cx));
+            let focus = w.active_doc().map(|d| d.read(cx).editor.read(cx).focus_handle(cx)).unwrap_or_else(|| w.focus_handle(cx));
+            (restore, focus)
+        };
+        let items = {
+            let b = Build { focus, cx };
+            match ix {
+                0 => file_items(&b, &ws),
+                1 => edit_items(&b),
+                _ => view_items(&b, &ws),
+            }
+        };
+        let bar = Bar { ws: ws.clone(), ix, anchor };
+        let menu = cx.new(|cx| ContextMenu::new(Vec::new(), items, anchor.origin, Some(bar), restore, window, cx));
+        entity.update(cx, |w, cx| w.show_context_menu(menu, Some(ix), window, cx));
+    });
+}
+
+/// Building the bar's menus: a row does its action, sent to the editor (or the window when no
+/// document is open) as from its keys, and shows the action's shortcut.
+struct Build<'a> {
+    focus: FocusHandle,
+    cx: &'a App,
+}
+
+impl Build<'_> {
+    fn run(&self, action: Box<dyn Action>) -> Run {
+        let focus = self.focus.clone();
+        Rc::new(move |window, cx| {
+            focus.focus(window, cx);
+            focus.dispatch_action(action.as_ref(), window, cx);
+        })
+    }
+
+    fn item(&self, label: &str, icon: L, action: Box<dyn Action>, enabled: bool, checked: bool) -> Item {
+        // ("rustypad::Save" and "input::Undo" are the commands "Save" and "Undo")
+        let command = action.name().rsplit("::").next().unwrap_or_default();
+        Item::Action {
+            label: label.to_string().into(),
+            icon: Some(icon),
+            checked,
+            enabled,
+            hint: crate::ctx_menu::hint(command, self.cx),
+            run: self.run(action),
+        }
+    }
+
+    fn cmd(&self, label: &str, icon: L, action: Box<dyn Action>) -> Item {
+        self.item(label, icon, action, true, false)
+    }
+
+    fn cmd_if(&self, label: &str, icon: L, action: Box<dyn Action>, enabled: bool) -> Item {
+        self.item(label, icon, action, enabled, false)
+    }
+
+    /// An item that is on or off (a tick in place of its icon while on).
+    fn toggle(&self, label: &str, icon: L, on: bool, action: Box<dyn Action>) -> Item {
+        self.item(label, icon, action, true, on)
+    }
+}
+
+fn sub(label: &str, icon: L, items: Vec<Item>) -> Item {
+    Item::Sub { label: label.to_string().into(), icon: Some(icon), items }
+}
+
+/// A list's choices as rows: the words alone, the current one ticked.
+fn choice_items(choices: Vec<Choice>) -> Vec<Item> {
+    choices
+        .into_iter()
+        .map(|c| Item::Action { label: c.label, icon: None, checked: c.checked, enabled: true, hint: None, run: c.run })
+        .collect()
+}
+
+fn file_items(b: &Build, ws: &WeakEntity<Workspace>) -> Vec<Item> {
+    let cx = b.cx;
+    let has_file = ws.upgrade().and_then(|w| w.read(cx).active_doc().map(|d| d.read(cx).path.is_some())).unwrap_or(false);
+    let mut recent: Vec<Item> = crate::settings::get(cx)
+        .recent_files
+        .iter()
+        .take(20)
+        .map(|path| {
+            let (ws, p) = (ws.clone(), path.clone());
+            Item::Action {
+                label: path.clone().into(),
+                icon: None,
+                checked: false,
+                enabled: true,
+                hint: None,
+                run: Rc::new(move |window, cx| {
                     if let Some(ws) = ws.upgrade() {
                         ws.update(cx, |ws, cx| ws.open_path(p.clone().into(), None, None, window, cx));
                     }
-                }));
+                }),
             }
-            sub.separator().item(
-                PopupMenuItem::new(t!("Clear recent files"))
-                    .icon(Icon::new(L::Eraser))
-                    .on_click(|_, _, cx| crate::settings::update_quiet(cx, |s| s.recent_files.clear())),
-            )
         })
-        .separator()
-        .cmd(t!("Save"), L::Save, a(Save))
-        .cmd(t!("Save as…"), L::FilePen, a(SaveAs))
-        .cmd(t!("Save all"), L::SaveAll, a(SaveAll))
-        .cmd_if(t!("Revert to saved"), L::RotateCcw, a(Revert), has_file)
-        .sub(t!("Reopen with encoding"), L::Binary, window, cx, move |sub, _, cx| encoding_items(sub, &ws_enc, true, cx))
-        .separator()
-        .cmd_if(t!("Open containing folder"), L::FolderSearch, a(OpenContainingFolder), has_file)
-        .cmd_if(t!("Copy file path"), L::Link, a(CopyFilePath), has_file)
-        .separator()
-        .cmd(t!("Close tab"), L::X, a(CloseTab))
-        .cmd(t!("Close window"), L::SquareX, a(CloseWindow))
-        .cmd(t!("Exit"), L::LogOut, a(Quit))
+        .collect();
+    if recent.is_empty() {
+        recent.push(Item::Action {
+            label: t!("No recent files").into(),
+            icon: None,
+            checked: false,
+            enabled: false,
+            hint: None,
+            run: Rc::new(|_, _| {}),
+        });
+    } else {
+        recent.push(Item::Separator);
+        recent.push(Item::Action {
+            label: t!("Clear recent files").into(),
+            icon: Some(L::Eraser),
+            checked: false,
+            enabled: true,
+            hint: None,
+            run: Rc::new(|_, cx| crate::settings::update_quiet(cx, |s| s.recent_files.clear())),
+        });
+    }
+    vec![
+        b.cmd(t!("New tab"), L::SquarePlus, a(NewTab)),
+        b.cmd(t!("New window"), L::AppWindow, a(NewWindow)),
+        b.cmd(t!("Open…"), L::FolderOpen, a(Open)),
+        sub(t!("Recent"), L::Clock, recent),
+        Item::Separator,
+        b.cmd(t!("Save"), L::Save, a(Save)),
+        b.cmd(t!("Save as…"), L::FilePen, a(SaveAs)),
+        b.cmd(t!("Save all"), L::SaveAll, a(SaveAll)),
+        b.cmd_if(t!("Revert to saved"), L::RotateCcw, a(Revert), has_file),
+        sub(t!("Reopen with encoding"), L::Binary, choice_items(encoding_choices(ws, true, cx))),
+        Item::Separator,
+        b.cmd_if(t!("Open containing folder"), L::FolderSearch, a(OpenContainingFolder), has_file),
+        b.cmd_if(t!("Copy file path"), L::Link, a(CopyFilePath), has_file),
+        Item::Separator,
+        b.cmd(t!("Close tab"), L::X, a(CloseTab)),
+        b.cmd(t!("Close window"), L::SquareX, a(CloseWindow)),
+        b.cmd(t!("Exit"), L::LogOut, a(Quit)),
+    ]
 }
 
-fn edit_menu(menu: PopupMenu, _ws: &WeakEntity<Workspace>, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
+fn edit_items(b: &Build) -> Vec<Item> {
     use gpui_kit::component::input as ed;
-    let search_label = crate::i18n::tf("Search with {engine}", &[("engine", crate::settings::get(cx).web_search.name())]);
-    menu.cmd(t!("Undo"), L::Undo2, a(ed::Undo))
-        .cmd(t!("Redo"), L::Redo2, a(ed::Redo))
-        .separator()
-        .cmd(t!("Cut"), L::Scissors, a(ed::Cut))
-        .cmd(t!("Copy"), L::Copy, a(ed::Copy))
-        .cmd(t!("Paste"), L::ClipboardPaste, a(ed::Paste))
-        .cmd(t!("Delete"), L::Trash, a(ed::Delete))
-        .separator()
-        .cmd(t!("Find"), L::Search, a(Find))
-        .cmd(t!("Find next"), L::ArrowDown, a(FindNext))
-        .cmd(t!("Find previous"), L::ArrowUp, a(FindPrevious))
-        .cmd(t!("Replace"), L::Replace, a(Replace))
-        .cmd(t!("Go to line…"), L::ArrowRightToLine, a(GoToLine))
-        .cmd(&search_label, L::Globe, a(SearchWeb))
-        .separator()
-        .cmd(t!("Select all"), L::SquareDashedMousePointer, a(ed::SelectAll))
-        .cmd(t!("Select line"), L::TextCursorInput, a(SelectLine))
-        .cmd(t!("Time/Date"), L::CalendarClock, a(InsertTimeDate))
-        .separator()
-        .sub(t!("Line operations"), L::Rows3, window, cx, |sub, _, _| {
-            sub.cmd(t!("Duplicate line"), L::CopyPlus, a(DuplicateLine))
-                .cmd(t!("Delete line"), L::Trash, a(DeleteLine))
-                .cmd(t!("Move line up"), L::ArrowUp, a(MoveLineUp))
-                .cmd(t!("Move line down"), L::ArrowDown, a(MoveLineDown))
-                .cmd(t!("Join lines"), L::Merge, a(JoinLines))
-                .separator()
-                .cmd(t!("Sort lines ascending"), L::ArrowDownAZ, a(SortLinesAscending))
-                .cmd(t!("Sort lines descending"), L::ArrowDownZA, a(SortLinesDescending))
-                .cmd(t!("Remove duplicate lines"), L::ListX, a(RemoveDuplicateLines))
-                .cmd(t!("Reverse lines"), L::ArrowDownUp, a(ReverseLines))
-                .separator()
-                .cmd(t!("Trim trailing whitespace"), L::Eraser, a(TrimTrailingWhitespace))
-        })
-        .sub(t!("Convert case"), L::CaseSensitive, window, cx, |sub, _, _| {
-            sub.cmd(t!("UPPERCASE"), L::CaseUpper, a(UpperCase)).cmd(t!("lowercase"), L::CaseLower, a(LowerCase)).cmd(
-                t!("Title Case"),
-                L::Type,
-                a(TitleCase),
-            )
-        })
-        .cmd(t!("Toggle comment"), L::MessageSquareCode, a(ToggleComment))
-        .sub(t!("JSON"), L::Braces, window, cx, |sub, _, _| {
-            sub.cmd(t!("Format JSON"), L::ListIndentIncrease, a(FormatJson)).cmd(t!("Minify JSON"), L::FoldHorizontal, a(MinifyJson))
-        })
+    let search = crate::i18n::tf("Search with {engine}", &[("engine", crate::settings::get(b.cx).web_search.name())]);
+    vec![
+        b.cmd(t!("Undo"), L::Undo2, a(ed::Undo)),
+        b.cmd(t!("Redo"), L::Redo2, a(ed::Redo)),
+        Item::Separator,
+        b.cmd(t!("Cut"), L::Scissors, a(ed::Cut)),
+        b.cmd(t!("Copy"), L::Copy, a(ed::Copy)),
+        b.cmd(t!("Paste"), L::ClipboardPaste, a(ed::Paste)),
+        b.cmd(t!("Delete"), L::Trash, a(ed::Delete)),
+        Item::Separator,
+        b.cmd(t!("Find"), L::Search, a(Find)),
+        b.cmd(t!("Find next"), L::ArrowDown, a(FindNext)),
+        b.cmd(t!("Find previous"), L::ArrowUp, a(FindPrevious)),
+        b.cmd(t!("Replace"), L::Replace, a(Replace)),
+        b.cmd(t!("Go to line…"), L::ArrowRightToLine, a(GoToLine)),
+        b.cmd(&search, L::Globe, a(SearchWeb)),
+        Item::Separator,
+        b.cmd(t!("Select all"), L::SquareDashedMousePointer, a(ed::SelectAll)),
+        b.cmd(t!("Select line"), L::TextCursorInput, a(SelectLine)),
+        b.cmd(t!("Time/Date"), L::CalendarClock, a(InsertTimeDate)),
+        Item::Separator,
+        sub(
+            t!("Line operations"),
+            L::Rows3,
+            vec![
+                b.cmd(t!("Duplicate line"), L::CopyPlus, a(DuplicateLine)),
+                b.cmd(t!("Delete line"), L::Trash, a(DeleteLine)),
+                b.cmd(t!("Move line up"), L::ArrowUp, a(MoveLineUp)),
+                b.cmd(t!("Move line down"), L::ArrowDown, a(MoveLineDown)),
+                b.cmd(t!("Join lines"), L::Merge, a(JoinLines)),
+                Item::Separator,
+                b.cmd(t!("Sort lines ascending"), L::ArrowDownAZ, a(SortLinesAscending)),
+                b.cmd(t!("Sort lines descending"), L::ArrowDownZA, a(SortLinesDescending)),
+                b.cmd(t!("Remove duplicate lines"), L::ListX, a(RemoveDuplicateLines)),
+                b.cmd(t!("Reverse lines"), L::ArrowDownUp, a(ReverseLines)),
+                Item::Separator,
+                b.cmd(t!("Trim trailing whitespace"), L::Eraser, a(TrimTrailingWhitespace)),
+            ],
+        ),
+        sub(
+            t!("Convert case"),
+            L::CaseSensitive,
+            vec![
+                b.cmd(t!("UPPERCASE"), L::CaseUpper, a(UpperCase)),
+                b.cmd(t!("lowercase"), L::CaseLower, a(LowerCase)),
+                b.cmd(t!("Title Case"), L::Type, a(TitleCase)),
+            ],
+        ),
+        b.cmd(t!("Toggle comment"), L::MessageSquareCode, a(ToggleComment)),
+        sub(
+            t!("JSON"),
+            L::Braces,
+            vec![
+                b.cmd(t!("Format JSON"), L::ListIndentIncrease, a(FormatJson)),
+                b.cmd(t!("Minify JSON"), L::FoldHorizontal, a(MinifyJson)),
+            ],
+        ),
+    ]
 }
 
-fn view_menu(menu: PopupMenu, ws: &WeakEntity<Workspace>, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
-    let s = crate::settings::get(cx).clone();
+fn view_items(b: &Build, ws: &WeakEntity<Workspace>) -> Vec<Item> {
+    let cx = b.cx;
+    let s = crate::settings::get(cx);
     let wrap = ws.upgrade().and_then(|w| w.read(cx).active_doc().map(|d| d.read(cx).word_wrap_on(cx))).unwrap_or(s.word_wrap);
-    let (ws_lang, ws_eol, ws_enc) = (ws.clone(), ws.clone(), ws.clone());
-    menu.sub(t!("Zoom"), L::ZoomIn, window, cx, |sub, _, _| {
-        sub.cmd(t!("Zoom in"), L::ZoomIn, a(ZoomIn)).cmd(t!("Zoom out"), L::ZoomOut, a(ZoomOut)).cmd(
-            t!("Restore default zoom"),
-            L::Scan,
-            a(ZoomReset),
-        )
-    })
-    .separator()
-    .toggle(t!("Status bar"), L::PanelBottom, s.status_bar, a(ToggleStatusBar))
-    .toggle(t!("Word wrap"), L::TextWrap, wrap, a(ToggleWordWrap))
-    .toggle(t!("Line numbers"), L::ListOrdered, s.line_numbers, a(ToggleLineNumbers))
-    .toggle(t!("Minimap"), L::Map, s.minimap, a(ToggleMinimap))
-    .toggle(t!("Preview"), L::Eye, s.preview, a(TogglePreview))
-    .toggle(t!("Show whitespace"), L::Pilcrow, s.show_whitespace, a(ToggleWhitespace))
-    .separator()
-    .cmd(t!("Fold all"), L::FoldVertical, a(FoldAll))
-    .cmd(t!("Unfold all"), L::UnfoldVertical, a(UnfoldAll))
-    .separator()
-    .sub(t!("Language"), L::FileCode, window, cx, move |sub, _, cx| language_items(sub, &ws_lang, cx))
-    .sub(t!("Encoding"), L::Binary, window, cx, move |sub, _, cx| encoding_items(sub, &ws_enc, false, cx))
-    .sub(t!("Line ending"), L::CornerDownLeft, window, cx, move |sub, _, cx| eol_items(sub, &ws_eol, cx))
-    .separator()
-    .cmd(t!("Command palette"), L::Command, a(CommandPalette))
-    .cmd(t!("Full screen"), L::Maximize, a(ToggleFullScreen))
+    vec![
+        sub(
+            t!("Zoom"),
+            L::ZoomIn,
+            vec![
+                b.cmd(t!("Zoom in"), L::ZoomIn, a(ZoomIn)),
+                b.cmd(t!("Zoom out"), L::ZoomOut, a(ZoomOut)),
+                b.cmd(t!("Restore default zoom"), L::Scan, a(ZoomReset)),
+            ],
+        ),
+        Item::Separator,
+        b.toggle(t!("Status bar"), L::PanelBottom, s.status_bar, a(ToggleStatusBar)),
+        b.toggle(t!("Word wrap"), L::TextWrap, wrap, a(ToggleWordWrap)),
+        b.toggle(t!("Line numbers"), L::ListOrdered, s.line_numbers, a(ToggleLineNumbers)),
+        b.toggle(t!("Minimap"), L::Map, s.minimap, a(ToggleMinimap)),
+        b.toggle(t!("Preview"), L::Eye, s.preview, a(TogglePreview)),
+        b.toggle(t!("Show whitespace"), L::Pilcrow, s.show_whitespace, a(ToggleWhitespace)),
+        Item::Separator,
+        b.cmd(t!("Fold all"), L::FoldVertical, a(FoldAll)),
+        b.cmd(t!("Unfold all"), L::UnfoldVertical, a(UnfoldAll)),
+        Item::Separator,
+        sub(t!("Language"), L::FileCode, choice_items(language_choices(ws, cx))),
+        sub(t!("Encoding"), L::Binary, choice_items(encoding_choices(ws, false, cx))),
+        sub(t!("Line ending"), L::CornerDownLeft, choice_items(eol_choices(ws, cx))),
+        Item::Separator,
+        b.cmd(t!("Command palette"), L::Command, a(CommandPalette)),
+        b.cmd(t!("Full screen"), L::Maximize, a(ToggleFullScreen)),
+    ]
 }
 
-pub fn language_items(mut sub: PopupMenu, ws: &WeakEntity<Workspace>, cx: &App) -> PopupMenu {
-    sub = sub.scrollable(true).max_h(px(480.));
-    let current = ws.upgrade().and_then(|w| w.read(cx).active_doc().map(|d| d.read(cx).language.clone()));
-    for l in rp_core::language::LANGUAGES {
-        let ws = ws.clone();
-        let id = l.id.to_string();
-        let checked = current.as_deref() == Some(l.id);
-        sub = sub.item(PopupMenuItem::new(crate::i18n::t(l.name)).checked(checked).on_click(move |_, window, cx| {
-            if let Some(ws) = ws.upgrade() {
-                ws.update(cx, |ws, cx| ws.set_language(id.clone(), window, cx));
-            }
-        }));
+/// One choice of a list (language, encoding, line ending), for the menu bar's menus and the
+/// status bar's lists alike.
+pub struct Choice {
+    pub label: SharedString,
+    pub checked: bool,
+    pub run: Run,
+}
+
+/// The status bar's list: a gpui-component dropdown with the same choices.
+fn popup_choices(mut sub: PopupMenu, choices: Vec<Choice>) -> PopupMenu {
+    for c in choices {
+        let run = c.run;
+        sub = sub.item(PopupMenuItem::new(c.label).checked(c.checked).on_click(move |_, window, cx| run(window, cx)));
     }
     sub
+}
+
+fn on_workspace(ws: &WeakEntity<Workspace>, f: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static) -> Run {
+    let ws = ws.clone();
+    Rc::new(move |window, cx| {
+        if let Some(ws) = ws.upgrade() {
+            ws.update(cx, |ws, cx| f(ws, window, cx));
+        }
+    })
+}
+
+pub fn language_choices(ws: &WeakEntity<Workspace>, cx: &App) -> Vec<Choice> {
+    let current = ws.upgrade().and_then(|w| w.read(cx).active_doc().map(|d| d.read(cx).language.clone()));
+    rp_core::language::LANGUAGES
+        .iter()
+        .map(|l| {
+            let id = l.id.to_string();
+            Choice {
+                label: crate::i18n::t(l.name).into(),
+                checked: current.as_deref() == Some(l.id),
+                run: on_workspace(ws, move |ws, window, cx| ws.set_language(id.clone(), window, cx)),
+            }
+        })
+        .collect()
+}
+
+pub fn encoding_choices(ws: &WeakEntity<Workspace>, reopen: bool, cx: &App) -> Vec<Choice> {
+    let current = current_format(ws, cx).map(|(e, _)| e);
+    TextEncoding::choices()
+        .into_iter()
+        .map(|enc| Choice {
+            label: encoding_label(enc).into(),
+            checked: current == Some(enc),
+            run: on_workspace(ws, move |ws, window, cx| ws.set_encoding(enc, reopen, window, cx)),
+        })
+        .collect()
+}
+
+pub fn eol_choices(ws: &WeakEntity<Workspace>, cx: &App) -> Vec<Choice> {
+    let current = current_format(ws, cx).map(|(_, e)| e);
+    Eol::ALL
+        .into_iter()
+        .map(|eol| Choice {
+            label: eol.display_name().into(),
+            checked: current == Some(eol),
+            run: on_workspace(ws, move |ws, window, cx| ws.set_eol(eol, window, cx)),
+        })
+        .collect()
+}
+
+pub fn language_items(sub: PopupMenu, ws: &WeakEntity<Workspace>, cx: &App) -> PopupMenu {
+    popup_choices(sub.scrollable(true).max_h(px(480.)), language_choices(ws, cx))
 }
 
 /// The active document's encoding and line ending (the lists tick them).
@@ -385,31 +494,12 @@ fn current_format(ws: &WeakEntity<Workspace>, cx: &App) -> Option<(TextEncoding,
     ws.upgrade().and_then(|w| w.read(cx).active_doc().map(|d| (d.read(cx).encoding, d.read(cx).eol)))
 }
 
-pub fn encoding_items(mut sub: PopupMenu, ws: &WeakEntity<Workspace>, reopen: bool, cx: &App) -> PopupMenu {
-    sub = sub.scrollable(true).max_h(px(480.));
-    let current = current_format(ws, cx).map(|(e, _)| e);
-    for enc in TextEncoding::choices() {
-        let ws = ws.clone();
-        sub = sub.item(PopupMenuItem::new(encoding_label(enc)).checked(current == Some(enc)).on_click(move |_, window, cx| {
-            if let Some(ws) = ws.upgrade() {
-                ws.update(cx, |ws, cx| ws.set_encoding(enc, reopen, window, cx));
-            }
-        }));
-    }
-    sub
+pub fn encoding_items(sub: PopupMenu, ws: &WeakEntity<Workspace>, reopen: bool, cx: &App) -> PopupMenu {
+    popup_choices(sub.scrollable(true).max_h(px(480.)), encoding_choices(ws, reopen, cx))
 }
 
-pub fn eol_items(mut sub: PopupMenu, ws: &WeakEntity<Workspace>, cx: &App) -> PopupMenu {
-    let current = current_format(ws, cx).map(|(_, e)| e);
-    for eol in Eol::ALL {
-        let ws = ws.clone();
-        sub = sub.item(PopupMenuItem::new(eol.display_name()).checked(current == Some(eol)).on_click(move |_, window, cx| {
-            if let Some(ws) = ws.upgrade() {
-                ws.update(cx, |ws, cx| ws.set_eol(eol, window, cx));
-            }
-        }));
-    }
-    sub
+pub fn eol_items(sub: PopupMenu, ws: &WeakEntity<Workspace>, cx: &App) -> PopupMenu {
+    popup_choices(sub, eol_choices(ws, cx))
 }
 
 /// The status bar's indentation menu: spaces or tabs, the width, or back to detecting it.

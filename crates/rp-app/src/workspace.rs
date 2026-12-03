@@ -92,13 +92,13 @@ pub struct Workspace {
     pub find: Entity<crate::find_bar::FindBar>,
     /// The zoom slider of the status bar (it follows the zoom however it is changed).
     pub zoom_slider: Entity<SliderState>,
-    /// The menu bar's open menu (File, Edit, View: 0, 1, 2) and its popup; see `menus::set_menu`.
+    /// The menu bar's open menu (File, Edit, View: 0, 1, 2); see `menus::set_menu`.
     pub menu_open: Option<usize>,
-    pub menu_popup: Option<Entity<gpui_kit::component::menu::PopupMenu>>,
-    pub menu_dismiss: Option<Subscription>,
-    /// What had the focus before a menu opened, to get it back when the menus close.
-    pub menu_return_focus: Option<FocusHandle>,
-    /// The editor's right-click menu, while it is open (`ctx_menu`).
+    /// Bumped by every `menus::set_menu`: a menu built for an older request is not shown.
+    pub menu_gen: u64,
+    /// Where the menu bar's buttons are (a menu drops from under its button).
+    pub menu_anchors: std::rc::Rc<std::cell::Cell<[Bounds<Pixels>; 3]>>,
+    /// The open menu (`ctx_menu`): the editor's right-click menu or one of the menu bar's.
     context_menu: Option<Entity<crate::ctx_menu::ContextMenu>>,
     context_menu_dismiss: Option<Subscription>,
     /// The last time each document was checked for outside changes.
@@ -145,9 +145,8 @@ impl Workspace {
             find: cx.new(|cx| crate::find_bar::FindBar::new(window, cx)),
             zoom_slider,
             menu_open: None,
-            menu_popup: None,
-            menu_dismiss: None,
-            menu_return_focus: None,
+            menu_gen: 0,
+            menu_anchors: Default::default(),
             context_menu: None,
             context_menu_dismiss: None,
             disk_prompt_open: false,
@@ -936,12 +935,32 @@ impl Workspace {
         });
     }
 
-    /// Shows the editor's right-click menu (replacing one that is open) until it is dismissed.
-    pub fn show_context_menu(&mut self, menu: Entity<crate::ctx_menu::ContextMenu>, window: &mut Window, cx: &mut Context<Self>) {
-        self.context_menu_dismiss = Some(cx.subscribe_in(&menu, window, |this, menu, _: &DismissEvent, _, cx| {
+    /// The open menu, if any (its focus to give back is passed on to a menu that replaces it).
+    pub fn open_menu(&self) -> Option<&Entity<crate::ctx_menu::ContextMenu>> {
+        self.context_menu.as_ref()
+    }
+
+    /// Shows a menu (replacing one that is open) until it is dismissed. `bar`: the menu bar's menu
+    /// it is, whose button stays pressed meanwhile.
+    pub fn show_context_menu(
+        &mut self,
+        menu: Entity<crate::ctx_menu::ContextMenu>,
+        bar: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let generation = self.menu_gen;
+        if bar.is_none() {
+            self.menu_open = None;
+        }
+        self.context_menu_dismiss = Some(cx.subscribe_in(&menu, window, move |this, menu, _: &DismissEvent, _, cx| {
             if this.context_menu.as_ref() == Some(menu) {
                 this.context_menu = None;
                 this.context_menu_dismiss = None;
+                // (unless another menu of the bar was asked for meanwhile)
+                if this.menu_gen == generation {
+                    this.menu_open = None;
+                }
                 cx.notify();
             }
         }));

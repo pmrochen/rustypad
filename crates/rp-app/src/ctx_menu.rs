@@ -1,6 +1,7 @@
-//! The editor's right-click menu, drawn like rustyfiles' modern (Fluent) menu: a row of icon
-//! buttons on top (cut, copy, paste, select all, delete), then rows of icon, label and shortcut,
-//! with a cascading submenu. An item that is on shows a tick in place of its icon.
+//! The app's own menus, drawn like rustyfiles' modern (Fluent) menu: the editor's right-click menu
+//! (a row of icon buttons on top: cut, copy, paste, select all, delete, undo, redo) and the menu
+//! bar's File, Edit and View. Rows of icon, label and shortcut, with cascading submenus; an item
+//! that is on shows a tick in place of its icon; a level taller than the window scrolls.
 //!
 //! It is drawn inside the window: a layer the workspace paints over everything, with the panels
 //! placed by `layout` (rustyfiles' in-window fallback does the same). rustyfiles puts each level in
@@ -16,6 +17,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName as L;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -29,9 +31,17 @@ use crate::workspace::Workspace;
 pub type Run = Rc<dyn Fn(&mut Window, &mut App)>;
 
 pub enum Item {
-    Action { label: SharedString, icon: L, checked: bool, enabled: bool, hint: Option<SharedString>, run: Run },
-    Sub { label: SharedString, icon: L, items: Vec<Item> },
+    Action { label: SharedString, icon: Option<L>, checked: bool, enabled: bool, hint: Option<SharedString>, run: Run },
+    Sub { label: SharedString, icon: Option<L>, items: Vec<Item> },
     Separator,
+}
+
+/// A menu of the menu bar: it drops from under its button (`anchor`), a click on that button
+/// closes it, and Left/Right go to the next menu of the bar.
+pub struct Bar {
+    pub ws: WeakEntity<Workspace>,
+    pub ix: usize,
+    pub anchor: Bounds<Pixels>,
 }
 
 /// A button of the row on top: an icon, and a tooltip with its name and shortcut.
@@ -51,16 +61,23 @@ const PAD: f32 = 4.;
 const QUICK_H: f32 = 45.;
 /// How close to the window's edge a menu may come.
 const EDGE: f32 = 8.;
+/// How long the pointer rests on another row before an open submenu gives way (rustyfiles').
+const HOVER_DELAY: Duration = Duration::from_millis(220);
 
 pub struct ContextMenu {
     quick: Vec<Quick>,
     items: Vec<Item>,
     /// Where the pointer was, in the window.
     pos: Point<Pixels>,
+    bar: Option<Bar>,
+    /// The scroll of each level (when it is taller than the window).
+    scroll: [ScrollHandle; 2],
     /// The open submenu: the index of its row in the first level.
     open: Option<usize>,
     /// The highlighted row: (level, index).
     hl: Option<(usize, usize)>,
+    /// Bumped on each pointer move to another row of the first level (see `hover`).
+    hover_gen: u64,
     focus: FocusHandle,
     /// The focus before the menu opened, given back when it closes.
     restore: Option<FocusHandle>,
@@ -69,15 +86,47 @@ pub struct ContextMenu {
 impl EventEmitter<DismissEvent> for ContextMenu {}
 
 impl ContextMenu {
-    pub fn new(quick: Vec<Quick>, items: Vec<Item>, pos: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// `restore`: the focus to give back on closing (what had it before the first of the menus that
+    /// replaced each other opened).
+    pub fn new(
+        quick: Vec<Quick>,
+        items: Vec<Item>,
+        pos: Point<Pixels>,
+        bar: Option<Bar>,
+        restore: Option<FocusHandle>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let focus = cx.focus_handle();
-        let restore = window.focused(cx);
         // (taken at once: the editor sees it and keeps its selection painted while the menu is open)
         focus.focus(window, cx);
-        Self { quick, items, pos, open: None, hl: None, focus, restore }
+        let scroll = [ScrollHandle::new(), ScrollHandle::new()];
+        Self { quick, items, pos, bar, scroll, open: None, hl: None, hover_gen: 0, focus, restore }
     }
 
-    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn restore_focus(&self) -> Option<FocusHandle> {
+        self.restore.clone()
+    }
+
+    /// The menu bar's menu `delta` places away (Left/Right in a menu of the bar), round the bar.
+    fn switch_bar(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(bar) = &self.bar else { return false };
+        let next = (bar.ix as isize + delta).rem_euclid(3) as usize;
+        let ws = bar.ws.clone();
+        window.defer(cx, move |window, cx| {
+            let _ = ws.update(cx, |ws, cx| crate::menus::set_menu(ws, Some(next), window, cx));
+        });
+        true
+    }
+
+    /// Keeps the highlighted row in view (keyboard).
+    fn reveal(&self) {
+        if let Some((lv, ix)) = self.hl {
+            self.scroll[lv.min(1)].scroll_to_item(ix);
+        }
+    }
+
+    pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(f) = self.restore.take() {
             f.focus(window, cx);
         }
@@ -108,6 +157,7 @@ impl ContextMenu {
                 let first = first_enabled(items);
                 self.open = Some(ix);
                 self.hl = first.map(|i| (1, i));
+                self.scroll[1] = ScrollHandle::new();
                 cx.notify();
             }
             _ => {}
@@ -120,8 +170,31 @@ impl ContextMenu {
         }
         self.hl = Some((lv, ix));
         if lv == 0 {
-            // pointing at a submenu's row opens it; at another row of the first level closes it
-            self.open = matches!(self.items.get(ix), Some(Item::Sub { .. })).then_some(ix);
+            // pointing at a submenu's row opens it; at another row of the first level closes it.
+            // With a submenu open that waits a moment (rustyfiles' 220 ms), so that moving the
+            // pointer across other rows on the way into the submenu does not close it.
+            let open = matches!(self.items.get(ix), Some(Item::Sub { .. })).then_some(ix);
+            self.hover_gen += 1;
+            if self.open.is_none() {
+                self.open = open;
+                self.scroll[1] = ScrollHandle::new();
+            } else if open != self.open {
+                let generation = self.hover_gen;
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(HOVER_DELAY).await;
+                    let _ = this.update(cx, |m, cx| {
+                        if m.hover_gen == generation {
+                            m.open = open;
+                            m.scroll[1] = ScrollHandle::new();
+                            cx.notify();
+                        }
+                    });
+                })
+                .detach();
+            }
+        } else {
+            // (back in the submenu: a pending switch is off)
+            self.hover_gen += 1;
         }
         cx.notify();
     }
@@ -140,15 +213,26 @@ impl ContextMenu {
                 let items = self.level(lv);
                 let from = self.hl.filter(|(l, _)| *l == lv).map(|(_, i)| i);
                 self.hl = step(items, from, ev.keystroke.key == "down").map(|i| (lv, i));
+                self.reveal();
             }
             k if k == into => {
-                if let Some((0, ix)) = self.hl {
-                    self.activate(0, ix, window, cx);
+                let on_sub = matches!(self.hl, Some((0, ix)) if matches!(self.items.get(ix), Some(Item::Sub { .. })));
+                if on_sub {
+                    if let Some((0, ix)) = self.hl {
+                        self.activate(0, ix, window, cx);
+                    }
+                } else if lv == 0 && self.switch_bar(if rtl { -1 } else { 1 }, window, cx) {
+                    return cx.stop_propagation();
                 }
             }
             k if k == out && lv == 1 => {
                 self.hl = self.open.map(|i| (0, i));
                 self.open = None;
+            }
+            k if k == out => {
+                if self.switch_bar(if rtl { 1 } else { -1 }, window, cx) {
+                    return cx.stop_propagation();
+                }
             }
             "enter" | "space" => {
                 if let Some((lv, ix)) = self.hl {
@@ -161,40 +245,56 @@ impl ContextMenu {
         cx.notify();
     }
 
-    /// Where each level stands: the first at the pointer (moved in to stay inside the window), its
-    /// submenu beside its row.
-    fn layout(&self, viewport: Size<Pixels>) -> Vec<(f32, f32, f32)> {
+    /// Where each level stands, as (left, top, height shown, height of all its rows): the first at
+    /// the pointer, or under its menu bar button, moved in to stay inside the window; its submenu
+    /// beside its row. A level taller than the room it has is shown shorter and scrolls.
+    fn layout(&self, viewport: Size<Pixels>) -> Vec<(f32, f32, f32, f32)> {
         let (vw, vh) = (f32::from(viewport.width), f32::from(viewport.height));
         let rtl = crate::i18n::rtl();
-        let h0 = level_h(&self.items, !self.quick.is_empty());
-        let (px0, py0) = (f32::from(self.pos.x), f32::from(self.pos.y));
-        // (right-to-left, the menu opens to the left of the pointer, as Windows does)
-        let mut x0 = if rtl { px0 - MENU_W } else { px0 };
-        if x0 + MENU_W > vw - EDGE {
-            x0 = px0 - MENU_W;
-        }
-        if x0 < EDGE {
-            x0 = if rtl { px0 } else { EDGE };
-        }
-        let mut y0 = py0;
-        if y0 + h0 > vh - EDGE {
-            y0 = (py0 - h0).max(EDGE);
-        }
-        let mut out = vec![(x0, y0, h0)];
+        let full0 = level_h(&self.items, !self.quick.is_empty());
+        let (x0, y0, h0) = match &self.bar {
+            Some(bar) => {
+                let a = bar.anchor;
+                let x = if rtl { f32::from(a.right()) - MENU_W } else { f32::from(a.left()) };
+                let y = f32::from(a.bottom()) + 2.;
+                (x.clamp(EDGE, (vw - EDGE - MENU_W).max(EDGE)), y, full0.min(vh - EDGE - y))
+            }
+            None => {
+                let (px0, py0) = (f32::from(self.pos.x), f32::from(self.pos.y));
+                // (right-to-left, the menu opens to the left of the pointer, as Windows does)
+                let mut x = if rtl { px0 - MENU_W } else { px0 };
+                if x + MENU_W > vw - EDGE {
+                    x = px0 - MENU_W;
+                }
+                if x < EDGE {
+                    x = if rtl { px0 } else { EDGE };
+                }
+                let h = full0.min(vh - 2. * EDGE);
+                let mut y = py0;
+                if y + h > vh - EDGE {
+                    y = (py0 - h).max(EDGE);
+                }
+                (x, y, h)
+            }
+        };
+        let mut out = vec![(x0, y0, h0, full0)];
         if let Some(ix) = self.open
             && let Some(Item::Sub { items, .. }) = self.items.get(ix)
         {
-            let h1 = level_h(items, false);
+            let full1 = level_h(items, false);
+            let h1 = full1.min(vh - 2. * EDGE);
             let (right, left) = (x0 + MENU_W - PAD, x0 - MENU_W + PAD);
             let mut x1 = if rtl { left } else { right };
             if x1 + MENU_W > vw - EDGE || x1 < EDGE {
                 x1 = if rtl { right } else { left };
             }
-            let mut y1 = y0 + row_top(&self.items, ix, !self.quick.is_empty()) - PAD;
+            // (beside its row where the first level has scrolled to)
+            let scrolled = f32::from(self.scroll[0].offset().y);
+            let mut y1 = y0 + row_top(&self.items, ix, !self.quick.is_empty()) - PAD + scrolled;
             if y1 + h1 > vh - EDGE {
                 y1 = (vh - EDGE - h1).max(EDGE);
             }
-            out.push((x1, y1, h1));
+            out.push((x1, y1, h1, full1));
         }
         out
     }
@@ -269,7 +369,8 @@ impl ContextMenu {
                     .text_sm()
                     .items_center()
                     .text_color(if enabled { p.text } else { p.text_tertiary })
-                    // a tick in place of the icon of an item that is on, as in the menu bar's menus
+                    // a tick in place of the icon of an item that is on; rows without an icon
+                    // (spelling suggestions, lists) keep the column, so all labels line up
                     .child(
                         div()
                             .w(px(16.))
@@ -277,7 +378,7 @@ impl ContextMenu {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(Icon::new(if checked { L::Check } else { icon }).size(px(16.))),
+                            .children(if checked { Some(L::Check) } else { icon }.map(|i| Icon::new(i).size(px(16.)))),
                     )
                     .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
                     .children(hint.map(|h| div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(h)))
@@ -294,9 +395,24 @@ impl Render for ContextMenu {
         let animate = theme::animate(cx);
         let rects = self.layout(window.viewport_size());
         let mut panels = Vec::new();
-        for (lv, (x, y, _)) in rects.into_iter().enumerate() {
+        for (lv, (x, y, h, full)) in rects.into_iter().enumerate() {
             let quick = lv == 0 && !self.quick.is_empty();
             let rows: Vec<AnyElement> = self.level(lv).iter().enumerate().map(|(ix, item)| self.render_row(lv, ix, item, &p, cx)).collect();
+            // a level taller than its room scrolls (Language, Encoding), with a scrollbar
+            let list: AnyElement = if full > h + 0.5 {
+                let list_h = h - 2. * PAD - if quick { QUICK_H } else { 0. } - 2.;
+                let handle = self.scroll[lv].clone();
+                v_flex()
+                    .id(("cm-list", lv))
+                    .h(px(list_h))
+                    .overflow_y_scroll()
+                    .track_scroll(&handle)
+                    .vertical_scrollbar(&handle)
+                    .children(rows)
+                    .into_any_element()
+            } else {
+                v_flex().children(rows).into_any_element()
+            };
             let panel = div()
                 .id(("cm-panel", lv))
                 .absolute()
@@ -312,7 +428,9 @@ impl Render for ContextMenu {
                 .occlude()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                .child(v_flex().w_full().px(px(PAD)).py(px(PAD)).when(quick, |d| d.child(self.render_quick(&p, cx))).children(rows));
+                // (scrolling a menu does not close it, as scrolling elsewhere does)
+                .on_scroll(|_, _, cx| cx.stop_propagation())
+                .child(v_flex().w_full().px(px(PAD)).py(px(PAD)).when(quick, |d| d.child(self.render_quick(&p, cx))).child(list));
             // Fluent's flyout entrance: a short fade with a few pixels of drop (none with animations off)
             panels.push(if animate {
                 panel
@@ -333,8 +451,17 @@ impl Render for ContextMenu {
             .track_focus(&self.focus)
             .key_context("ContextMenu")
             .on_key_down(cx.listener(Self::on_key))
-            // a click elsewhere closes the menu, and still does what it does there
-            .on_mouse_down(MouseButton::Left, cx.listener(|m, _, window, cx| m.close(window, cx)))
+            // a click elsewhere closes the menu, and still does what it does there; a click on the
+            // menu bar button of this menu only closes it
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|m, ev: &MouseDownEvent, window, cx| {
+                    if m.bar.as_ref().is_some_and(|b| b.anchor.contains(&ev.position)) {
+                        cx.stop_propagation();
+                    }
+                    m.close(window, cx)
+                }),
+            )
             .on_mouse_down(MouseButton::Right, cx.listener(|m, _, window, cx| m.close(window, cx)))
             .on_scroll(cx.listener(|m, _, window, cx| m.close(window, cx)))
             .children(panels)
@@ -373,7 +500,7 @@ fn step(items: &[Item], from: Option<usize>, down: bool) -> Option<usize> {
 }
 
 /// The shortcut of a command, as the menus show it ("Ctrl+X"), from the user's own keys.
-fn hint(command: &str, cx: &App) -> Option<SharedString> {
+pub fn hint(command: &str, cx: &App) -> Option<SharedString> {
     let user = &crate::settings::get(cx).keybindings;
     rp_core::keymap::effective(user)
         .into_iter()
@@ -412,8 +539,10 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
         quick_button(L::ClipboardPaste, t!("Paste"), Box::new(ed::Paste), true),
         quick_button(L::SquareDashedMousePointer, t!("Select all"), Box::new(ed::SelectAll), true),
         quick_button(L::Trash, t!("Delete"), Box::new(ed::Delete), has_selection),
+        quick_button(L::Undo2, t!("Undo"), Box::new(ed::Undo), true),
+        quick_button(L::Redo2, t!("Redo"), Box::new(ed::Redo), true),
     ];
-    let action = |label: &str, icon: L, command: &str, a: Box<dyn Action>, enabled: bool| Item::Action {
+    let action = |label: &str, icon: Option<L>, command: &str, a: Box<dyn Action>, enabled: bool| Item::Action {
         label: label.to_string().into(),
         icon,
         checked: false,
@@ -430,7 +559,7 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
         if suggestions.is_empty() {
             items.push(Item::Action {
                 label: t!("No suggestions").into(),
-                icon: L::SpellCheck,
+                icon: None,
                 checked: false,
                 enabled: false,
                 hint: None,
@@ -438,24 +567,22 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
             });
         }
         for sug in suggestions.iter().take(6) {
-            items.push(action(sug, L::SpellCheck, "", Box::new(ReplaceMisspelling(sug.clone())), true));
+            // (the words alone, as Windows lists them)
+            items.push(action(sug, None, "", Box::new(ReplaceMisspelling(sug.clone())), true));
         }
         items.push(Item::Separator);
-        items.push(action(t!("Add to dictionary"), L::BookPlus, "", Box::new(AddToDictionary(word.clone())), true));
-        items.push(action(t!("Ignore"), L::EyeOff, "", Box::new(IgnoreWord(word)), true));
+        items.push(action(t!("Add to dictionary"), Some(L::BookPlus), "", Box::new(AddToDictionary(word.clone())), true));
+        items.push(action(t!("Ignore"), Some(L::EyeOff), "", Box::new(IgnoreWord(word)), true));
         items.push(Item::Separator);
     }
-    items.push(action(t!("Undo"), L::Undo2, "Undo", Box::new(ed::Undo), true));
-    items.push(action(t!("Redo"), L::Redo2, "Redo", Box::new(ed::Redo), true));
     // the selection on the web, with the engine chosen in Settings
-    items.push(Item::Separator);
     let search = crate::i18n::tf("Search with {engine}", &[("engine", s.web_search.name())]);
-    items.push(action(&search, L::Globe, "SearchWeb", Box::new(crate::actions::SearchWeb), has_selection));
+    items.push(action(&search, Some(L::Globe), "SearchWeb", Box::new(crate::actions::SearchWeb), has_selection));
     // spelling switched on and off without going to Settings
     items.push(Item::Separator);
     let toggle = |label: &str, icon: L, on: bool, set: fn(&mut rp_core::settings::Settings, bool)| Item::Action {
         label: label.to_string().into(),
-        icon,
+        icon: Some(icon),
         checked: on,
         enabled: true,
         hint: None,
@@ -463,14 +590,15 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
     };
     items.push(Item::Sub {
         label: t!("Spelling").into(),
-        icon: L::SpellCheck,
+        icon: Some(L::SpellCheck),
         items: vec![
             toggle(t!("Spell checking"), L::SpellCheck, s.spell_check, |s, v| s.spell_check = v),
             toggle(t!("Autocorrect"), L::WandSparkles, s.auto_correct, |s, v| s.auto_correct = v),
         ],
     });
+    let restore = window.focused(cx);
     ws.update(cx, |ws, cx| {
-        let menu = cx.new(|cx| ContextMenu::new(quick, items, pos, window, cx));
-        ws.show_context_menu(menu, window, cx);
+        let menu = cx.new(|cx| ContextMenu::new(quick, items, pos, None, restore, window, cx));
+        ws.show_context_menu(menu, None, window, cx);
     });
 }
