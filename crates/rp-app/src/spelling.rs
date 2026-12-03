@@ -1,15 +1,11 @@
 //! Spell checking and auto-correction in the editor (opt-in: Settings > Editor > Spelling). The
 //! checking is the system's (`rp_win::spell`: Windows' own dictionaries, as in Notepad); which
 //! parts of a file are prose is `rp_core::spell`'s. This module picks the dictionary, draws the
-//! wavy underlines and builds the editor's right-click menu with the suggestions.
+//! wavy underlines; the suggestions are in the editor's right-click menu (`ctx_menu`).
 
 use std::sync::OnceLock;
 
-use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::*;
-
-use crate::document::Document;
-use crate::t;
 
 /// Replaces the misspelled word under the cursor (a suggestion from the right-click menu).
 #[derive(Clone, PartialEq, Debug, Action)]
@@ -57,39 +53,6 @@ fn pick(setting: &str, ui_code: &str, available: &[String]) -> Option<String> {
 pub fn underline(dark: bool) -> HighlightStyle {
     let red: Hsla = rgb(if dark { 0xFF6B6B } else { 0xD13438 }).into();
     HighlightStyle { underline: Some(UnderlineStyle { thickness: px(1.), color: Some(red), wavy: true }), ..Default::default() }
-}
-
-/// The editor's right-click menu: the suggestions for the misspelled word under the cursor (with
-/// Add to dictionary and Ignore), then the usual editing commands.
-pub fn context_menu(doc: &WeakEntity<Document>, cx: &App) -> NativeMenu {
-    use gpui_kit::component::input as ed;
-    let mut menu = NativeMenu::new();
-    if let Some(doc) = doc.upgrade() {
-        let d = doc.read(cx);
-        let cursor = d.editor.read(cx).cursor();
-        if let Some((range, suggestions)) = d.misspelling_at(cursor) {
-            let word = d.editor.read(cx).text().slice(range.clone()).to_string();
-            if suggestions.is_empty() {
-                menu = menu.menu_with_disabled(t!("No suggestions"), true, Box::new(NoAction));
-            }
-            for s in suggestions.iter().take(6) {
-                menu = menu.menu(s.clone(), Box::new(ReplaceMisspelling(s.clone())));
-            }
-            menu = menu
-                .separator()
-                .menu(t!("Add to dictionary"), Box::new(AddToDictionary(word.clone())))
-                .menu(t!("Ignore"), Box::new(IgnoreWord(word)))
-                .separator();
-        }
-    }
-    menu.menu(t!("Undo"), Box::new(ed::Undo))
-        .menu(t!("Redo"), Box::new(ed::Redo))
-        .separator()
-        .menu(t!("Cut"), Box::new(ed::Cut))
-        .menu(t!("Copy"), Box::new(ed::Copy))
-        .menu(t!("Paste"), Box::new(ed::Paste))
-        .separator()
-        .menu(t!("Select all"), Box::new(ed::SelectAll))
 }
 
 #[cfg(test)]

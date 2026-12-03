@@ -2,13 +2,20 @@
 
 use gpui_kit::component::h_flex;
 use gpui_kit::component::input::Editor;
+use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::document::Document;
 use crate::theme::Palette;
 
-pub fn render(doc: &Entity<Document>, p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
+pub fn render(
+    doc: &Entity<Document>,
+    p: &Palette,
+    ws: WeakEntity<crate::workspace::Workspace>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
     let s = crate::settings::get(cx).clone();
     let d = doc.read(cx);
     let editor = d.editor.clone();
@@ -32,8 +39,12 @@ pub fn render(doc: &Entity<Document>, p: &Palette, window: &mut Window, cx: &mut
                     .h_full()
                     .font_family(SharedString::from(crate::theme::editor_font(window, &s.font_family)))
                     .text_size(font_size)
-                    // the editor's menu, with the spelling suggestions on top when there are some
-                    .context_menu(move |_, _, cx| crate::spelling::context_menu(&weak, cx)),
+                    // rustypad's own right-click menu (`ctx_menu`): the editor shows no menu of its
+                    // own when it gets an empty one
+                    .context_menu(move |_, window, cx| {
+                        crate::ctx_menu::open_editor_menu(&weak, &ws, window, cx);
+                        NativeMenu::new()
+                    }),
             ),
         )
         .when(show_minimap, |el| el.child(crate::minimap::Minimap::new(editor.clone(), *p, text_w)))

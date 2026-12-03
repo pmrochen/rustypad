@@ -67,6 +67,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/editor_view.rs  editor + minimap + preview; minimap.rs, preview.rs
   src/find_bar.rs     find/replace bar (match case, whole word, regex), match highlights
   src/spelling.rs     dictionary choice, wavy underlines, the editor's right-click menu with suggestions
+  src/ctx_menu.rs     the editor's right-click menu, drawn in the window like rustyfiles' modern menu
+                      (quick icon row, icon rows, a submenu; background from Popup menu material)
   src/menus.rs        Notepad menu bar (menus open on hover once one is open; icons on every item) with
                       rustyfiles-style toolbar buttons, tab context menu; status_bar.rs; palette.rs (Ctrl+Shift+P)
   src/settings_view.rs  the Settings page (cards, rustyfiles style) incl. keyboard shortcut editor
@@ -159,6 +161,12 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
 
 ## Known gaps / next steps
 
+- **Switching to rustyfiles' patched GPUI fork** (`gpui-pre-windows`) is to be discussed with the owner
+  after the next tagged release. Reasons collected so far: (1) menus with their own material —
+  rustyfiles draws each menu level in a popup window with its own backdrop (Mica, Acrylic…); upstream
+  GPUI has no native popups on Windows (`WindowKind::AnchoredPopup` is rejected), so rustypad's menus
+  are drawn inside the window and "Popup menu material" shows each material's solid fallback colour
+  (`theme::menu_bg`); (2) the accesskit panic below needs a GPUI with accesskit 0.35+.
 - Per-document right-to-left reading order (Notepad's Ctrl+Right Shift) is not available: the
   editor aligns RTL paragraphs automatically, and the UI mirrors for Arabic and Hebrew. Long wrapped
   Arabic/Hebrew lines are misplaced by GPUI's Linux text backend; check the Windows rendering.

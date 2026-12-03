@@ -8,6 +8,7 @@ pub mod actions;
 pub mod app;
 pub mod assets;
 pub mod background;
+pub mod ctx_menu;
 pub mod document;
 pub mod editor_view;
 pub mod find_bar;

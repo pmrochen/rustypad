@@ -225,6 +225,34 @@ pub fn editor_font(window: &Window, chosen: &str) -> String {
     .to_string()
 }
 
+/// The menus' background (Settings › Appearance › Popup menu material). Drawn inside the window
+/// for now, a material shows as the solid colour Windows itself uses for it when transparency
+/// effects are off (WinUI's fallback colours); Automatic and Acrylic are the flyouts' acrylic one.
+pub fn menu_bg(p: &Palette, cx: &App) -> Hsla {
+    use rp_core::settings::MenuMaterial;
+    if crate::settings::get(cx).theme == ThemePref::Black {
+        return p.card_bg;
+    }
+    match (crate::settings::get(cx).menu_material, p.dark) {
+        (MenuMaterial::Mica, false) => hex(0xF3F3F3),
+        (MenuMaterial::Mica, true) => hex(0x202020),
+        (MenuMaterial::MicaAlt, false) => hex(0xDADADA),
+        (MenuMaterial::MicaAlt, true) => hex(0x0A0A0A),
+        (MenuMaterial::Solid, false) => hex(0xFFFFFF),
+        (MenuMaterial::Solid, true) => hex(0x1C1C1C),
+        (MenuMaterial::Automatic | MenuMaterial::Acrylic, _) => p.card_bg,
+    }
+}
+
+/// Whether to animate (Settings › Appearance › Animations, or Windows' own setting).
+pub fn animate(cx: &App) -> bool {
+    match crate::settings::get(cx).animations {
+        rp_core::settings::AnimPref::On => true,
+        rp_core::settings::AnimPref::Off => false,
+        rp_core::settings::AnimPref::System => rp_win::system::animations_enabled(),
+    }
+}
+
 /// Puts the palette, font and zoom into gpui-component's theme (menus, inputs, the editor).
 pub fn apply(window: &mut Window, cx: &mut App) {
     let p = Palette::for_window(window, cx);
@@ -233,6 +261,7 @@ pub fn apply(window: &mut Window, cx: &mut App) {
     if Theme::global(cx).mode != mode {
         Theme::change(mode, None, cx);
     }
+    let popover = menu_bg(&p, cx);
     Theme::update(cx, |t| {
         t.mono_font_family = editor_font(window, &s.font_family).into();
         t.mono_font_size = px(s.zoomed_font_size());
@@ -242,7 +271,7 @@ pub fn apply(window: &mut Window, cx: &mut App) {
         t.foreground = p.text;
         t.muted_foreground = p.text_secondary;
         t.border = p.border;
-        t.popover = p.card_bg;
+        t.popover = popover;
         t.popover_foreground = p.text;
         t.accent = p.hover;
         t.accent_foreground = p.text;

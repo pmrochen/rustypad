@@ -65,7 +65,7 @@ gpui_kit::actions!(
 );
 
 /// Commands that are the editor's own actions (gpui-component's `input` namespace).
-const EDITOR_ACTIONS: &[&str] = &["Undo", "Redo", "Cut", "Copy", "Paste", "SelectAll"];
+const EDITOR_ACTIONS: &[&str] = &["Undo", "Redo", "Cut", "Copy", "Paste", "Delete", "SelectAll"];
 
 /// The registered name of a command's action ("rustypad::Save", "input::Undo").
 pub fn action_name(command: &str) -> String {

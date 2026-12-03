@@ -69,6 +69,7 @@ pub static COMMANDS: &[Command] = &[
     c("Cut", "Cut", Group::Edit, "secondary-x"),
     c("Copy", "Copy", Group::Edit, "secondary-c"),
     c("Paste", "Paste", Group::Edit, "secondary-v"),
+    c("Delete", "Delete", Group::Edit, "delete"),
     c("InsertTimeDate", "Time/Date", Group::Edit, "f5"),
     c("DuplicateLine", "Duplicate line", Group::Edit, "secondary-shift-d|alt-shift-down"),
     c("DeleteLine", "Delete line", Group::Edit, "secondary-shift-k"),

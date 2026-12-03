@@ -275,7 +275,7 @@ fn file_menu(menu: PopupMenu, ws: &WeakEntity<Workspace>, window: &mut Window, c
         .cmd(t!("Save as…"), L::FilePen, a(SaveAs))
         .cmd(t!("Save all"), L::SaveAll, a(SaveAll))
         .cmd_if(t!("Revert to saved"), L::RotateCcw, a(Revert), has_file)
-        .sub(t!("Reopen with encoding"), L::Binary, window, cx, move |sub, _, _| encoding_items(sub, &ws_enc, true))
+        .sub(t!("Reopen with encoding"), L::Binary, window, cx, move |sub, _, cx| encoding_items(sub, &ws_enc, true, cx))
         .separator()
         .cmd_if(t!("Open containing folder"), L::FolderSearch, a(OpenContainingFolder), has_file)
         .cmd_if(t!("Copy file path"), L::Link, a(CopyFilePath), has_file)
@@ -294,6 +294,7 @@ fn edit_menu(menu: PopupMenu, _ws: &WeakEntity<Workspace>, window: &mut Window, 
         .cmd(t!("Cut"), L::Scissors, a(ed::Cut))
         .cmd(t!("Copy"), L::Copy, a(ed::Copy))
         .cmd(t!("Paste"), L::ClipboardPaste, a(ed::Paste))
+        .cmd(t!("Delete"), L::Trash, a(ed::Delete))
         .separator()
         .cmd(t!("Find"), L::Search, a(Find))
         .cmd(t!("Find next"), L::ArrowDown, a(FindNext))
@@ -356,8 +357,8 @@ fn view_menu(menu: PopupMenu, ws: &WeakEntity<Workspace>, window: &mut Window, c
     .cmd(t!("Unfold all"), L::UnfoldVertical, a(UnfoldAll))
     .separator()
     .sub(t!("Language"), L::FileCode, window, cx, move |sub, _, cx| language_items(sub, &ws_lang, cx))
-    .sub(t!("Encoding"), L::Binary, window, cx, move |sub, _, _| encoding_items(sub, &ws_enc, false))
-    .sub(t!("Line ending"), L::CornerDownLeft, window, cx, move |sub, _, _| eol_items(sub, &ws_eol))
+    .sub(t!("Encoding"), L::Binary, window, cx, move |sub, _, cx| encoding_items(sub, &ws_enc, false, cx))
+    .sub(t!("Line ending"), L::CornerDownLeft, window, cx, move |sub, _, cx| eol_items(sub, &ws_eol, cx))
     .separator()
     .cmd(t!("Command palette"), L::Command, a(CommandPalette))
     .cmd(t!("Full screen"), L::Maximize, a(ToggleFullScreen))
@@ -379,11 +380,17 @@ pub fn language_items(mut sub: PopupMenu, ws: &WeakEntity<Workspace>, cx: &App) 
     sub
 }
 
-pub fn encoding_items(mut sub: PopupMenu, ws: &WeakEntity<Workspace>, reopen: bool) -> PopupMenu {
+/// The active document's encoding and line ending (the lists tick them).
+fn current_format(ws: &WeakEntity<Workspace>, cx: &App) -> Option<(TextEncoding, Eol)> {
+    ws.upgrade().and_then(|w| w.read(cx).active_doc().map(|d| (d.read(cx).encoding, d.read(cx).eol)))
+}
+
+pub fn encoding_items(mut sub: PopupMenu, ws: &WeakEntity<Workspace>, reopen: bool, cx: &App) -> PopupMenu {
     sub = sub.scrollable(true).max_h(px(480.));
+    let current = current_format(ws, cx).map(|(e, _)| e);
     for enc in TextEncoding::choices() {
         let ws = ws.clone();
-        sub = sub.item(PopupMenuItem::new(encoding_label(enc)).on_click(move |_, window, cx| {
+        sub = sub.item(PopupMenuItem::new(encoding_label(enc)).checked(current == Some(enc)).on_click(move |_, window, cx| {
             if let Some(ws) = ws.upgrade() {
                 ws.update(cx, |ws, cx| ws.set_encoding(enc, reopen, window, cx));
             }
@@ -392,10 +399,11 @@ pub fn encoding_items(mut sub: PopupMenu, ws: &WeakEntity<Workspace>, reopen: bo
     sub
 }
 
-pub fn eol_items(mut sub: PopupMenu, ws: &WeakEntity<Workspace>) -> PopupMenu {
+pub fn eol_items(mut sub: PopupMenu, ws: &WeakEntity<Workspace>, cx: &App) -> PopupMenu {
+    let current = current_format(ws, cx).map(|(_, e)| e);
     for eol in Eol::ALL {
         let ws = ws.clone();
-        sub = sub.item(PopupMenuItem::new(eol.display_name()).on_click(move |_, window, cx| {
+        sub = sub.item(PopupMenuItem::new(eol.display_name()).checked(current == Some(eol)).on_click(move |_, window, cx| {
             if let Some(ws) = ws.upgrade() {
                 ws.update(cx, |ws, cx| ws.set_eol(eol, window, cx));
             }
