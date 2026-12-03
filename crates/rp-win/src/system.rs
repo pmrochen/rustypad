@@ -59,12 +59,24 @@ pub fn animations_enabled() -> bool {
     }
 }
 
-/// Opens a folder in the file manager with `file` selected (Explorer; rustyfiles when it is the
-/// default file manager, since it takes over that verb).
+/// Opens a folder in the file manager with `file` selected: in rustyfiles when it is installed
+/// (`rustyfiles.exe --select <file>`: a new tab of its window, which comes to the front, or a new
+/// window when rustyfiles is set to open folders from other programs in one), else in Explorer.
 pub fn reveal(file: &std::path::Path) {
     #[cfg(windows)]
     {
-        let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{}", file.display())).spawn();
+        // (rustyfiles brings its window forward itself: it may, as this program is in front now)
+        allow_foreground();
+        let file = file.to_path_buf();
+        // off the UI thread: finding rustyfiles reads the registry and the disk
+        std::thread::spawn(move || {
+            if let Some(exe) = rustyfiles_exe()
+                && std::process::Command::new(exe).arg("--select").arg(&file).spawn().is_ok()
+            {
+                return;
+            }
+            let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{}", file.display())).spawn();
+        });
     }
     #[cfg(target_os = "macos")]
     {
@@ -75,6 +87,27 @@ pub fn reveal(file: &std::path::Path) {
         if let Some(dir) = file.parent() {
             let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
         }
+    }
+}
+
+/// rustyfiles' program when it is installed (by its setup: Velopack puts it in
+/// `<install folder>\current\rustyfiles.exe`, the folder named by its uninstall entry, by default
+/// `%LOCALAPPDATA%\rustyfiles`). A portable copy is not found.
+pub fn rustyfiles_exe() -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    {
+        use std::path::PathBuf;
+        let registered = windows_registry::CURRENT_USER
+            .open(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\rustyfiles")
+            .and_then(|k| k.get_string("InstallLocation"))
+            .ok()
+            .map(PathBuf::from);
+        let default = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("rustyfiles"));
+        registered.into_iter().chain(default).map(|d| d.join("current").join("rustyfiles.exe")).find(|p| p.is_file())
+    }
+    #[cfg(not(windows))]
+    {
+        None
     }
 }
 

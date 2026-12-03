@@ -39,7 +39,7 @@ Notepad and like rustyfiles**.
 | GPUI | latest upstream gpui-kit (0.11, gpui-pre 0.3.14), **not** rustyfiles' gpui-pre-windows fork |
 | UI languages | 16: en, pl-PL, de-DE, fr-FR, es-ES, it-IT, pt-BR, ru-RU, uk-UA, tr-TR, ja-JP, ko-KR, zh-CN, zh-TW, ar, he-IL |
 | Replacing Notepad | opt-in, both ways: per-user file associations (HKCU) **and** an IFEO `notepad.exe` redirect (elevated helper); both off by default |
-| rustyfiles companion | same look & settings layout; CLI/single-instance hooks so rustyfiles can use rustypad as its editor; same Velopack/update/About setup. No "Match rustyfiles" option: rustypad never reads rustyfiles' settings (removed at the owner's request) |
+| rustyfiles companion | same look & settings layout; CLI/single-instance hooks so rustyfiles can use rustypad as its editor; "Open containing folder" opens the folder in rustyfiles when it is installed (`rustyfiles.exe --select <file>`: a new tab, the file selected), else Explorer; same Velopack/update/About setup. No "Match rustyfiles" option: rustypad never reads rustyfiles' settings (removed at the owner's request) |
 | App icon | graphite notepad sheet with orange `</>` brackets, rustyfiles' palette (`#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) |
 | Defaults | system theme and language; Cascadia Mono; word wrap on; line numbers on; minimap off; Auto Save off; recovery of unsaved text on |
 | Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; code files are checked in comments and strings only. Ports: NSSpellChecker (macOS), Hunspell (Linux) |
@@ -67,10 +67,13 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/editor_view.rs  editor + minimap + preview; minimap.rs, preview.rs
   src/find_bar.rs     find/replace bar (match case, whole word, regex), match highlights
   src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu)
-  src/ctx_menu.rs     the editor's right-click menu, drawn in the window like rustyfiles' modern menu
-                      (quick icon row, icon rows, a submenu; background from Popup menu material)
-  src/menus.rs        Notepad menu bar (menus open on hover once one is open; icons on every item) with
-                      rustyfiles-style toolbar buttons, tab context menu; status_bar.rs; palette.rs (Ctrl+Shift+P)
+  src/ctx_menu.rs     the app's menus, drawn in the window like rustyfiles' modern menu (its sizes): the
+                      editor's right-click menu (quick icon row), the menu bar's File/Edit/View, the
+                      status bar's lists and the tab's right-click menu (icon rows, submenus, ticks,
+                      scrolling, keys; background from Popup menu material)
+  src/menus.rs        Notepad menu bar (menus open on hover once one is open) and the items of its menus,
+                      rustyfiles-style toolbar buttons, the lists shared with the status bar, tab context
+                      menu; status_bar.rs; palette.rs (Ctrl+Shift+P)
   src/settings_view.rs  the Settings page (cards, rustyfiles style) incl. keyboard shortcut editor
   src/settings.rs     settings global: get / update (saves + applies) / update_quiet
   src/theme.rs        Palette (rustyfiles' Fluent values), backdrop, gpui-component theme sync
@@ -152,7 +155,8 @@ a separate single-instance group.
 2. Commit, then tag `vX.Y.Z` (a hyphen, e.g. `v0.2.0-beta.1`, makes a beta = GitHub pre-release).
 3. Pushing the tag runs `.github/workflows/release.yml`: builds x64 and ARM64, packs with Velopack
    (`vpk`, version pinned to the `velopack` crate), publishes Setup.exe, the portable zip and the
-   update packages to the GitHub release. ARM64 is its own Velopack channel (`win-arm64`).
+   update packages to the GitHub release. Each architecture is its own Velopack channel (`win-x64`,
+   `win-arm64`; x64 was the unnamed `win` channel up to 0.3.0, whose copies don't see later releases).
 4. Installed copies check 30 s after start and every 2 h, download in the background, and apply at
    the next start or via About › Restart and update.
 

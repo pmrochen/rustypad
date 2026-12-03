@@ -92,13 +92,15 @@ pub struct Workspace {
     pub find: Entity<crate::find_bar::FindBar>,
     /// The zoom slider of the status bar (it follows the zoom however it is changed).
     pub zoom_slider: Entity<SliderState>,
-    /// The menu bar's open menu (File, Edit, View: 0, 1, 2) and its popup; see `menus::set_menu`.
+    /// The menu bar's open menu (File, Edit, View: 0, 1, 2); see `menus::set_menu`.
     pub menu_open: Option<usize>,
-    pub menu_popup: Option<Entity<gpui_kit::component::menu::PopupMenu>>,
-    pub menu_dismiss: Option<Subscription>,
-    /// What had the focus before a menu opened, to get it back when the menus close.
-    pub menu_return_focus: Option<FocusHandle>,
-    /// The editor's right-click menu, while it is open (`ctx_menu`).
+    /// Bumped by every `menus::set_menu`: a menu built for an older request is not shown.
+    pub menu_gen: u64,
+    /// Where the menu bar's buttons are (a menu drops from under its button).
+    pub menu_anchors: std::rc::Rc<std::cell::Cell<[Bounds<Pixels>; 3]>>,
+    /// Where the status bar's lists are (indentation, language, line ending, encoding).
+    pub status_anchors: std::rc::Rc<std::cell::Cell<[Bounds<Pixels>; 4]>>,
+    /// The open menu (`ctx_menu`): the editor's right-click menu or one of the menu bar's.
     context_menu: Option<Entity<crate::ctx_menu::ContextMenu>>,
     context_menu_dismiss: Option<Subscription>,
     /// The last time each document was checked for outside changes.
@@ -145,9 +147,9 @@ impl Workspace {
             find: cx.new(|cx| crate::find_bar::FindBar::new(window, cx)),
             zoom_slider,
             menu_open: None,
-            menu_popup: None,
-            menu_dismiss: None,
-            menu_return_focus: None,
+            menu_gen: 0,
+            menu_anchors: Default::default(),
+            status_anchors: Default::default(),
             context_menu: None,
             context_menu_dismiss: None,
             disk_prompt_open: false,
@@ -936,12 +938,32 @@ impl Workspace {
         });
     }
 
-    /// Shows the editor's right-click menu (replacing one that is open) until it is dismissed.
-    pub fn show_context_menu(&mut self, menu: Entity<crate::ctx_menu::ContextMenu>, window: &mut Window, cx: &mut Context<Self>) {
-        self.context_menu_dismiss = Some(cx.subscribe_in(&menu, window, |this, menu, _: &DismissEvent, _, cx| {
+    /// The open menu, if any (its focus to give back is passed on to a menu that replaces it).
+    pub fn open_menu(&self) -> Option<&Entity<crate::ctx_menu::ContextMenu>> {
+        self.context_menu.as_ref()
+    }
+
+    /// Shows a menu (replacing one that is open) until it is dismissed. `bar`: the menu bar's menu
+    /// it is, whose button stays pressed meanwhile.
+    pub fn show_context_menu(
+        &mut self,
+        menu: Entity<crate::ctx_menu::ContextMenu>,
+        bar: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let generation = self.menu_gen;
+        if bar.is_none() {
+            self.menu_open = None;
+        }
+        self.context_menu_dismiss = Some(cx.subscribe_in(&menu, window, move |this, menu, _: &DismissEvent, _, cx| {
             if this.context_menu.as_ref() == Some(menu) {
                 this.context_menu = None;
                 this.context_menu_dismiss = None;
+                // (unless another menu of the bar was asked for meanwhile)
+                if this.menu_gen == generation {
+                    this.menu_open = None;
+                }
                 cx.notify();
             }
         }));
@@ -970,6 +992,7 @@ impl Workspace {
     fn render_titlebar(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = crate::settings::get(cx).clone();
         let h = if s.compact_window { theme::TITLEBAR_H_COMPACT } else { theme::TITLEBAR_H };
+        let menu_closed = self.context_menu.is_none();
         let mut tabs = h_flex()
             .id("tabs")
             .flex_shrink(1.)
@@ -1023,7 +1046,8 @@ impl Workspace {
                 .when(!active, |d| d.text_color(p.text_secondary).hover(|st| st.bg(p.hover)))
                 .child(Icon::new(icon).size(px(14.)).flex_shrink_0().text_color(if active { p.accent } else { p.text_secondary }))
                 .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title.clone()))
-                .when_some(path.map(|p| p.display().to_string()), |d, path| {
+                // (no tooltip over an open menu, as in rustyfiles)
+                .when_some(path.filter(|_| menu_closed).map(|p| p.display().to_string()), |d, path| {
                     d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(path.clone()).build(w, cx))
                 })
                 .child(

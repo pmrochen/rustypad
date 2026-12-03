@@ -34,7 +34,7 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
 
 ## Install
 
-Download `rustypad-win-Setup.exe` (x64) or `rustypad-win-arm64-Setup.exe` (ARM64) from the
+Download `rustypad-win-x64-Setup.exe` (x64) or `rustypad-win-arm64-Setup.exe` (ARM64) from the
 [releases](https://github.com/pmrochen/rustypad/releases), or the portable zip.
 
 ## Command line
