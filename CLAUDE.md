@@ -66,7 +66,7 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/document.rs     one document: EditorState + path/encoding/EOL/dirty, markers, recovery, reload
   src/editor_view.rs  editor + minimap + preview; minimap.rs, preview.rs
   src/find_bar.rs     find/replace bar (match case, whole word, regex), match highlights
-  src/spelling.rs     dictionary choice, wavy underlines, the editor's right-click menu with suggestions
+  src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu)
   src/ctx_menu.rs     the editor's right-click menu, drawn in the window like rustyfiles' modern menu
                       (quick icon row, icon rows, a submenu; background from Popup menu material)
   src/menus.rs        Notepad menu bar (menus open on hover once one is open; icons on every item) with
