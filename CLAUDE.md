@@ -170,17 +170,23 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   rustyfiles draws each menu level in a popup window with its own backdrop (Mica, Acrylic…); upstream
   GPUI has no native popups on Windows (`WindowKind::AnchoredPopup` is rejected), so rustypad's menus
   are drawn inside the window and "Popup menu material" shows each material's solid fallback colour
-  (`theme::menu_bg`); (2) the accesskit panic below needs a GPUI with accesskit 0.35+.
+  (`theme::menu_bg`). (The accesskit panic below is not a reason: neither GPUI nor the fork fixes it.)
 - Per-document right-to-left reading order (Notepad's Ctrl+Right Shift) is not available: the
   editor aligns RTL paragraphs automatically, and the UI mirrors for Arabic and Hebrew. Long wrapped
   Arabic/Hebrew lines are misplaced by GPUI's Linux text backend; check the Windows rendering.
 - Printing is not implemented.
-- accesskit 0.34 (pulled in by gpui-pre-windows) can panic on a UI Automation thread while a window
-  closes: `accesskit_windows` `util.rs` `client_top_left` unwraps `ClientToScreen`, which fails once
-  the window is gone, when an automation client (screen reader, test driver) asks for an element's
-  position at that moment. Seen after "Don't save" in about half of the runs; the process still
-  exits in under 55 ms, after the session is saved. Fixing it means accesskit 0.35+, i.e. patching
-  GPUI: left for now (owner's call, December 2026).
+- AccessKit's Windows adapter (`accesskit_windows`, 0.34 through gpui-pre-windows 0.3.14) can panic
+  on a UI Automation thread while a window closes: `util.rs` `client_top_left` unwraps
+  `ClientToScreen`, which fails once the window is gone, when an automation client (screen reader,
+  test driver) asks for an element's position at that moment. Seen after "Don't save" in about half
+  of the runs; the process still exits in under 55 ms, after the session is saved. The unwrap is on
+  purpose (its comment: "an unexpected condition, so we should fail loudly") and is still there in
+  0.35.3 (2026-12-06) and on AccessKit's main; no issue about it was filed there (checked December
+  2026). So a newer GPUI does not fix it (gpui-pre 0.3.15 takes `accesskit_windows` ^0.35.2), and
+  neither does rustyfiles' fork (still 0.34). Ways out: report it to AccessKit (a fix released as a
+  0.35.x patch reaches rustypad by `cargo update` once it is on gpui-pre >= 0.3.15), or vendor
+  `accesskit_windows` with that line made to fall back instead of panicking (`[patch.crates-io]`, as
+  rustyfiles vendors Velopack). Left for now (owner's call, December 2026).
 - Testing the UI on Windows from a script: when the desktop is locked, SendInput and screen capture
   are refused, but UI Automation still works. The app exposes its tree (title-bar Close, menu bar,
   menu items, the editor); the save prompt is a native task dialog whose buttons are UIA-invokable;
