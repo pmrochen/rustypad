@@ -58,7 +58,8 @@ crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings
                  spelling helpers (prose ranges, words to skip)
 crates/rp-win    Windows integration with the same API everywhere (stubs off Windows): tray,
                  file associations, Notepad (IFEO) redirect, start with Windows, accent/version,
-                 spell checking (ISpellChecker on its own COM thread)
+                 spell checking (ISpellChecker on its own COM thread), the menus' popup windows
+                 (no activation on click, rounded corners, Mica / Mica Alt / Acrylic backdrop)
 crates/rp-app    the GPUI app (binary `rustypad`)
   src/lib.rs          start-up order: Velopack hooks → elevated helper → single instance → GPUI
   src/app.rs          windows, session saving, settings side effects, quit/background
@@ -67,10 +68,12 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/editor_view.rs  editor + minimap + preview; minimap.rs, preview.rs
   src/find_bar.rs     find/replace bar (match case, whole word, regex), match highlights
   src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu)
-  src/ctx_menu.rs     the app's menus, drawn in the window like rustyfiles' modern menu (its sizes): the
-                      editor's right-click menu (quick icon row), the menu bar's File/Edit/View, the
-                      status bar's lists and the tab's right-click menu (icon rows, submenus, ticks,
-                      scrolling, keys; background from Popup menu material)
+  src/ctx_menu.rs     the app's menus, like rustyfiles' modern menu (its sizes): the editor's right-click
+                      menu (quick icon row), the menu bar's File/Edit/View, the status bar's lists and
+                      the tab's right-click menu (icon rows, submenus, ticks, scrolling, keys). On
+                      Windows each level is a popup window (`MenuLevel`, material from Popup menu
+                      material via rp_win::popup); elsewhere drawn in the window. RUSTYPAD_POPUP_MENUS=0/1
+                      overrides (1 runs the popup path on Linux too)
   src/menus.rs        Notepad menu bar (menus open on hover once one is open) and the items of its menus,
                       rustyfiles-style toolbar buttons, the lists shared with the status bar, tab context
                       menu; status_bar.rs; palette.rs (Ctrl+Shift+P)
@@ -165,12 +168,22 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
 
 ## Known gaps / next steps
 
-- **Switching to rustyfiles' patched GPUI fork** (`gpui-pre-windows`) is to be discussed with the owner
-  after the next tagged release. Reasons collected so far: (1) menus with their own material —
-  rustyfiles draws each menu level in a popup window with its own backdrop (Mica, Acrylic…); upstream
-  GPUI has no native popups on Windows (`WindowKind::AnchoredPopup` is rejected), so rustypad's menus
-  are drawn inside the window and "Popup menu material" shows each material's solid fallback colour
-  (`theme::menu_bg`). (The accesskit panic below is not a reason: neither GPUI nor the fork fixes it.)
+- **GPUI fork: not planned** (owner, December 2026). rustyfiles' `gpui-pre-windows` fork is pinned to
+  gpui-pre 0.3.11 (rustypad: 0.3.14; upstream ships weekly). Its fixes upstream still lacks (on-demand
+  frames for idle CPU, the drop-target leak of user-closed windows, right-to-left glyph runs on
+  Windows, smooth-scroll stutter, lost caption-button clicks) would be the reason to fork later; a
+  fork would go in `vendor/gpui-pre-windows` with `[patch.crates-io]`.
+- **Menus as popup windows (prototype, December 2026)**, to be verified on Windows: upstream's
+  `WindowKind::PopUp` windows (no native anchored popups on Windows), one per level, made by
+  `ctx_menu::sync_popups` outside the menu's updates (`open_window` draws at once). `rp_win::popup`
+  subclasses each to answer `WM_MOUSEACTIVATE` with `MA_NOACTIVATE` (GPUI answers `MA_ACTIVATE`, which
+  would take the focus and the active look from the main window), sets small rounded corners and the
+  backdrop (GPUI is asked for Mica so it draws a transparent background). The main window keeps the
+  keyboard and the click-away; another app taking the focus closes the menu. Check: placement
+  (`window.bounds().origin` is the client area's screen origin), a second monitor of another DPI
+  (upstream places such windows wrong: zed PR 65002 is open), speed of opening a level, tooltips
+  clipped to the popup, the 1 px system border (removed upstream after 0.3.15, zed PR 66680). If it
+  falls short, set the default in `ctx_menu::popup_menus` to false: the in-window menus stay as they were.
 - Per-document right-to-left reading order (Notepad's Ctrl+Right Shift) is not available: the
   editor aligns RTL paragraphs automatically, and the UI mirrors for Arabic and Hebrew. Long wrapped
   Arabic/Hebrew lines are misplaced by GPUI's Linux text backend; check the Windows rendering.

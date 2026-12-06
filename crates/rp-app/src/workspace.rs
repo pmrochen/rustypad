@@ -956,6 +956,10 @@ impl Workspace {
         if bar.is_none() {
             self.menu_open = None;
         }
+        // (a menu that is replaced takes its popup windows with it)
+        if let Some(old) = self.context_menu.take() {
+            old.update(cx, |m, cx| m.dispose(cx));
+        }
         self.context_menu_dismiss = Some(cx.subscribe_in(&menu, window, move |this, menu, _: &DismissEvent, _, cx| {
             if this.context_menu.as_ref() == Some(menu) {
                 this.context_menu = None;

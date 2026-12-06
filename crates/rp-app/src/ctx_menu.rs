@@ -3,11 +3,13 @@
 //! bar's File, Edit and View, and the status bar's lists. Rows of icon, label and shortcut, with cascading submenus; an item
 //! that is on shows a tick in place of its icon; a level taller than the window scrolls.
 //!
-//! It is drawn inside the window: a layer the workspace paints over everything, with the panels
-//! placed by `layout` (rustyfiles' in-window fallback does the same). rustyfiles puts each level in
-//! a popup window of its own instead, which is what lets its menus have their own material; that
-//! needs rustyfiles' patched GPUI (upstream GPUI has no native popups on Windows), so for now the
-//! background is the material's solid colour (`theme::menu_bg`).
+//! Two ways to show it. On Windows each level is a popup window of its own (`MenuLevel`, GPUI's
+//! `WindowKind::PopUp`), as rustyfiles does it: the menu can reach past the window, and has its own
+//! material (Mica, Mica Alt, Acrylic; `rp_win::popup` sets it, and keeps a click in the popup from
+//! taking the focus). Elsewhere, or with `RUSTYPAD_POPUP_MENUS=0`, the levels are drawn inside the
+//! window, over everything, in the material's solid colour (`theme::menu_bg`). Either way a layer
+//! over the window the menu belongs to (`ContextMenu`'s own view) keeps the keyboard and closes
+//! the menu on a click elsewhere, and `layout` places the levels.
 //!
 //! The editor still handles the right click itself (it moves the cursor there unless the click is
 //! inside the selection, and keeps the selection painted while the menu has the focus); its own
@@ -95,9 +97,41 @@ pub struct ContextMenu {
     focus: FocusHandle,
     /// The focus before the menu opened, given back when it closes.
     restore: Option<FocusHandle>,
+    /// The window the menu belongs to (its keys, its actions), and where its client area is on the
+    /// screen: the popups are placed from there.
+    main: AnyWindowHandle,
+    origin: Point<Pixels>,
+    /// The room the levels may use, in the main window's coordinates: its own area, or with popups
+    /// the whole display.
+    area: Bounds<Pixels>,
+    display: Option<DisplayId>,
+    dark: bool,
+    /// The levels are popup windows (see the module's notes).
+    popup: bool,
+    popups: Vec<Popup>,
+    closed: bool,
+    _activation: Subscription,
 }
 
 impl EventEmitter<DismissEvent> for ContextMenu {}
+
+/// A level's popup window, and what it was made for (a level that changes gets a new window).
+struct Popup {
+    lv: usize,
+    open: Option<usize>,
+    bounds: Bounds<Pixels>,
+    handle: WindowHandle<MenuLevel>,
+}
+
+/// Menus as popup windows: on Windows, unless `RUSTYPAD_POPUP_MENUS=0`; elsewhere only with
+/// `RUSTYPAD_POPUP_MENUS=1` (to try them).
+fn popup_menus() -> bool {
+    match std::env::var("RUSTYPAD_POPUP_MENUS").as_deref() {
+        Ok("1") => true,
+        Ok("0") => false,
+        _ => cfg!(windows),
+    }
+}
 
 impl ContextMenu {
     /// `restore`: the focus to give back on closing (what had it before the first of the menus that
@@ -115,7 +149,58 @@ impl ContextMenu {
         // (taken at once: the editor sees it and keeps its selection painted while the menu is open)
         focus.focus(window, cx);
         let scroll = [ScrollHandle::new(), ScrollHandle::new()];
-        Self { quick, items, pos, anchor, scroll, open: None, hl: None, hover_gen: 0, focus, restore }
+        let popup = popup_menus();
+        let origin = window.bounds().origin;
+        let display = window.display(cx);
+        // the window's own area, or with popups the display it is on (in the window's coordinates)
+        let area = match display.as_ref().filter(|_| popup) {
+            Some(d) => {
+                let b = d.bounds();
+                Bounds::new(point(b.origin.x - origin.x, b.origin.y - origin.y), b.size)
+            }
+            None => Bounds::new(Point::default(), window.viewport_size()),
+        };
+        // another program taking the focus (a click outside the app, Alt+Tab) closes the menu
+        let activation = cx.observe_window_activation(window, |m, window, cx| {
+            if !window.is_window_active() {
+                m.close(window, cx);
+            }
+        });
+        Self {
+            quick,
+            items,
+            pos,
+            anchor,
+            scroll,
+            open: None,
+            hl: None,
+            hover_gen: 0,
+            focus,
+            restore,
+            main: window.window_handle(),
+            origin,
+            area,
+            display: display.map(|d| d.id()),
+            dark: Palette::for_window(window, cx).dark,
+            popup,
+            popups: Vec::new(),
+            closed: false,
+            _activation: activation,
+        }
+    }
+
+    /// Takes the menu's popup windows away (the menu is closing, or another replaces it).
+    pub fn dispose(&mut self, cx: &mut Context<Self>) {
+        self.closed = true;
+        let handles: Vec<_> = self.popups.drain(..).map(|p| p.handle).collect();
+        if !handles.is_empty() {
+            // (not from inside this update: a window's removal may reach back here)
+            cx.defer(move |cx| {
+                for h in handles {
+                    let _ = h.update(cx, |_, window, _| window.remove_window());
+                }
+            });
+        }
     }
 
     pub fn restore_focus(&self) -> Option<FocusHandle> {
@@ -140,6 +225,10 @@ impl ContextMenu {
     }
 
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.closed {
+            return;
+        }
+        self.dispose(cx);
         if let Some(f) = self.restore.take() {
             f.focus(window, cx);
         }
@@ -261,18 +350,21 @@ impl ContextMenu {
     /// Where each level stands, as (left, top, height shown, height of all its rows): the first at
     /// the pointer, or under its menu bar button, moved in to stay inside the window; its submenu
     /// beside its row. A level taller than the room it has is shown shorter and scrolls.
-    fn layout(&self, viewport: Size<Pixels>) -> Vec<(f32, f32, f32, f32)> {
-        let (vw, vh) = (f32::from(viewport.width), f32::from(viewport.height));
+    fn layout(&self, area: Bounds<Pixels>) -> Vec<(f32, f32, f32, f32)> {
+        // (the room's edges: 0 to vw / vh for the window, the display's for popups)
+        let (ax, ay) = (f32::from(area.origin.x), f32::from(area.origin.y));
+        let (vw, vh) = (ax + f32::from(area.size.width), ay + f32::from(area.size.height));
+        let (edge_x, edge_y) = (ax + EDGE, ay + EDGE);
         let rtl = crate::i18n::rtl();
         let full0 = level_h(&self.items, !self.quick.is_empty());
         let (x0, y0, h0) = match &self.anchor {
             Some(anchor) => {
                 let a = anchor.bounds;
                 let x = if rtl { f32::from(a.right()) - MENU_W } else { f32::from(a.left()) };
-                let x = x.clamp(EDGE, (vw - EDGE - MENU_W).max(EDGE));
+                let x = x.clamp(edge_x, (vw - EDGE - MENU_W).max(edge_x));
                 if anchor.above {
                     let bottom = f32::from(a.top()) - 2.;
-                    let h = full0.min(bottom - EDGE);
+                    let h = full0.min(bottom - edge_y);
                     (x, bottom - h, h)
                 } else {
                     let y = f32::from(a.bottom()) + 2.;
@@ -286,13 +378,13 @@ impl ContextMenu {
                 if x + MENU_W > vw - EDGE {
                     x = px0 - MENU_W;
                 }
-                if x < EDGE {
-                    x = if rtl { px0 } else { EDGE };
+                if x < edge_x {
+                    x = if rtl { px0 } else { edge_x };
                 }
-                let h = full0.min(vh - 2. * EDGE);
+                let h = full0.min(vh - edge_y - EDGE);
                 let mut y = py0;
                 if y + h > vh - EDGE {
-                    y = (py0 - h).max(EDGE);
+                    y = (py0 - h).max(edge_y);
                 }
                 (x, y, h)
             }
@@ -302,24 +394,24 @@ impl ContextMenu {
             && let Some(Item::Sub { items, .. }) = self.items.get(ix)
         {
             let full1 = level_h(items, false);
-            let h1 = full1.min(vh - 2. * EDGE);
+            let h1 = full1.min(vh - edge_y - EDGE);
             let (right, left) = (x0 + MENU_W - PAD, x0 - MENU_W + PAD);
             let mut x1 = if rtl { left } else { right };
-            if x1 + MENU_W > vw - EDGE || x1 < EDGE {
+            if x1 + MENU_W > vw - EDGE || x1 < edge_x {
                 x1 = if rtl { right } else { left };
             }
             // (beside its row where the first level has scrolled to)
             let scrolled = f32::from(self.scroll[0].offset().y);
             let mut y1 = y0 + row_top(&self.items, ix, !self.quick.is_empty()) - PAD + scrolled;
             if y1 + h1 > vh - EDGE {
-                y1 = (vh - EDGE - h1).max(EDGE);
+                y1 = (vh - EDGE - h1).max(edge_y);
             }
             out.push((x1, y1, h1, full1));
         }
         out
     }
 
-    fn render_quick(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn render_quick(&self, me: &Entity<Self>, via: Option<AnyWindowHandle>, p: &Palette) -> AnyElement {
         let mut row = crate::i18n::row().h(px(QUICK_H - 1.)).px_1().gap_1().items_center();
         for (i, q) in self.quick.iter().enumerate() {
             let tip = q.tip.clone();
@@ -340,9 +432,10 @@ impl ContextMenu {
                         gpui_kit::component::tooltip::Tooltip::new(tip.clone()).action(action.as_ref(), Some("Input")).build(window, cx)
                     })
                     .when(q.enabled, |d| {
-                        d.hover(move |s| s.bg(hover))
-                            .active(move |s| s.bg(pressed))
-                            .on_click(cx.listener(move |m, _, window, cx| m.run(run.clone(), window, cx)))
+                        d.hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed)).on_click({
+                            let act = on_menu(me, via, move |m, window, cx| m.run(run.clone(), window, cx));
+                            move |_, window, cx| act(window, cx)
+                        })
                     })
                     .child(Icon::new(q.icon).size(px(16.))),
             );
@@ -351,7 +444,7 @@ impl ContextMenu {
         v_flex().child(row).child(div().h(px(1.)).mx(px(-PAD)).bg(p.divider)).into_any_element()
     }
 
-    fn render_row(&self, lv: usize, ix: usize, item: &Item, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn render_row(&self, me: &Entity<Self>, via: Option<AnyWindowHandle>, lv: usize, ix: usize, item: &Item, p: &Palette) -> AnyElement {
         let (label, icon, checked, enabled, hint, sub) = match item {
             Item::Separator => {
                 return div()
@@ -389,12 +482,18 @@ impl ContextMenu {
             .rounded(px(4.))
             .when(highlighted && enabled, |d| d.bg(hover))
             .when(enabled, |d| d.active(move |s| s.bg(pressed)))
-            .on_hover(cx.listener(move |m, on: &bool, _, cx| {
-                if *on {
-                    m.hover(lv, ix, cx)
+            .on_hover({
+                let me = me.clone();
+                move |on: &bool, _, cx| {
+                    if *on {
+                        me.update(cx, |m, cx| m.hover(lv, ix, cx));
+                    }
                 }
-            }))
-            .when(enabled, |d| d.on_click(cx.listener(move |m, _, window, cx| m.activate(lv, ix, window, cx))))
+            })
+            .when(enabled, |d| {
+                let act = on_menu(me, via, move |m, window, cx| m.activate(lv, ix, window, cx));
+                d.on_click(move |_, window, cx| act(window, cx))
+            })
             .child(
                 crate::i18n::row()
                     .h_full()
@@ -422,61 +521,75 @@ impl ContextMenu {
     }
 }
 
+impl ContextMenu {
+    /// A level's contents: the row of buttons (first level), then the rows, scrolling when the
+    /// level is taller than its room. `via`: the main window, when this is drawn in a popup.
+    fn panel(&self, me: &Entity<Self>, via: Option<AnyWindowHandle>, lv: usize, h: f32, full: f32, p: &Palette) -> Div {
+        let quick = lv == 0 && !self.quick.is_empty();
+        let rows: Vec<AnyElement> = self.level(lv).iter().enumerate().map(|(ix, item)| self.render_row(me, via, lv, ix, item, p)).collect();
+        // a level taller than its room scrolls (Language, Encoding), with a scrollbar
+        let list: AnyElement = if full > h + 0.5 {
+            let list_h = h - 2. * PAD - if quick { QUICK_H } else { 0. } - 2.;
+            let handle = self.scroll[lv].clone();
+            v_flex()
+                .id(("cm-list", lv))
+                .h(px(list_h))
+                .overflow_y_scroll()
+                .track_scroll(&handle)
+                .vertical_scrollbar(&handle)
+                .children(rows)
+                .into_any_element()
+        } else {
+            v_flex().children(rows).into_any_element()
+        };
+        v_flex().w_full().px(px(PAD)).py(px(PAD)).when(quick, |d| d.child(self.render_quick(me, via, p))).child(list)
+    }
+}
+
 impl Render for ContextMenu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window, cx);
-        let bg = theme::menu_bg(&p, cx);
-        let animate = theme::animate(cx);
-        let rects = self.layout(window.viewport_size());
+        let me = cx.entity();
         let mut panels = Vec::new();
-        for (lv, (x, y, h, full)) in rects.into_iter().enumerate() {
-            let quick = lv == 0 && !self.quick.is_empty();
-            let rows: Vec<AnyElement> = self.level(lv).iter().enumerate().map(|(ix, item)| self.render_row(lv, ix, item, &p, cx)).collect();
-            // a level taller than its room scrolls (Language, Encoding), with a scrollbar
-            let list: AnyElement = if full > h + 0.5 {
-                let list_h = h - 2. * PAD - if quick { QUICK_H } else { 0. } - 2.;
-                let handle = self.scroll[lv].clone();
-                v_flex()
-                    .id(("cm-list", lv))
-                    .h(px(list_h))
-                    .overflow_y_scroll()
-                    .track_scroll(&handle)
-                    .vertical_scrollbar(&handle)
-                    .children(rows)
-                    .into_any_element()
-            } else {
-                v_flex().children(rows).into_any_element()
-            };
-            let panel = div()
-                .id(("cm-panel", lv))
-                .absolute()
-                .left(px(x))
-                .top(px(y))
-                .w(px(MENU_W))
-                .rounded(theme::RADIUS)
-                .bg(bg)
-                .border_1()
-                .border_color(p.border)
-                .shadow_lg()
-                .text_color(p.text)
-                .occlude()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                // (scrolling a menu does not close it, as scrolling elsewhere does)
-                .on_scroll(|_, _, cx| cx.stop_propagation())
-                .child(v_flex().w_full().px(px(PAD)).py(px(PAD)).when(quick, |d| d.child(self.render_quick(&p, cx))).child(list));
-            // Fluent's flyout entrance: a short fade with a few pixels of drop (none with animations off)
-            panels.push(if animate {
-                panel
-                    .with_animation(
-                        ("cm-in", lv),
-                        Animation::new(Duration::from_millis(140)).with_easing(ease_out_quint()),
-                        move |el, t| el.opacity(t).top(px(y - 6. * (1. - t))),
-                    )
-                    .into_any_element()
-            } else {
-                panel.into_any_element()
-            });
+        if self.popup {
+            // the levels are windows of their own: made, moved and closed to match, after this
+            let me = me.clone();
+            cx.defer(move |cx| sync_popups(&me, cx));
+        } else {
+            let bg = theme::menu_bg(&p, cx);
+            let animate = theme::animate(cx);
+            for (lv, (x, y, h, full)) in self.layout(self.area).into_iter().enumerate() {
+                let panel = div()
+                    .id(("cm-panel", lv))
+                    .absolute()
+                    .left(px(x))
+                    .top(px(y))
+                    .w(px(MENU_W))
+                    .rounded(theme::RADIUS)
+                    .bg(bg)
+                    .border_1()
+                    .border_color(p.border)
+                    .shadow_lg()
+                    .text_color(p.text)
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                    // (scrolling a menu does not close it, as scrolling elsewhere does)
+                    .on_scroll(|_, _, cx| cx.stop_propagation())
+                    .child(self.panel(&me, None, lv, h, full, &p));
+                // Fluent's flyout entrance: a short fade with a few pixels of drop (none with animations off)
+                panels.push(if animate {
+                    panel
+                        .with_animation(
+                            ("cm-in", lv),
+                            Animation::new(Duration::from_millis(140)).with_easing(ease_out_quint()),
+                            move |el, t| el.opacity(t).top(px(y - 6. * (1. - t))),
+                        )
+                        .into_any_element()
+                } else {
+                    panel.into_any_element()
+                });
+            }
         }
         div()
             .id("cm-layer")
@@ -500,6 +613,159 @@ impl Render for ContextMenu {
             .on_scroll(cx.listener(|m, _, window, cx| m.close(window, cx)))
             .children(panels)
     }
+}
+
+/// What a row or a button does, run on the menu with the main window: a popup's own events come
+/// with the popup's window, but the menu's focus and its actions belong to the main one.
+fn on_menu(
+    me: &Entity<ContextMenu>,
+    via: Option<AnyWindowHandle>,
+    f: impl Fn(&mut ContextMenu, &mut Window, &mut Context<ContextMenu>) + 'static,
+) -> impl Fn(&mut Window, &mut App) + 'static {
+    let me = me.clone();
+    let f = Rc::new(f);
+    move |window, cx| match via {
+        Some(main) => {
+            let (me, f) = (me.clone(), f.clone());
+            let _ = main.update(cx, move |_, window, cx| me.update(cx, |m, cx| f(m, window, cx)));
+        }
+        None => me.update(cx, |m, cx| f(m, window, cx)),
+    }
+}
+
+/// One level of a menu in a popup window of its own.
+pub struct MenuLevel {
+    menu: WeakEntity<ContextMenu>,
+    lv: usize,
+    /// The background shows the window's material (else the menu's solid colour).
+    material: bool,
+    _observe: Option<Subscription>,
+}
+
+impl Render for MenuLevel {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(me) = self.menu.upgrade() else { return div() };
+        let p = Palette::for_window(window, cx);
+        let bg = if self.material { gpui_kit::transparent_black() } else { theme::menu_bg(&p, cx) };
+        let m = me.read(cx);
+        let Some(&(_, _, h, full)) = m.layout(m.area).get(self.lv) else { return div() };
+        // (the window is the panel: Windows draws its rounded corners, border and shadow)
+        div().size_full().bg(bg).text_color(p.text).font_family(crate::workspace::ui_font()).child(m.panel(
+            &me,
+            Some(m.main),
+            self.lv,
+            h,
+            full,
+            &p,
+        ))
+    }
+}
+
+/// The look of the menus' popup windows: GPUI's background, the material, and whether the
+/// background is the material (else the solid colour, where Windows has no materials).
+fn popup_look(cx: &App) -> (WindowBackgroundAppearance, rp_win::popup::Backdrop, bool) {
+    use rp_core::settings::{MenuMaterial, ThemePref};
+    use rp_win::popup::Backdrop;
+    let s = crate::settings::get(cx);
+    if !cfg!(windows) || !theme::materials_available() || s.theme == ThemePref::Black {
+        return (WindowBackgroundAppearance::Opaque, Backdrop::Keep, false);
+    }
+    // (GPUI is asked for Mica, which makes it draw a transparent background; `rp_win::popup` then
+    // sets the backdrop asked for)
+    match s.menu_material {
+        MenuMaterial::Solid => (WindowBackgroundAppearance::Opaque, Backdrop::Keep, false),
+        MenuMaterial::Mica => (WindowBackgroundAppearance::MicaBackdrop, Backdrop::Mica, true),
+        MenuMaterial::MicaAlt => (WindowBackgroundAppearance::MicaBackdrop, Backdrop::MicaAlt, true),
+        MenuMaterial::Automatic | MenuMaterial::Acrylic => (WindowBackgroundAppearance::MicaBackdrop, Backdrop::Acrylic, true),
+    }
+}
+
+/// Makes, keeps or closes the popup windows of a menu's levels to match its layout (the submenu
+/// open now, the level's place). Run outside the menu's updates: a new window draws at once and
+/// reads the menu.
+fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
+    let (want, display, dark) = {
+        let m = me.read(cx);
+        if m.closed || !m.popup {
+            return;
+        }
+        let want: Vec<(usize, Option<usize>, Bounds<Pixels>)> = m
+            .layout(m.area)
+            .into_iter()
+            .enumerate()
+            .map(|(lv, (x, y, h, _))| {
+                let origin = point(m.origin.x + px(x), m.origin.y + px(y));
+                (lv, if lv == 1 { m.open } else { None }, Bounds::new(origin, size(px(MENU_W), px(h))))
+            })
+            .collect();
+        (want, m.display, m.dark)
+    };
+    let old = me.update(cx, |m, _| std::mem::take(&mut m.popups));
+    let mut keep = Vec::new();
+    for p in old {
+        if want.iter().any(|w| w.0 == p.lv && w.1 == p.open && w.2 == p.bounds) {
+            keep.push(p);
+        } else {
+            let _ = p.handle.update(cx, |_, window, _| window.remove_window());
+        }
+    }
+    let (background, backdrop, material) = popup_look(cx);
+    for (lv, open, bounds) in want {
+        if keep.iter().any(|p| p.lv == lv) {
+            continue;
+        }
+        let menu = me.downgrade();
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: None,
+            // (shown without taking the focus: the main window keeps the keyboard)
+            focus: false,
+            show: true,
+            kind: WindowKind::PopUp,
+            is_movable: false,
+            is_resizable: false,
+            is_minimizable: false,
+            display_id: display,
+            window_background: background,
+            ..Default::default()
+        };
+        let made = cx.open_window(options, |window, cx| {
+            native_popup(window, backdrop, dark);
+            cx.new(|cx| {
+                let observe = menu.upgrade().map(|m| cx.observe(&m, |_, _, cx| cx.notify()));
+                MenuLevel { menu, lv, material, _observe: observe }
+            })
+        });
+        match made {
+            Ok(handle) => keep.push(Popup { lv, open, bounds, handle }),
+            Err(e) => log::warn!("menu popup window: {e:#}"),
+        }
+    }
+    // (closed meanwhile: what was made goes too)
+    let closed = me.read(cx).closed;
+    if closed {
+        for p in keep {
+            let _ = p.handle.update(cx, |_, window, _| window.remove_window());
+        }
+    } else {
+        me.update(cx, |m, _| m.popups = keep);
+    }
+}
+
+/// The popup's native window: no activation on click, rounded corners, the material (Windows).
+fn native_popup(window: &Window, backdrop: rp_win::popup::Backdrop, dark: bool) {
+    #[cfg(windows)]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        // (GPUI's own `window_handle` is another thing: the trait's is the native one)
+        if let Ok(handle) = HasWindowHandle::window_handle(window)
+            && let RawWindowHandle::Win32(w) = handle.as_raw()
+        {
+            rp_win::popup::prepare(w.hwnd.get(), backdrop, dark);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (window, backdrop, dark);
 }
 
 fn level_h(items: &[Item], quick: bool) -> f32 {

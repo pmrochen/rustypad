@@ -5841,6 +5841,7 @@ dependencies = [
  "interprocess",
  "log",
  "parking_lot",
+ "raw-window-handle",
  "ropey",
  "rp-core",
  "rp-win",

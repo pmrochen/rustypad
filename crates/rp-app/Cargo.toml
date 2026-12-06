@@ -33,5 +33,9 @@ csv = "1"
 # the editor's text (the same version gpui-base uses)
 ropey = "=2.0.0-beta.1"
 
+[target.'cfg(windows)'.dependencies]
+# the menus' popup windows: their Win32 handle, for rp_win::popup (already in the build through GPUI)
+raw-window-handle = "0.6"
+
 [build-dependencies]
 embed-resource = "3"
