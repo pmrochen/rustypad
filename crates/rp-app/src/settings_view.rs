@@ -503,7 +503,18 @@ fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
 }
 
 /// rustyfiles' "Popup menu material" (without its HyperGlass): the menus' own background.
+/// Independent of the window's Background material: Automatic is the system's flyout material
+/// (Acrylic), as in rustyfiles. Every choice stays offered where there are no materials: each then
+/// shows as its own solid colour (`theme::menu_bg`).
 fn menu_material_card(p: &Palette, s: &Settings) -> Row {
+    let notes = if !crate::ctx_menu::popup_menus() {
+        // (menus drawn inside the window: elsewhere than Windows, or RUSTYPAD_POPUP_MENUS=0)
+        vec![t!("Menus are drawn inside the window for now: each material shows as the solid color Windows uses for it when transparency effects are off.").to_string()]
+    } else if !theme::materials_available() {
+        vec![t!("Window materials need Windows 11 version 22H2 or later.").to_string()]
+    } else {
+        Vec::new()
+    };
     card_with_notes(
         p,
         L::Layers,
@@ -522,8 +533,7 @@ fn menu_material_card(p: &Palette, s: &Settings) -> Row {
             ],
             |s, v| s.menu_material = v,
         ),
-        // (until menus are windows of their own, which needs rustyfiles' patched GPUI)
-        vec![t!("Menus are drawn inside the window for now: each material shows as the solid color Windows uses for it when transparency effects are off.").to_string()],
+        notes,
     )
 }
 

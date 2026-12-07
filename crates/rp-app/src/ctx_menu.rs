@@ -125,7 +125,7 @@ struct Popup {
 
 /// Menus as popup windows: on Windows, unless `RUSTYPAD_POPUP_MENUS=0`; elsewhere only with
 /// `RUSTYPAD_POPUP_MENUS=1` (to try them).
-fn popup_menus() -> bool {
+pub fn popup_menus() -> bool {
     match std::env::var("RUSTYPAD_POPUP_MENUS").as_deref() {
         Ok("1") => true,
         Ok("0") => false,
@@ -152,10 +152,11 @@ impl ContextMenu {
         let popup = popup_menus();
         let origin = window.bounds().origin;
         let display = window.display(cx);
-        // the window's own area, or with popups the display it is on (in the window's coordinates)
+        // the window's own area, or with popups the display it is on (in the window's coordinates):
+        // its work area, as Windows' own menus, so that no level goes under the taskbar
         let area = match display.as_ref().filter(|_| popup) {
             Some(d) => {
-                let b = d.bounds();
+                let b = d.visible_bounds();
                 Bounds::new(point(b.origin.x - origin.x, b.origin.y - origin.y), b.size)
             }
             None => Bounds::new(Point::default(), window.viewport_size()),
@@ -595,7 +596,11 @@ impl Render for ContextMenu {
             .id("cm-layer")
             .absolute()
             .inset_0()
-            .track_focus(&self.focus)
+            // The focus is held by an empty child, not by the layer: a focusable element focuses
+            // itself on a click and calls `prevent_default`, which the element under the click
+            // honours (the editor would not place its cursor, a button would not act). The keys
+            // still come here, the layer being on the focus path.
+            .child(div().track_focus(&self.focus))
             .key_context("ContextMenu")
             .on_key_down(cx.listener(Self::on_key))
             // a click elsewhere closes the menu, and still does what it does there; a click on the
