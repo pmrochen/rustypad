@@ -305,6 +305,7 @@
  "Word wrap": "自動換行",
  "Works out tabs or spaces, and the indent width, from each file.": "依每個檔案判斷使用定位字元或空格，以及縮排寬度。",
  "Write the color as #RRGGBB, for example #F7630C.": "請以 #RRGGBB 格式輸入色彩，例如 #F7630C。",
+ "Your changes will be lost if you don't save them.": "如果不儲存，您的變更將會遺失。",
  "Zoom": "縮放",
  "Zoom in": "放大",
  "Zoom out": "縮小",

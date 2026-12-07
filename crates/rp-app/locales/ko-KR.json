@@ -305,6 +305,7 @@
  "Word wrap": "자동 줄 바꿈",
  "Works out tabs or spaces, and the indent width, from each file.": "각 파일에서 탭인지 공백인지, 그리고 들여쓰기 너비를 알아냅니다.",
  "Write the color as #RRGGBB, for example #F7630C.": "색을 #RRGGBB 형식으로 입력하세요(예: #F7630C).",
+ "Your changes will be lost if you don't save them.": "저장하지 않으면 변경 내용이 손실됩니다.",
  "Zoom": "확대/축소",
  "Zoom in": "확대",
  "Zoom out": "축소",

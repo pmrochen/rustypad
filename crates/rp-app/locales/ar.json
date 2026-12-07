@@ -305,6 +305,7 @@
  "Word wrap": "التفاف الأسطر",
  "Works out tabs or spaces, and the indent width, from each file.": "يحدد استخدام علامات الجدولة أو المسافات وعرض المسافة البادئة من كل ملف.",
  "Write the color as #RRGGBB, for example #F7630C.": "اكتب اللون بصيغة #RRGGBB، مثل #F7630C.",
+ "Your changes will be lost if you don't save them.": "ستُفقد تغييراتك إذا لم تحفظها.",
  "Zoom": "التكبير",
  "Zoom in": "تكبير",
  "Zoom out": "تصغير",
