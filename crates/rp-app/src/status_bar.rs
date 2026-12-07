@@ -66,7 +66,19 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
             )
             .child(part(id, label).on_click(cx.listener(move |this, _, window, cx| open_list(this, which, window, cx))))
     };
+    // (for screen readers: a status bar; the warnings are said when they appear)
+    let warning = |id: &'static str, text: &'static str| {
+        div()
+            .id(id)
+            .role(Role::Label)
+            .aria_value(text)
+            .a11y_synthetic_children(|b| b.parent_node().set_live(gpui_kit::accesskit::Live::Polite))
+            .px_2()
+            .child(text)
+    };
     crate::i18n::row()
+        .id("status-bar")
+        .role(Role::Status)
         .h(px(28.))
         .px_2()
         .gap_1()
@@ -75,17 +87,24 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
         .text_color(p.text_secondary)
         .border_t_1()
         .border_color(p.divider)
-        .when(conflict, |el| el.child(div().px_2().text_color(p.danger).child(t!("Changed on disk"))))
-        .when(lossy, |el| el.child(div().px_2().text_color(p.modified).child(t!("Some characters could not be read"))))
+        .when(conflict, |el| el.child(warning("st-conflict", t!("Changed on disk")).text_color(p.danger)))
+        .when(lossy, |el| el.child(warning("st-lossy", t!("Some characters could not be read")).text_color(p.modified)))
         .child(part("st-pos", pos).on_click(cx.listener(|this, _, window, cx| this.go_to_line_dialog(window, cx))))
         .child(sep())
-        .child(div().px_2().child(count))
+        .child(div().id("st-count").role(Role::Label).aria_value(count.clone()).px_2().child(count))
         .child(div().flex_1())
         .child(list(0, "st-indent", indent, cx))
         .child(sep())
         .child(list(1, "st-lang", language_label(&lang), cx))
         .child(sep())
-        .child(zoom_popover(p, ws, part("st-zoom", format!("{zoom}%")), cx))
+        .child(zoom_popover(
+            p,
+            ws,
+            // (the popover opens on the click around the button; the button's own, which does
+            // nothing, makes it one that screen readers can press)
+            part("st-zoom", format!("{zoom}%")).accessibility_label(format!("{}: {zoom}%", t!("Zoom"))).on_click(|_, _, _| {}),
+            cx,
+        ))
         .child(sep())
         .child(list(2, "st-eol", eol.display_name().to_string(), cx))
         .child(sep())

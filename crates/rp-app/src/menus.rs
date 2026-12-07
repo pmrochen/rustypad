@@ -15,7 +15,7 @@ use crate::actions::*;
 use crate::ctx_menu::{Anchor, ContextMenu, Item, Run};
 use crate::t;
 use crate::theme::Palette;
-use crate::workspace::Workspace;
+use crate::workspace::{Workspace, a11y_listener};
 
 fn a(action: impl Action) -> Box<dyn Action> {
     Box::new(action)
@@ -33,9 +33,21 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
     let anchors = ws.menu_anchors.clone();
     let menu = |ix: usize, id: &'static str, label: &'static str, cx: &mut Context<Workspace>| {
         let anchors = anchors.clone();
+        let words = crate::i18n::t(label);
+        let expand = a11y_listener(cx, move |this, window, cx| set_menu(this, Some(ix), window, cx));
+        let click = a11y_listener(cx, move |this, window, cx| set_menu(this, Some(ix), window, cx));
+        let collapse = a11y_listener(cx, |this, window, cx| set_menu(this, None, window, cx));
         div()
             .id(id)
             .relative()
+            // what screen readers see: a menu of the bar that opens and closes (the button inside
+            // is only drawn, so the menu is not there twice)
+            .role(Role::MenuItem)
+            .aria_label(words)
+            .aria_expanded(open == Some(ix))
+            .on_a11y_action(AccessibleAction::Expand, expand)
+            .on_a11y_action(AccessibleAction::Click, click)
+            .on_a11y_action(AccessibleAction::Collapse, collapse)
             // (where the button is: its menu drops from under it)
             .child(
                 canvas(
@@ -51,9 +63,10 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
             )
             .child(
                 Button::new(id)
+                    .role(None::<Role>)
                     .ghost()
                     .small()
-                    .label(crate::i18n::t(label))
+                    .label(words)
                     .selected(open == Some(ix))
                     // (on mouse down, as menus do; it also keeps the window from being dragged)
                     .on_mouse_down(
@@ -87,20 +100,32 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
         .filter(|(key, ..)| !hidden.iter().any(|h| h == key))
         .map(|(key, icon, label, action, enabled)| tool_button(p, key, icon, crate::i18n::t(label), action, enabled, editor.clone(), cx))
         .collect();
+    // (the menus as screen readers see them: a menu bar)
+    let menus = crate::i18n::row()
+        .id("menu-bar")
+        .role(Role::MenuBar)
+        .gap_0p5()
+        .items_center()
+        .child(menu(0, "menu-file", "File", cx))
+        .child(menu(1, "menu-edit", "Edit", cx))
+        .child(menu(2, "menu-view", "View", cx));
     crate::i18n::row()
         .h(px(bar_h))
         .px_1()
         .gap_0p5()
         .items_center()
         .text_sm()
-        .child(menu(0, "menu-file", "File", cx))
-        .child(menu(1, "menu-edit", "Edit", cx))
-        .child(menu(2, "menu-view", "View", cx))
-        .when(!tools.is_empty(), |d| d.child(div().w(px(1.)).h(px(20.)).mx_1().bg(p.divider)).children(tools))
+        .child(menus)
+        .when(!tools.is_empty(), |d| {
+            d.child(div().w(px(1.)).h(px(20.)).mx_1().bg(p.divider))
+                .child(crate::i18n::row().id("toolbar").role(Role::Toolbar).gap_0p5().items_center().children(tools))
+        })
         .child(div().flex_1())
         .child(
             // (rustyfiles' Settings button: 32 × 32, as its command buttons are high)
             bar_button(p, "menu-settings", L::Settings, true)
+                .aria_label(t!("Settings"))
+                .when_some(crate::ctx_menu::hint("OpenSettings", cx), |d, keys| d.aria_keyshortcuts(keys))
                 .w(px(32.))
                 .tooltip(|window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(t!("Settings")).action(&OpenSettings, None).build(window, cx)
@@ -127,7 +152,11 @@ fn tool_button(
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let tip_action = action.boxed_clone();
+    // ("input::Undo" is the command "Undo", as in the menus)
+    let keys = crate::ctx_menu::hint(action.name().rsplit("::").next().unwrap_or_default(), cx);
     bar_button(p, SharedString::from(format!("tool-{key}")), icon, enabled)
+        .aria_label(label)
+        .when_some(keys, |d, keys| d.aria_keyshortcuts(keys))
         .tooltip(move |window, cx| {
             gpui_kit::component::tooltip::Tooltip::new(label).action(tip_action.as_ref(), Some("Input")).build(window, cx)
         })
@@ -144,10 +173,13 @@ fn tool_button(
 }
 
 /// rustyfiles' command button: 36 × 32, a 16 px icon, rounded 6, a hover and a pressed shade.
+/// A button for screen readers too (the caller names it); a disabled one says so.
 fn bar_button(p: &Palette, id: impl Into<ElementId>, icon: L, enabled: bool) -> Stateful<Div> {
     let (hover, pressed) = (p.hover, p.pressed);
     div()
         .id(id)
+        .role(Role::Button)
+        .when(!enabled, |d| d.a11y_synthetic_children(|b| b.parent_node().set_disabled()))
         .w(px(36.))
         .h(px(32.))
         .flex_shrink_0()

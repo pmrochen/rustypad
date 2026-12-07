@@ -250,16 +250,54 @@ fn regex_escape(s: &str) -> String {
     out
 }
 
+/// What a button of the bar is to screen readers: pressed, an option on or off, or the
+/// replace row shown or not.
+#[derive(Clone, Copy)]
+enum Kind {
+    Push,
+    Toggle(bool),
+    Expand(bool),
+}
+
+/// A button of the bar: its icon, its name with its keys (the tooltip, and for screen readers
+/// the name and the shortcut apart).
 fn icon_button(
     id: &'static str,
     p: &Palette,
     icon: L,
-    tip: String,
-    on: bool,
+    name: &str,
+    keys: &'static str,
+    kind: Kind,
     run: impl Fn(&mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
+    let on = matches!(kind, Kind::Toggle(true));
+    let tip = if keys.is_empty() { name.to_string() } else { format!("{name} ({keys})") };
+    let run = std::rc::Rc::new(run);
+    let a11y_run = run.clone();
     div()
         .id(id)
+        .role(Role::Button)
+        .aria_label(name.to_string())
+        .when(!keys.is_empty(), |d| d.aria_keyshortcuts(keys))
+        .map(|d| match kind {
+            Kind::Push => d,
+            Kind::Toggle(on) => d.aria_toggled(if on { Toggled::True } else { Toggled::False }),
+            Kind::Expand(open) => {
+                let (expand, collapse) = (run.clone(), run.clone());
+                d.aria_expanded(open)
+                    .on_a11y_action(AccessibleAction::Expand, move |_, window, cx| {
+                        if !open {
+                            expand(window, cx)
+                        }
+                    })
+                    .on_a11y_action(AccessibleAction::Collapse, move |_, window, cx| {
+                        if open {
+                            collapse(window, cx)
+                        }
+                    })
+            }
+        })
+        .on_a11y_action(AccessibleAction::Click, move |_, window, cx| a11y_run(window, cx))
         .size(px(24.))
         .flex()
         .flex_shrink_0()
@@ -350,8 +388,9 @@ impl Render for FindBar {
                         "find-toggle-replace",
                         &p,
                         if self.replace { L::ChevronDown } else { L::ChevronRight },
-                        t!("Replace").to_string(),
-                        false,
+                        t!("Replace"),
+                        "",
+                        Kind::Expand(self.replace),
                         {
                             let me = me.clone();
                             move |_, cx| {
@@ -371,29 +410,38 @@ impl Render for FindBar {
                                 "find-case",
                                 &p,
                                 L::CaseSensitive,
-                                format!("{} (Alt+C)", t!("Match case")),
-                                o.match_case,
+                                t!("Match case"),
+                                "Alt+C",
+                                Kind::Toggle(o.match_case),
                                 opt(Opt::Case),
                             ))
                             .child(icon_button(
                                 "find-word",
                                 &p,
                                 L::WholeWord,
-                                format!("{} (Alt+W)", t!("Match whole word")),
-                                o.whole_word,
+                                t!("Match whole word"),
+                                "Alt+W",
+                                Kind::Toggle(o.whole_word),
                                 opt(Opt::Word),
                             ))
                             .child(icon_button(
                                 "find-regex",
                                 &p,
                                 L::Regex,
-                                format!("{} (Alt+R)", t!("Use regular expression")),
-                                o.regex,
+                                t!("Use regular expression"),
+                                "Alt+R",
+                                Kind::Toggle(o.regex),
                                 opt(Opt::Regex),
                             )),
                     )
                     .child(
+                        // the count ("3 of 12", "No results", the expression's error), which screen
+                        // readers say as it changes
                         div()
+                            .id("find-count")
+                            .role(Role::Label)
+                            .aria_value(count.clone())
+                            .a11y_synthetic_children(|b| b.parent_node().set_live(gpui_kit::accesskit::Live::Polite))
                             .w(px(86.))
                             .flex_shrink_0()
                             .px_1()
@@ -412,19 +460,21 @@ impl Render for FindBar {
                         "find-prev",
                         &p,
                         L::ArrowUp,
-                        format!("{} (Shift+Enter)", t!("Previous match")),
-                        false,
+                        t!("Previous match"),
+                        "Shift+Enter",
+                        Kind::Push,
                         act(|b, w, cx| b.step(false, w, cx)),
                     ))
                     .child(icon_button(
                         "find-next",
                         &p,
                         L::ArrowDown,
-                        format!("{} (Enter)", t!("Next match")),
-                        false,
+                        t!("Next match"),
+                        "Enter",
+                        Kind::Push,
                         act(|b, w, cx| b.step(true, w, cx)),
                     ))
-                    .child(icon_button("find-close", &p, L::X, format!("{} (Esc)", t!("Close")), false, act(|b, w, cx| b.close(w, cx)))),
+                    .child(icon_button("find-close", &p, L::X, t!("Close"), "Esc", Kind::Push, act(|b, w, cx| b.close(w, cx)))),
             )
             .when(self.replace, |d| {
                 d.child(
@@ -437,16 +487,18 @@ impl Render for FindBar {
                             "find-replace-one",
                             &p,
                             L::Replace,
-                            format!("{} (Enter)", t!("Replace")),
-                            false,
+                            t!("Replace"),
+                            "Enter",
+                            Kind::Push,
                             act(|b, w, cx| b.replace_one(w, cx)),
                         ))
                         .child(icon_button(
                             "find-replace-all",
                             &p,
                             L::ReplaceAll,
-                            format!("{} (Ctrl+Alt+Enter)", t!("Replace all")),
-                            false,
+                            t!("Replace all"),
+                            "Ctrl+Alt+Enter",
+                            Kind::Push,
                             act(|b, w, cx| b.replace_all(w, cx)),
                         ))
                         // (the same room as the count and three buttons of the row above, so both boxes line up)

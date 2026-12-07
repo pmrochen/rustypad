@@ -34,6 +34,7 @@ pub fn render(
         .child(
             div().flex_1().min_w_0().h_full().pl_1().child(
                 Editor::new(&editor)
+                    .aria_label(crate::t!("Editor"))
                     .appearance(false)
                     .bordered(false)
                     .h_full()

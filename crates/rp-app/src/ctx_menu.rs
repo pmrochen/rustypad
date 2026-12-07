@@ -650,13 +650,9 @@ impl ContextMenu {
                     if *checked {
                         row = row.aria_toggled(Toggled::True);
                     }
+                    // (UIA's AcceleratorKey on Windows: vendor/accesskit_windows passes it on)
                     if let Some(hint) = hint {
                         row = row.aria_keyshortcuts(hint.clone());
-                        // AccessKit's Windows adapter does not pass the shortcut on (UIA's
-                        // AcceleratorKey), so it goes in the description, which screen readers read
-                        if cfg!(windows) {
-                            row = row.aria_description(hint.clone());
-                        }
                     }
                     if *enabled {
                         let act = on_menu(me, None, move |m, window, cx| m.activate(lv, ix, window, cx));

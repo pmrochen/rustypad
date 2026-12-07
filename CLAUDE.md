@@ -155,6 +155,16 @@ a separate single-instance group.
   added to `icon_assets!` in `assets.rs` (only listed icons are embedded).
 - **Keep it light**: avoid new heavy dependencies; check `cargo tree -p rp-app` growth; the release
   profile is thin LTO, `panic = "abort"`, stripped.
+- **Screen readers**: every control has a role, a name and its state (GPUI makes an accessibility node
+  only for an element with an id and a role). gpui-kit's `Button`, `Input`, `Slider`, `Switch` and
+  menus do it themselves; rustypad's own drawn controls set it: `.role(…)`, `.aria_label(…)`,
+  `.aria_toggled` / `.aria_expanded` / `.aria_selected`, `.aria_keyshortcuts` (UIA's AcceleratorKey),
+  `.on_a11y_action(Click, …)` (or `Expand` / `Collapse`) beside the mouse handler, a disabled one
+  through `a11y_synthetic_children(|b| b.parent_node().set_disabled())`. A `Role::Label`'s words are
+  its value (`aria_value`), not its label. Text that changes and should be heard (the find bar's
+  count, warnings) is a live region (`set_live(Live::Polite)` the same way). In Settings a control is
+  named by its card: build cards with `card!` / `card_with_notes!` / `expander!` / `sub_row!`, or
+  `named(title, desc, || control)` for a control made earlier.
 
 ## Release workflow
 
@@ -197,7 +207,10 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
     that add their own root certificate (rustyfiles issue 121). A delta's download progress is
     passed on instead of 0 % until it arrives. Moving to a newer Velopack means vendoring it again
     with the same changes, keeping `VPK_VERSION` in `release.yml` in step.
-  - `vendor/accesskit_windows` (0.34.0, through gpui-pre-windows 0.3.14): `client_top_left` no longer
+  - `vendor/accesskit_windows` (0.34.0, through gpui-pre-windows 0.3.14), two changes. 1)
+    `keyboard_shortcut` and `access_key` reach UIA's AcceleratorKey and AccessKey properties, which
+    0.34 leaves empty (AccessKit issue 867, open and still so on main in December 2026): screen
+    readers announce menu items' and buttons' shortcuts from them. 2) `client_top_left` no longer
     unwraps `ClientToScreen`, which fails once the window is gone. A UI Automation client (screen
     reader, Narrator, test driver) can ask for an element's position on its own thread while a window
     is being destroyed. That panicked, and with `panic = "abort"` the app ended (seen after
@@ -205,9 +218,11 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
     `UIA_E_ELEMENTNOTAVAILABLE`. Upstream's unwrap is on purpose (its comment: "an unexpected
     condition, so we should fail loudly"), and it is still there in 0.35.3 (2026-12-06) and on
     AccessKit's main. An issue for AccessKit is drafted, not filed yet (December 2026). rustyfiles
-    has the same panic (its fork also uses 0.34). The copy goes once AccessKit releases a fix and
-    GPUI uses it (gpui-pre >= 0.3.15 takes ^0.35.2, so a 0.35.x patch would do); if GPUI moves to
-    another `accesskit_windows` first, vendor that version with the same change or drop the copy.
+    has the same panic (its fork also uses 0.34). The copy goes once AccessKit has released both
+    fixes and GPUI uses them (gpui-pre >= 0.3.15 takes ^0.35.2, so a 0.35.x patch would do); if GPUI
+    moves to another `accesskit_windows` first, vendor that version with the same changes. Dropping
+    it with only the panic fixed upstream loses the shortcuts in UIA (screen readers no longer say
+    them) unless they go back into the descriptions.
 - Testing the UI on Windows from a script: when the desktop is locked, SendInput and screen capture
   are refused, but UI Automation still works. The app exposes its tree (title-bar Close, menu bar,
   menu items, the editor); the save prompt is a native task dialog whose buttons are UIA-invokable;
@@ -216,9 +231,16 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
 - Menus and screen readers: the menus' accessibility tree is in the main window (`ctx_menu::a11y_tree`),
   also when the levels are popup windows, because only the focused window reports focus; the popups'
   own trees are empty, so pointing at a popup (Narrator's mouse reading, Inspect's hover) finds no
-  items. A row's shortcut is in its description: AccessKit's Windows adapter (0.34) does not map
-  `keyboard_shortcut` to UIA's AcceleratorKey. GPUI has no API for the disabled state, so it is set
-  on the node through `a11y_synthetic_children`.
+  items. GPUI has no API for the disabled state, so it is set on the node through
+  `a11y_synthetic_children`.
+- The rest of the UI and screen readers (checked with a UI Automation client, not yet by ear with
+  Narrator or NVDA): gaps left are in gpui-component. Its `Dialog` does not pass a name to the base
+  dialog (gpui-base's `accessibility_label`), so Go to line is an unnamed dialog (its box is named);
+  the items of its dropdown menus (Settings' lists) have no Invoke (the keyboard works); a Settings
+  list opens for a screen reader by `settings_view::press`, a click where the button is drawn, as
+  GPUI does for a Click without a handler. The command palette keeps the keyboard in its box, so the
+  chosen entry is announced through a live region rather than as the focus. Static text (a card's
+  words, About) is heard through the controls' names and descriptions, not as text of its own.
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
 - The window material, tray, file associations, IFEO redirect, Velopack updates and spell checking /
   Autocorrect are compiled and type-checked for Windows but must be verified on a real Windows
