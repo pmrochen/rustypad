@@ -74,6 +74,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       Windows each level is a popup window (`MenuLevel`, material from Popup menu
                       material via rp_win::popup); elsewhere drawn in the window. RUSTYPAD_POPUP_MENUS=0/1
                       overrides (1 runs the popup path on Linux too)
+                      Screen readers see the menus through `a11y_tree`: invisible menu / menu item nodes in
+                      the main window (which keeps the focus), the highlighted row as the focused item
   src/menus.rs        Notepad menu bar (menus open on hover once one is open) and the items of its menus,
                       rustyfiles-style toolbar buttons, the lists shared with the status bar, tab context
                       menu; status_bar.rs; palette.rs (Ctrl+Shift+P)
@@ -211,6 +213,12 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   menu items, the editor); the save prompt is a native task dialog whose buttons are UIA-invokable;
   GPUI buttons without UIA Invoke can be clicked with posted `WM_LBUTTONDOWN/UP` at their bounding
   box (to the HWND owning the element, as menus are popups), and text typed with posted `WM_CHAR`.
+- Menus and screen readers: the menus' accessibility tree is in the main window (`ctx_menu::a11y_tree`),
+  also when the levels are popup windows, because only the focused window reports focus; the popups'
+  own trees are empty, so pointing at a popup (Narrator's mouse reading, Inspect's hover) finds no
+  items. A row's shortcut is in its description: AccessKit's Windows adapter (0.34) does not map
+  `keyboard_shortcut` to UIA's AcceleratorKey. GPUI has no API for the disabled state, so it is set
+  on the node through `a11y_synthetic_children`.
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
 - The window material, tray, file associations, IFEO redirect, Velopack updates and spell checking /
   Autocorrect are compiled and type-checked for Windows but must be verified on a real Windows

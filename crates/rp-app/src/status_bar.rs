@@ -111,7 +111,20 @@ fn open_list(this: &mut Workspace, which: usize, window: &mut Window, cx: &mut C
             return;
         }
         let anchor = ctx_menu::Anchor { bounds, above: true, bar: None };
-        let menu = cx.new(|cx| ContextMenu::new(Vec::new(), items, bounds.origin, Some(anchor), restore, window, cx));
+        // (what screen readers call the list; the indentation's has no word of its own, its headings say it)
+        let name = match which {
+            1 => Some(t!("Language")),
+            2 => Some(t!("Line ending")),
+            3 => Some(t!("Encoding")),
+            _ => None,
+        };
+        let menu = cx.new(|cx| {
+            let menu = ContextMenu::new(Vec::new(), items, bounds.origin, Some(anchor), restore, window, cx);
+            match name {
+                Some(name) => menu.named(name),
+                None => menu,
+            }
+        });
         entity.update(cx, |w, cx| w.show_context_menu(menu, None, window, cx));
     });
 }

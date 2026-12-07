@@ -199,7 +199,8 @@ pub fn set_menu(this: &mut Workspace, ix: Option<usize>, window: &mut Window, cx
             }
         };
         let anchor = Anchor { bounds: anchor, above: false, bar: Some((ws.clone(), ix)) };
-        let menu = cx.new(|cx| ContextMenu::new(Vec::new(), items, anchor.bounds.origin, Some(anchor), restore, window, cx));
+        let name = [t!("File"), t!("Edit"), t!("View")][ix.min(2)];
+        let menu = cx.new(|cx| ContextMenu::new(Vec::new(), items, anchor.bounds.origin, Some(anchor), restore, window, cx).named(name));
         entity.update(cx, |w, cx| w.show_context_menu(menu, Some(ix), window, cx));
     });
 }
