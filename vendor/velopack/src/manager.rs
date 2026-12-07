@@ -524,8 +524,10 @@ impl UpdateManager {
 
             fs::rename(&partial_file, &delta_file)?;
             debug!("Successfully downloaded file: '{}'", delta.FileName);
+            // rustypad: this delta is done, so its end (upstream sent its start, i / count, which with the progress passed on
+            // above made the bar drop back for an instant after each delta)
             if let Some(progress) = &progress {
-                let _ = progress.send(((i as f64 / update.DeltasToTarget.len() as f64) * 70.0) as i16);
+                let _ = progress.send((((i + 1) as f64 / update.DeltasToTarget.len() as f64) * 70.0) as i16);
             }
 
             args.push("--delta".into());

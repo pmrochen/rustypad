@@ -15,7 +15,8 @@ through `[patch.crates-io]` in the workspace's `Cargo.toml`. rustyfiles carries 
    `platform-verifier` feature for it (one more crate on Windows, `rustls-platform-verifier`).
 2. `src/manager.rs` (`download_and_apply_delta_updates`): each delta package's download progress is passed on into
    the overall progress (0-70 %) instead of `None`. A single delta showed 0 % until it had arrived, minutes on a slow
-   line.
+   line. After each delta the overall progress is that delta's end, `(i + 1) / count`, not its start, `i / count`, as
+   upstream sends: with the progress passed on, the start made the bar drop back for an instant after each delta.
 
 The rest is the crate as published (without its `Cargo.toml.orig`, `Cargo.lock` and `.cargo-ok`).
 
