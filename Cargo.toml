@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/rp-core", "crates/rp-win", "crates/rp-app", "tools/make-icon"]
+# patched copies of crates.io crates, used through [patch.crates-io] below; not ours to build or test
+exclude = ["vendor/velopack", "vendor/accesskit_windows"]
 
 [workspace.package]
 version = "0.3.0"
@@ -44,3 +46,13 @@ inherits = "release"
 lto = false
 codegen-units = 16
 incremental = true
+
+# Temporary patched copies, each until its fix is released upstream; what changed and when to drop it
+# is in the folder's VENDORED.md.
+[patch.crates-io]
+# Velopack 1.2.161 with rustyfiles' two changes: updates trust the Windows certificate store, and a
+# delta's download progress is shown
+velopack = { path = "vendor/velopack" }
+# accesskit_windows 0.34.0 (through GPUI): no panic when a UI Automation client asks for a position
+# while a window is being destroyed
+accesskit_windows = { path = "vendor/accesskit_windows" }

@@ -4,6 +4,7 @@
 
 pub mod assoc;
 pub mod notepad;
+pub mod popup;
 pub mod spell;
 pub mod startup;
 pub mod system;

@@ -58,7 +58,8 @@ crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings
                  spelling helpers (prose ranges, words to skip)
 crates/rp-win    Windows integration with the same API everywhere (stubs off Windows): tray,
                  file associations, Notepad (IFEO) redirect, start with Windows, accent/version,
-                 spell checking (ISpellChecker on its own COM thread)
+                 spell checking (ISpellChecker on its own COM thread), the menus' popup windows
+                 (no activation on click, rounded corners, Mica / Mica Alt / Acrylic backdrop)
 crates/rp-app    the GPUI app (binary `rustypad`)
   src/lib.rs          start-up order: Velopack hooks → elevated helper → single instance → GPUI
   src/app.rs          windows, session saving, settings side effects, quit/background
@@ -67,10 +68,12 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/editor_view.rs  editor + minimap + preview; minimap.rs, preview.rs
   src/find_bar.rs     find/replace bar (match case, whole word, regex), match highlights
   src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu)
-  src/ctx_menu.rs     the app's menus, drawn in the window like rustyfiles' modern menu (its sizes): the
-                      editor's right-click menu (quick icon row), the menu bar's File/Edit/View, the
-                      status bar's lists and the tab's right-click menu (icon rows, submenus, ticks,
-                      scrolling, keys; background from Popup menu material)
+  src/ctx_menu.rs     the app's menus, like rustyfiles' modern menu (its sizes): the editor's right-click
+                      menu (quick icon row), the menu bar's File/Edit/View, the status bar's lists and
+                      the tab's right-click menu (icon rows, submenus, ticks, scrolling, keys). On
+                      Windows each level is a popup window (`MenuLevel`, material from Popup menu
+                      material via rp_win::popup); elsewhere drawn in the window. RUSTYPAD_POPUP_MENUS=0/1
+                      overrides (1 runs the popup path on Linux too)
   src/menus.rs        Notepad menu bar (menus open on hover once one is open) and the items of its menus,
                       rustyfiles-style toolbar buttons, the lists shared with the status bar, tab context
                       menu; status_bar.rs; palette.rs (Ctrl+Shift+P)
@@ -82,6 +85,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/single_instance.rs, background.rs, actions.rs, assets.rs
   locales/            <code>.json ({"English": "translation"}), _source.json (all keys)
   assets/             rustypad.svg (+ -small.svg), generated .ico/.png/splash.png
+vendor/          temporary patched copies of crates.io crates (velopack, accesskit_windows), see each
+                 VENDORED.md and "Vendored crates" below
 tools/make-icon  renders the SVGs into rustypad.ico, rustypad.png and splash.png
 scripts/         i18n_source.py, i18n_check.py, i18n_merge.py
 ```
@@ -165,28 +170,42 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
 
 ## Known gaps / next steps
 
-- **Switching to rustyfiles' patched GPUI fork** (`gpui-pre-windows`) is to be discussed with the owner
-  after the next tagged release. Reasons collected so far: (1) menus with their own material —
-  rustyfiles draws each menu level in a popup window with its own backdrop (Mica, Acrylic…); upstream
-  GPUI has no native popups on Windows (`WindowKind::AnchoredPopup` is rejected), so rustypad's menus
-  are drawn inside the window and "Popup menu material" shows each material's solid fallback colour
-  (`theme::menu_bg`). (The accesskit panic below is not a reason: neither GPUI nor the fork fixes it.)
+- **Menus as popup windows** (December 2026, PR 15), on upstream GPUI: upstream's
+  `WindowKind::PopUp` windows (no native anchored popups on Windows), one per level, made by
+  `ctx_menu::sync_popups` outside the menu's updates (`open_window` draws at once). `rp_win::popup`
+  subclasses each to answer `WM_MOUSEACTIVATE` with `MA_NOACTIVATE` (GPUI answers `MA_ACTIVATE`, which
+  would take the focus and the active look from the main window), sets small rounded corners and the
+  backdrop (GPUI is asked for Mica so it draws a transparent background). The main window keeps the
+  keyboard and the click-away; another app taking the focus closes the menu. Levels keep to the
+  display's work area (`window.bounds().origin` is the client area's screen origin). Upstream issues
+  to watch: a second monitor of another DPI (such windows are placed wrong: zed PR 65002 is open) and
+  the 1 px system border (removed upstream after 0.3.15, zed PR 66680). The in-window menus remain
+  (elsewhere than Windows, and with `RUSTYPAD_POPUP_MENUS=0`); the default is in `ctx_menu::popup_menus`.
 - Per-document right-to-left reading order (Notepad's Ctrl+Right Shift) is not available: the
   editor aligns RTL paragraphs automatically, and the UI mirrors for Arabic and Hebrew. Long wrapped
   Arabic/Hebrew lines are misplaced by GPUI's Linux text backend; check the Windows rendering.
 - Printing is not implemented.
-- AccessKit's Windows adapter (`accesskit_windows`, 0.34 through gpui-pre-windows 0.3.14) can panic
-  on a UI Automation thread while a window closes: `util.rs` `client_top_left` unwraps
-  `ClientToScreen`, which fails once the window is gone, when an automation client (screen reader,
-  test driver) asks for an element's position at that moment. Seen after "Don't save" in about half
-  of the runs; the process still exits in under 55 ms, after the session is saved. The unwrap is on
-  purpose (its comment: "an unexpected condition, so we should fail loudly") and is still there in
-  0.35.3 (2026-12-06) and on AccessKit's main; no issue about it was filed there (checked December
-  2026). So a newer GPUI does not fix it (gpui-pre 0.3.15 takes `accesskit_windows` ^0.35.2), and
-  neither does rustyfiles' fork (still 0.34). Ways out: report it to AccessKit (a fix released as a
-  0.35.x patch reaches rustypad by `cargo update` once it is on gpui-pre >= 0.3.15), or vendor
-  `accesskit_windows` with that line made to fall back instead of panicking (`[patch.crates-io]`, as
-  rustyfiles vendors Velopack). Left for now (owner's call, December 2026).
+- **Vendored crates (temporary)**: `vendor/` holds patched copies of two crates.io crates, used
+  through the workspace's `[patch.crates-io]` and excluded from the workspace. Each stays only until
+  its fix is released upstream; its `VENDORED.md` says what changed and when to drop it. Changes are
+  marked with `rustypad` comments. When a copy can go, delete its folder and its `[patch.crates-io]`
+  line. Cargo warns that a patch is unused once the dependency moves to another version.
+  - `vendor/velopack` (1.2.161, the same copy as rustyfiles'): update checks trust the Windows
+    certificate store (ureq's platform verifier), so they work behind proxies and company networks
+    that add their own root certificate (rustyfiles issue 121). A delta's download progress is
+    passed on instead of 0 % until it arrives. Moving to a newer Velopack means vendoring it again
+    with the same changes, keeping `VPK_VERSION` in `release.yml` in step.
+  - `vendor/accesskit_windows` (0.34.0, through gpui-pre-windows 0.3.14): `client_top_left` no longer
+    unwraps `ClientToScreen`, which fails once the window is gone. A UI Automation client (screen
+    reader, Narrator, test driver) can ask for an element's position on its own thread while a window
+    is being destroyed. That panicked, and with `panic = "abort"` the app ended (seen after
+    "Don't save" in about half of the runs under a UIA test driver). The client now gets
+    `UIA_E_ELEMENTNOTAVAILABLE`. Upstream's unwrap is on purpose (its comment: "an unexpected
+    condition, so we should fail loudly"), and it is still there in 0.35.3 (2026-12-06) and on
+    AccessKit's main. An issue for AccessKit is drafted, not filed yet (December 2026). rustyfiles
+    has the same panic (its fork also uses 0.34). The copy goes once AccessKit releases a fix and
+    GPUI uses it (gpui-pre >= 0.3.15 takes ^0.35.2, so a 0.35.x patch would do); if GPUI moves to
+    another `accesskit_windows` first, vendor that version with the same change or drop the copy.
 - Testing the UI on Windows from a script: when the desktop is locked, SendInput and screen capture
   are refused, but UI Automation still works. The app exposes its tree (title-bar Close, menu bar,
   menu items, the editor); the save prompt is a native task dialog whose buttons are UIA-invokable;

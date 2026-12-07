@@ -225,9 +225,11 @@ pub fn editor_font(window: &Window, chosen: &str) -> String {
     .to_string()
 }
 
-/// The menus' background (Settings › Appearance › Popup menu material). Drawn inside the window
-/// for now, a material shows as the solid colour Windows itself uses for it when transparency
-/// effects are off (WinUI's fallback colours); Automatic and Acrylic are the flyouts' acrylic one.
+/// The menus' solid background (Settings › Appearance › Popup menu material), where the material
+/// itself cannot be shown: menus drawn inside the window, or popups without materials (Windows 10,
+/// the Black theme). A material shows as the solid colour Windows itself uses for it when
+/// transparency effects are off (WinUI's fallback colours); Automatic and Acrylic are the flyouts'
+/// acrylic one. Independent of the window's own Background material.
 pub fn menu_bg(p: &Palette, cx: &App) -> Hsla {
     use rp_core::settings::MenuMaterial;
     if crate::settings::get(cx).theme == ThemePref::Black {

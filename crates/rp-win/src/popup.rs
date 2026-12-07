@@ -1,0 +1,74 @@
+//! The popup windows the app's menus are drawn in (rustypad's `ctx_menu`): what GPUI does not set
+//! up for them on Windows, done on the window GPUI made.
+//!
+//! - A click in the popup does not activate it. GPUI answers `WM_MOUSEACTIVATE` with `MA_ACTIVATE`
+//!   for every window; for a menu that would take the focus (and the active look, Mica) from the
+//!   window the menu belongs to, which keeps the keyboard. A window subclass answers
+//!   `MA_NOACTIVATE` instead; everything else goes on to GPUI.
+//! - Windows 11's small rounded corners, as its own menus have.
+//! - The material: GPUI makes the window with a Mica backdrop (so it draws a transparent
+//!   background), and this sets the backdrop the menu asked for: Mica, Mica Alt or Acrylic
+//!   (Windows' flyout material), dark or light as the app's theme.
+//!
+//! Outside Windows these do nothing.
+
+/// The backdrop of a popup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backdrop {
+    /// GPUI's (an opaque window, or whatever it was made with).
+    Keep,
+    Mica,
+    MicaAlt,
+    Acrylic,
+}
+
+/// Sets up a menu's popup window (`hwnd`: its Win32 handle).
+pub fn prepare(hwnd: isize, backdrop: Backdrop, dark: bool) {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::Graphics::Dwm::{
+            DWMSBT_MAINWINDOW, DWMSBT_TABBEDWINDOW, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
+            DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUNDSMALL, DwmSetWindowAttribute,
+        };
+        use windows::Win32::UI::Shell::SetWindowSubclass;
+        let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+        let _ = SetWindowSubclass(hwnd, Some(imp::no_activate), imp::SUBCLASS_ID, 0);
+        let set = |attr, value: i32| {
+            let _ = DwmSetWindowAttribute(hwnd, attr, &value as *const i32 as *const _, std::mem::size_of::<i32>() as u32);
+        };
+        // (ignored where Windows does not know it: Windows 10 keeps square corners)
+        set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUNDSMALL.0);
+        let kind = match backdrop {
+            Backdrop::Keep => return,
+            Backdrop::Mica => DWMSBT_MAINWINDOW,
+            Backdrop::MicaAlt => DWMSBT_TABBEDWINDOW,
+            Backdrop::Acrylic => DWMSBT_TRANSIENTWINDOW,
+        };
+        set(DWMWA_USE_IMMERSIVE_DARK_MODE, dark as i32);
+        set(DWMWA_SYSTEMBACKDROP_TYPE, kind.0);
+    }
+    #[cfg(not(windows))]
+    let _ = (hwnd, backdrop, dark);
+}
+
+#[cfg(windows)]
+mod imp {
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
+    use windows::Win32::UI::WindowsAndMessaging::{MA_NOACTIVATE, WM_MOUSEACTIVATE, WM_NCDESTROY};
+
+    pub(super) const SUBCLASS_ID: usize = 0x7270_6d65; // "rpme"
+
+    /// A click does not activate the popup; the rest is GPUI's.
+    pub(super) unsafe extern "system" fn no_activate(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _: usize, _: usize) -> LRESULT {
+        match msg {
+            WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+            WM_NCDESTROY => {
+                let _ = unsafe { RemoveWindowSubclass(hwnd, Some(no_activate), SUBCLASS_ID) };
+                unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+            }
+            _ => unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) },
+        }
+    }
+}
