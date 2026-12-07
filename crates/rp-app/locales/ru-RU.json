@@ -305,6 +305,7 @@
  "Word wrap": "Перенос по словам",
  "Works out tabs or spaces, and the indent width, from each file.": "Определяет табуляции или пробелы и ширину отступа по каждому файлу.",
  "Write the color as #RRGGBB, for example #F7630C.": "Укажите цвет как #RRGGBB, например #F7630C.",
+ "Your changes will be lost if you don't save them.": "Если не сохранить изменения, они будут потеряны.",
  "Zoom": "Масштаб",
  "Zoom in": "Увеличить",
  "Zoom out": "Уменьшить",

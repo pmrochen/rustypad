@@ -305,6 +305,7 @@
  "Word wrap": "Retour automatique à la ligne",
  "Works out tabs or spaces, and the indent width, from each file.": "Détermine tabulations ou espaces et la largeur du retrait d’après chaque fichier.",
  "Write the color as #RRGGBB, for example #F7630C.": "Saisissez la couleur au format #RRGGBB, par exemple #F7630C.",
+ "Your changes will be lost if you don't save them.": "Vos modifications seront perdues si vous ne les enregistrez pas.",
  "Zoom": "Zoom",
  "Zoom in": "Zoom avant",
  "Zoom out": "Zoom arrière",

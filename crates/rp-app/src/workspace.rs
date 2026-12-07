@@ -252,14 +252,11 @@ impl Workspace {
         if let Some(doc) = tab.doc().cloned()
             && doc.read(cx).dirty
         {
+            if crate::prompt::is_open(window, cx) {
+                return;
+            }
             let title = doc.read(cx).title();
-            let answer = window.prompt(
-                PromptLevel::Warning,
-                &crate::i18n::tf("Do you want to save changes to {name}?", &[("name", &title)]),
-                None,
-                &[t!("Save"), t!("Don't save"), t!("Cancel")],
-                cx,
-            );
+            let answer = ask_save(crate::i18n::tf("Do you want to save changes to {name}?", &[("name", &title)]), window, cx);
             cx.spawn_in(window, async move |this, cx| {
                 let Ok(choice) = answer.await else { return };
                 let _ = this.update_in(cx, |this, window, cx| {
@@ -622,7 +619,8 @@ impl Workspace {
 
     /// The file changed on disk: reload it, or ask when there are unsaved changes here.
     fn check_disk(&mut self, doc: &Entity<Document>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.disk_prompt_open {
+        // (asked again the next time the window or the tab comes back, once no other question is open)
+        if self.disk_prompt_open || crate::prompt::is_open(window, cx) {
             return;
         }
         let ask = doc.update(cx, |d, cx| d.check_disk(window, cx));
@@ -631,21 +629,20 @@ impl Workspace {
         }
         self.disk_prompt_open = true;
         let title = doc.read(cx).title();
-        let answer = window.prompt(
-            PromptLevel::Warning,
-            &crate::i18n::tf("{name} was changed by another program.", &[("name", &title)]),
-            Some(t!("Do you want to reload it and lose your changes here?")),
-            &[t!("Reload"), t!("Keep my changes")],
+        // keeping the text is the main answer: Enter must never throw changes away
+        let answer = crate::prompt::ask(
+            crate::i18n::tf("{name} was changed by another program.", &[("name", &title)]),
+            Some(t!("Do you want to reload it and lose your changes here?").to_string()),
+            vec![(t!("Keep my changes").into(), crate::prompt::Kind::Primary), (t!("Reload").into(), crate::prompt::Kind::Normal)],
+            window,
             cx,
         );
         let doc = doc.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let choice = answer.await.unwrap_or(1);
+            let reload = answer.await == Ok(1);
             let _ = this.update_in(cx, |this, window, cx| {
                 this.disk_prompt_open = false;
-                if choice == 0
-                    && let Err(e) = doc.update(cx, |d, cx| d.reload(None, window, cx))
-                {
+                if reload && let Err(e) = doc.update(cx, |d, cx| d.reload(None, window, cx)) {
                     this.error(&e, window, cx);
                 }
                 cx.notify();
@@ -669,12 +666,16 @@ impl Workspace {
         if (recover && last) || dirty.is_empty() {
             return true;
         }
+        // (the window's question is still open: the close button was pressed again)
+        if crate::prompt::is_open(window, cx) {
+            return false;
+        }
         let msg = if dirty.len() == 1 {
             crate::i18n::tf("Do you want to save changes to {name}?", &[("name", &dirty[0].read(cx).title())])
         } else {
             crate::i18n::tf("Do you want to save changes to {count} documents?", &[("count", &dirty.len().to_string())])
         };
-        let answer = window.prompt(PromptLevel::Warning, &msg, None, &[t!("Save"), t!("Don't save"), t!("Cancel")], cx);
+        let answer = ask_save(msg, window, cx);
         cx.spawn_in(window, async move |this, cx| {
             let Ok(choice) = answer.await else { return };
             let _ = this.update_in(cx, |this, window, cx| match choice {
@@ -996,7 +997,8 @@ impl Workspace {
     fn render_titlebar(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = crate::settings::get(cx).clone();
         let h = if s.compact_window { theme::TITLEBAR_H_COMPACT } else { theme::TITLEBAR_H };
-        let menu_closed = self.context_menu.is_none();
+        // (no tab tooltips over an open menu or question)
+        let menu_closed = self.context_menu.is_none() && !crate::prompt::is_open(window, cx);
         let mut tabs = h_flex()
             .id("tabs")
             .flex_shrink(1.)
@@ -1195,7 +1197,7 @@ impl Render for Workspace {
             None => div().into_any_element(),
         };
         let on_doc = matches!(self.tabs.get(self.active).map(|t| &t.kind), Some(TabKind::Doc(_)));
-        v_flex()
+        let content = v_flex()
             .id("workspace")
             .relative()
             .key_context("Workspace")
@@ -1385,8 +1387,23 @@ impl Render for Workspace {
             .when(s.status_bar && on_doc, |d| d.child(crate::status_bar::render(&p, self, cx)))
             .children(self.palette_view.clone())
             // over everything: the editor's right-click menu
-            .children(self.context_menu.clone())
+            .children(self.context_menu.clone());
+        // A question (prompt.rs) goes over all of it, beside the element with the commands rather
+        // than inside it: while the question has the keyboard, the app's shortcuts find no handler.
+        div().relative().size_full().child(content).children(crate::prompt::current(window, cx))
     }
+}
+
+/// The question about unsaved changes: Save (0), Don't save (1), Cancel (2, also Escape).
+fn ask_save(question: String, window: &mut Window, cx: &mut App) -> futures::channel::oneshot::Receiver<usize> {
+    use crate::prompt::Kind;
+    crate::prompt::ask(
+        question,
+        Some(t!("Your changes will be lost if you don't save them.").to_string()),
+        vec![(t!("Save").into(), Kind::Primary), (t!("Don't save").into(), Kind::Normal), (t!("Cancel").into(), Kind::Normal)],
+        window,
+        cx,
+    )
 }
 
 /// Room under a dialog's last input for its focus ring: the dialog body clips what sticks out.
