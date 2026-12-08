@@ -3,6 +3,11 @@
 //! `rustypad.exe --notepad C:\Windows\notepad.exe <notepad's arguments>`, and rustypad drops the
 //! notepad path. The key is machine-wide (HKLM), so changing it needs administrator rights: the
 //! app restarts itself elevated with `--set-notepad-redirect=on|off` for just that write.
+//!
+//! Windows 11 has its own entry there for the Store Notepad: `UseFilter = 1` and one subkey per
+//! notepad.exe path (`FilterFullPath`) that sends that path to the Store app. When a subkey's path
+//! matches, Windows reads only that subkey, so a `Debugger` on the main key is ignored. The value
+//! therefore goes into each such subkey as well (and on the main key, for systems without filters).
 
 #[cfg(windows)]
 const IFEO: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\notepad.exe";
@@ -12,13 +17,36 @@ pub const REDIRECT_ARG: &str = "--notepad";
 /// The elevated helper's argument.
 pub const SET_ARG: &str = "--set-notepad-redirect";
 
+/// Whether a filter subkey's `FilterFullPath` is a notepad.exe (Windows' own subkeys are for
+/// System32, SysWOW64 and the Windows folder).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_notepad_path(path: &str) -> bool {
+    let p = path.trim().trim_matches('"').to_ascii_lowercase().replace('/', "\\");
+    p == "notepad.exe" || p.ends_with("\\notepad.exe")
+}
+
+/// The filter subkeys Windows reads instead of the main key, when filters are on.
+#[cfg(windows)]
+fn filter_subkeys(key: &windows_registry::Key) -> Vec<String> {
+    if key.get_u32("UseFilter").unwrap_or(0) == 0 {
+        return Vec::new();
+    }
+    let Ok(names) = key.keys() else { return Vec::new() };
+    names.filter(|name| key.open(name).and_then(|k| k.get_string("FilterFullPath")).is_ok_and(|p| is_notepad_path(&p))).collect()
+}
+
+/// Whether running notepad.exe starts rustypad: all of Windows' filter subkeys say so when it has
+/// them, else the main key.
 pub fn is_redirected() -> bool {
     #[cfg(windows)]
     {
-        windows_registry::LOCAL_MACHINE
-            .open(IFEO)
-            .and_then(|k| k.get_string("Debugger"))
-            .is_ok_and(|d| d.to_ascii_lowercase().contains("rustypad"))
+        let ours = |k: &windows_registry::Key| k.get_string("Debugger").is_ok_and(|d| d.to_ascii_lowercase().contains("rustypad"));
+        let Ok(key) = windows_registry::LOCAL_MACHINE.open(IFEO) else { return false };
+        let filters = filter_subkeys(&key);
+        if filters.is_empty() {
+            return ours(&key);
+        }
+        filters.iter().all(|name| key.open(name).is_ok_and(|k| ours(&k)))
     }
     #[cfg(not(windows))]
     {
@@ -26,15 +54,23 @@ pub fn is_redirected() -> bool {
     }
 }
 
-/// Writes or removes the redirection. Needs administrator rights (see [`set_elevated`]).
+/// Writes or removes the redirection, on the main key and on Windows' filter subkeys (their own
+/// values stay). Needs administrator rights (see [`set_elevated`]).
 pub fn write(on: bool, exe: &std::path::Path) -> anyhow::Result<()> {
     #[cfg(windows)]
     {
         let key = windows_registry::LOCAL_MACHINE.create(IFEO)?;
-        if on {
-            key.set_string("Debugger", format!("\"{}\" {REDIRECT_ARG}", exe.display()))?;
-        } else {
-            let _ = key.remove_value("Debugger");
+        let value = format!("\"{}\" {REDIRECT_ARG}", exe.display());
+        let mut targets = vec![key.create("")?];
+        for name in filter_subkeys(&key) {
+            targets.push(key.create(&name)?);
+        }
+        for k in targets {
+            if on {
+                k.set_string("Debugger", &value)?;
+            } else {
+                let _ = k.remove_value("Debugger");
+            }
         }
         Ok(())
     }
@@ -91,6 +127,15 @@ pub fn strip_redirect_args(args: &mut Vec<String>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn windows_filters_for_notepad_are_recognised() {
+        assert!(super::is_notepad_path(r"C:\Windows\System32\notepad.exe"));
+        assert!(super::is_notepad_path(r"C:\WINDOWS\SysWOW64\NOTEPAD.EXE"));
+        assert!(super::is_notepad_path(r#""C:\Windows\notepad.exe""#));
+        assert!(!super::is_notepad_path(r"C:\Tools\notepad.exe.bak"));
+        assert!(!super::is_notepad_path(r"C:\Tools\mynotepad.exe"));
+    }
+
     #[test]
     fn the_notepad_path_is_dropped() {
         let mut a: Vec<String> = ["--notepad", "C:\\Windows\\System32\\notepad.exe", "x.txt"].map(String::from).to_vec();

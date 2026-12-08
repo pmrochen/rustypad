@@ -77,7 +77,9 @@ pub fn main() {
         single_instance::Role::Primary(l) => l,
     };
     let loaded = rp_core::settings::Settings::load();
-    gpui_kit::application().with_assets(assets::AppAssets).run(move |cx| {
+    // GPUI's default ends the app with its last window (except on macOS); rustypad decides itself
+    // in `app::last_window_closed`, so "Keep running in the background" can keep the process
+    gpui_kit::application().with_assets(assets::AppAssets).with_quit_mode(QuitMode::Explicit).run(move |cx| {
         gpui_kit::init(cx);
         settings::init(loaded, cx);
         i18n::activate(&settings::get(cx).language);
