@@ -350,6 +350,7 @@
  "Word wrap": "Sözcük kaydırma",
  "Works out tabs or spaces, and the indent width, from each file.": "Her dosyadan sekme mi boşluk mu kullanıldığını ve girinti genişliğini çıkarır.",
  "Write the color as #RRGGBB, for example #F7630C.": "Rengi #RRGGBB biçiminde yazın, örneğin #F7630C.",
+ "Your changes will be lost if you don't save them.": "Kaydetmezseniz değişiklikleriniz kaybolacak.",
  "Zoom": "Yakınlaştırma",
  "Zoom in": "Yakınlaştır",
  "Zoom out": "Uzaklaştır",

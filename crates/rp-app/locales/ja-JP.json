@@ -350,6 +350,7 @@
  "Word wrap": "右端で折り返す",
  "Works out tabs or spaces, and the indent width, from each file.": "各ファイルからタブかスペースか、そしてインデント幅を判断します。",
  "Write the color as #RRGGBB, for example #F7630C.": "色を #RRGGBB の形式で入力してください (例: #F7630C)。",
+ "Your changes will be lost if you don't save them.": "保存しないと、変更内容は失われます。",
  "Zoom": "ズーム",
  "Zoom in": "拡大",
  "Zoom out": "縮小",

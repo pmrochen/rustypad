@@ -350,6 +350,7 @@
  "Word wrap",
  "Works out tabs or spaces, and the indent width, from each file.",
  "Write the color as #RRGGBB, for example #F7630C.",
+ "Your changes will be lost if you don't save them.",
  "Zoom",
  "Zoom in",
  "Zoom out",
