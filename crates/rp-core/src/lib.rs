@@ -10,6 +10,7 @@ pub mod keymap;
 pub mod language;
 pub mod markers;
 pub mod paths;
+pub mod print;
 pub mod session;
 pub mod settings;
 pub mod spell;

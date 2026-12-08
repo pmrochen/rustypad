@@ -18,6 +18,7 @@ pub mod menus;
 pub mod minimap;
 pub mod palette;
 pub mod preview;
+pub mod print_dialog;
 pub mod settings;
 pub mod settings_view;
 pub mod single_instance;
