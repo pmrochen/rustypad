@@ -224,6 +224,10 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   GPUI buttons without UIA Invoke can be clicked with posted `WM_LBUTTONDOWN/UP` at their bounding
   box (to the HWND owning the element, as menus are popups), and text typed with posted `WM_CHAR`.
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
-- The window material, tray, file associations, IFEO redirect, Velopack updates and spell checking /
-  Autocorrect are compiled and type-checked for Windows but must be verified on a real Windows
-  machine (the Linux sandbox has no spell checker: there the settings say "not available").
+- Checked on Windows by the owner (December 2026): spell checking (including the underlines of a
+  recovered unsaved file after a restart), Autocorrect (with an entry added to the system's
+  `default.acl`), and Velopack updates (0.1.0 → 0.2.0, and ARM64 0.3.0 → 0.4.0 with the vendored
+  Velopack and a delta package). Still to check on a real Windows machine: an x64 update on the
+  `win-x64` channel (first possible from 0.4.0 to the next release), the window material, tray, file
+  associations and the IFEO redirect. The Linux sandbox has no spell checker: there the settings say
+  "not available".
