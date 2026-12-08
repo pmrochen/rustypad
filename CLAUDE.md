@@ -223,11 +223,40 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   menu items, the editor); the save prompt is a native task dialog whose buttons are UIA-invokable;
   GPUI buttons without UIA Invoke can be clicked with posted `WM_LBUTTONDOWN/UP` at their bounding
   box (to the HWND owning the element, as menus are popups), and text typed with posted `WM_CHAR`.
+  A synthetic click on a title-bar button (Close, Maximize) is often ignored unless the mouse moved
+  onto the button first: move, then click.
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
 - Checked on Windows by the owner (December 2026): spell checking (including the underlines of a
   recovered unsaved file after a restart), Autocorrect (with an entry added to the system's
   `default.acl`), and Velopack updates (0.1.0 → 0.2.0, and ARM64 0.3.0 → 0.4.0 with the vendored
   Velopack and a delta package). Still to check on a real Windows machine: an x64 update on the
-  `win-x64` channel (first possible from 0.4.0 to the next release), the window material, tray, file
-  associations and the IFEO redirect. The Linux sandbox has no spell checker: there the settings say
-  "not available".
+  `win-x64` channel (first possible from 0.4.0 to the next release) and the file associations. The
+  Linux sandbox has no spell checker: there the settings say "not available".
+- Checked on Windows 11 (build 26300, December 2026) with a debug build:
+  - **Window material**: Mica, Mica Alt, Acrylic and Solid all show and switch at runtime, active and
+    inactive, in the Light and Dark themes. GPUI sets the material's light/dark variant
+    (`DWMWA_USE_IMMERSIVE_DARK_MODE`) from Windows' own setting only (`configure_dwm_dark_mode` in
+    gpui-pre-windows), which gave a mid-grey window for the Dark theme on a light Windows.
+    `theme::apply` now sets it from the app's palette (`rp_win::system::set_window_dark`), right
+    away and again on the next frame, because GPUI sets its own value after the appearance observers
+    when Windows' setting changes. Checked: Dark on a light Windows, switching Dark ↔ Light at
+    runtime, and Windows' own apps setting (`AppsUseLightTheme`, with an `ImmersiveColorSet`
+    broadcast) flipped both ways while the app has a fixed Light or Dark theme. The window keeps its
+    variant, active and inactive. A build without the fix, alongside, turned mid-grey each time.
+  - **Tray / keep running in the background**: the icon, its "rustypad" tooltip, a click on it (opens
+    a window) and its right-click menu (Open rustypad, New window, Settings, Exit) work. Closing the
+    last window used to end the process anyway, because GPUI's default quit mode quits with the last
+    window everywhere but macOS. rustypad now sets `QuitMode::Explicit` (`lib.rs`) and quits itself
+    in `app::last_window_closed`. Checked: the process stays and the tray icon brings the window
+    back. File › Exit quits, and so does closing the window with the option off.
+  - **IFEO redirect**: Windows 11 has its own `notepad.exe` key for the Store Notepad, with
+    `UseFilter = 1` and three subkeys (`0`, `1`, `2`) whose `FilterFullPath` is
+    `C:\Windows\System32\notepad.exe`, `C:\Windows\SysWOW64\notepad.exe` or `C:\Windows\notepad.exe`
+    (with `AppExecutionAliasRedirect = 1`). When a filter matches, Windows reads only that subkey,
+    so the main key's `Debugger` alone was ignored. `rp_win::notepad` now also writes the
+    `Debugger` value into each filter subkey whose path is a notepad.exe (removing it the same way,
+    and leaving Windows' own values). `is_redirected` checks those subkeys when there are any. The
+    subkey's `Debugger` wins over `AppExecutionAliasRedirect`. Checked: all three paths open the file
+    in rustypad (a new tab in the running instance), and switching off restores Windows' Notepad and
+    the key as Windows had it. Notepad from the Start menu (the packaged app, started directly) still
+    opens the Store Notepad: no IFEO entry is involved there, as with Notepad++'s redirect.

@@ -26,6 +26,27 @@ pub fn materials_available() -> bool {
     cfg!(windows) && windows_build() >= 22621
 }
 
+/// Draws a window's frame and material in their dark or light variant (`hwnd`: its Win32 handle).
+/// Windows otherwise picks the variant from its own light/dark setting, which leaves the light
+/// Mica under the app's Dark theme on a light system (and the other way round).
+pub fn set_window_dark(hwnd: isize, dark: bool) {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
+        // (a Win32 BOOL)
+        let value = dark as i32;
+        let _ = DwmSetWindowAttribute(
+            HWND(hwnd as *mut core::ffi::c_void),
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            &value as *const i32 as *const _,
+            std::mem::size_of::<i32>() as u32,
+        );
+    }
+    #[cfg(not(windows))]
+    let _ = (hwnd, dark);
+}
+
 /// The user's Windows accent colour as 0xRRGGBB.
 pub fn accent_color() -> Option<u32> {
     #[cfg(windows)]

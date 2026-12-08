@@ -759,18 +759,9 @@ fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
 
 /// The popup's native window: no activation on click, rounded corners, the material (Windows).
 fn native_popup(window: &Window, backdrop: rp_win::popup::Backdrop, dark: bool) {
-    #[cfg(windows)]
-    {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        // (GPUI's own `window_handle` is another thing: the trait's is the native one)
-        if let Ok(handle) = HasWindowHandle::window_handle(window)
-            && let RawWindowHandle::Win32(w) = handle.as_raw()
-        {
-            rp_win::popup::prepare(w.hwnd.get(), backdrop, dark);
-        }
+    if let Some(hwnd) = crate::theme::native_hwnd(window) {
+        rp_win::popup::prepare(hwnd, backdrop, dark);
     }
-    #[cfg(not(windows))]
-    let _ = (window, backdrop, dark);
 }
 
 fn level_h(items: &[Item], quick: bool) -> f32 {
