@@ -560,6 +560,11 @@ fn number(
         .aria_value(format!("{value}{suffix}"))
         .on_a11y_action(AccessibleAction::Decrement, move |_, _, cx| cfg::update(cx, |s| set(s, down)))
         .on_a11y_action(AccessibleAction::Increment, move |_, _, cx| cfg::update(cx, |s| set(s, up)))
+        .on_a11y_action(AccessibleAction::SetValue, move |data, _, cx| {
+            if let Some(v) = crate::workspace::a11y_number(data, f64::from(min), f64::from(max)) {
+                cfg::update(cx, |s| set(s, v as u32))
+            }
+        })
         .gap_2()
         .items_center()
         .child(b(id_minus(id), "−", value.saturating_sub(step).max(min)))

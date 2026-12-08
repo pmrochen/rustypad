@@ -164,7 +164,10 @@ a separate single-instance group.
   only for an element with an id and a role). gpui-kit's `Button`, `Input`, `Slider`, `Switch` and
   menus do it themselves; rustypad's own drawn controls set it: `.role(…)`, `.aria_label(…)`,
   `.aria_toggled` / `.aria_expanded` / `.aria_selected`, `.aria_keyshortcuts` (UIA's AcceleratorKey),
-  `.on_a11y_action(Click, …)` (or `Expand` / `Collapse`) beside the mouse handler, a disabled one
+  `.on_a11y_action(Click, …)` (or `Expand` / `Collapse`) beside the mouse handler (`.on_press(cx, …)`
+  from `workspace::OnPress` sets both; GPUI's stand-in for a missing Click handler is a click at the
+  node's centre, which misses a control scrolled out of sight), a spin button's `Increment` /
+  `Decrement` / `SetValue` (`workspace::a11y_number`), a disabled one
   through `a11y_synthetic_children(|b| b.parent_node().set_disabled())`. A `Role::Label`'s words are
   its value (`aria_value`), not its label. Text that changes and should be heard (the find bar's
   count, warnings) is a live region (`set_live(Live::Polite)` the same way). In Settings a control is
@@ -237,7 +240,8 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
     them) unless they go back into the descriptions.
 - Testing the UI on Windows from a script: when the desktop is locked, SendInput and screen capture
   are refused, but UI Automation still works. The app exposes its tree (title-bar Close, menu bar,
-  menu items, the editor); the save prompt is a native task dialog whose buttons are UIA-invokable;
+  menu items, the editor); the app's questions (`prompt.rs`, drawn in the window) and the Print
+  dialog are in the main window's tree, their buttons UIA-invokable;
   GPUI buttons without UIA Invoke can be clicked with posted `WM_LBUTTONDOWN/UP` at their bounding
   box (to the HWND owning the element, as menus are popups), and text typed with posted `WM_CHAR`.
   A synthetic click on a title-bar button (Close, Maximize) is often ignored unless the mouse moved
@@ -253,7 +257,11 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   the items of its dropdown menus (Settings' lists) have no Invoke (the keyboard works); a Settings
   list opens for a screen reader by `settings_view::press`, a click where the button is drawn, as
   GPUI does for a Click without a handler. The command palette keeps the keyboard in its box, so the
-  chosen entry is announced through a live region rather than as the focus. Static text (a card's
+  chosen entry is announced through a live region rather than as the focus. A question (`prompt.rs`)
+  is a dialog named by its title and described by its message, the button with the keyboard ring its
+  active descendant (heard as the focus). The Print dialog keeps the keyboard on itself too: its
+  fields are combo boxes (Expand opens their lists, which take the focus), the page shown in the
+  preview is a live region. Static text (a card's
   words, About) is heard through the controls' names and descriptions, not as text of its own.
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
 - Checked on Windows by the owner (December 2026): spell checking (including the underlines of a

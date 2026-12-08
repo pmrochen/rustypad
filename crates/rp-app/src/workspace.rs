@@ -1176,14 +1176,39 @@ impl Workspace {
     }
 }
 
-/// A screen reader's request (an accessibility action, such as Click) handled by the workspace.
-pub fn a11y_listener(
-    cx: &mut Context<Workspace>,
-    f: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+/// A screen reader's request (an accessibility action, such as Click) handled by a view (the
+/// workspace, a dialog).
+pub fn a11y_listener<T: 'static>(
+    cx: &mut Context<T>,
+    f: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
 ) -> impl FnMut(Option<&gpui_kit::accesskit::ActionData>, &mut Window, &mut App) + 'static {
     let listener = cx.listener(move |this, _: &(), window, cx| f(this, window, cx));
     move |_, window, cx| listener(&(), window, cx)
 }
+
+/// The number a screen reader sets a spin button to (its SetValue action, from UIA's RangeValue or
+/// Value pattern: "3", "120%"), rounded and kept in range.
+pub fn a11y_number(data: Option<&gpui_kit::accesskit::ActionData>, min: f64, max: f64) -> Option<f64> {
+    let v = match data? {
+        gpui_kit::accesskit::ActionData::NumericValue(v) => *v,
+        gpui_kit::accesskit::ActionData::Value(s) => s.trim().trim_end_matches('%').trim().parse().ok()?,
+        _ => return None,
+    };
+    v.is_finite().then(|| v.round().clamp(min, max))
+}
+
+/// A control pressed with the mouse or by a screen reader (its Click action), both running `f`.
+/// The screen reader's press is handled, not left to GPUI's stand-in click at the node's centre,
+/// which misses a control scrolled out of sight.
+pub trait OnPress: StatefulInteractiveElement {
+    fn on_press<T: 'static>(self, cx: &mut Context<T>, f: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static) -> Self {
+        let f = std::rc::Rc::new(f);
+        let g = f.clone();
+        self.on_click(cx.listener(move |this, _, window, cx| f(this, window, cx)))
+            .on_a11y_action(AccessibleAction::Click, a11y_listener(cx, move |this, window, cx| g(this, window, cx)))
+    }
+}
+impl<E: StatefulInteractiveElement> OnPress for E {}
 
 /// The user's Documents folder (where Save As and printing to a file start).
 pub fn documents_dir() -> Option<PathBuf> {
