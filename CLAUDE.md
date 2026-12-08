@@ -55,11 +55,13 @@ removing a feature, changing file formats).
 crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings, sessions and
                  recovery store, Auto Save rules, command/keymap table, language detection,
                  line operations, find/replace (regex, whole word), change-marker diff, CLI parsing,
-                 spelling helpers (prose ranges, words to skip)
+                 spelling helpers (prose ranges, words to skip), print layout (pages in mm, shared
+                 by the preview and the printer: wrapping, header/footer, pages per sheet, ranges)
 crates/rp-win    Windows integration with the same API everywhere (stubs off Windows): tray,
                  file associations, Notepad (IFEO) redirect, start with Windows, accent/version,
                  spell checking (ISpellChecker on its own COM thread), the menus' popup windows
-                 (no activation on click, rounded corners, Mica / Mica Alt / Acrylic backdrop)
+                 (no activation on click, rounded corners, Mica / Mica Alt / Acrylic backdrop),
+                 printing (printers and their papers via winspool, GDI output, the system print dialog)
 crates/rp-app    the GPUI app (binary `rustypad`)
   src/lib.rs          start-up order: Velopack hooks → elevated helper → single instance → GPUI
   src/app.rs          windows, session saving, settings side effects, quit/background
@@ -67,6 +69,9 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/document.rs     one document: EditorState + path/encoding/EOL/dirty, markers, recovery, reload
   src/editor_view.rs  editor + minimap + preview; minimap.rs, preview.rs
   src/find_bar.rs     find/replace bar (match case, whole word, regex), match highlights
+  src/print_dialog.rs the Print dialog (Ctrl+P), Firefox's layout in rustyfiles' look: preview left,
+                      options right, the window dimmed (0.35, as rustyfiles' prompts); printers that save
+                      a file (PDF, XPS) get the app's own save prompt, then print in the background
   src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu)
   src/ctx_menu.rs     the app's menus, like rustyfiles' modern menu (its sizes): the editor's right-click
                       menu (quick icon row), the menu bar's File/Edit/View, the status bar's lists and
@@ -196,7 +201,14 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
 - Per-document right-to-left reading order (Notepad's Ctrl+Right Shift) is not available: the
   editor aligns RTL paragraphs automatically, and the UI mirrors for Arabic and Hebrew. Long wrapped
   Arabic/Hebrew lines are misplaced by GPUI's Linux text backend; check the Windows rendering.
-- Printing is not implemented.
+- Printing (`print_dialog.rs`) was checked on Windows (December 2026) with Microsoft Print to PDF,
+  a Brother colour laser (IPP class driver) and "Print using the system dialog…", which Windows 11
+  shows as its modern print dialog. Text prints at the editor's font size (pixels × 0.75 pt) with
+  Notepad's 1.3 line spacing (the editor's rows are 1.5, gpui-component's `EDITOR_LINE_HEIGHT`).
+  "Fit to page width" (the default, as in Firefox) shrinks the text so the longest line fits, down
+  to half size, then wraps; "Scale" keeps the size and wraps. The header and footer keep the
+  editor's size × 0.85 whatever the scale. Two-sided printing on paper is not checked yet. Off
+  Windows the dialog shows its preview but has no printers (stubs).
 - **Vendored crates (temporary)**: `vendor/` holds patched copies of two crates.io crates, used
   through the workspace's `[patch.crates-io]` and excluded from the workspace. Each stays only until
   its fix is released upstream; its `VENDORED.md` says what changed and when to drop it. Changes are
@@ -228,6 +240,8 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   menu items, the editor); the save prompt is a native task dialog whose buttons are UIA-invokable;
   GPUI buttons without UIA Invoke can be clicked with posted `WM_LBUTTONDOWN/UP` at their bounding
   box (to the HWND owning the element, as menus are popups), and text typed with posted `WM_CHAR`.
+  A synthetic click on a title-bar button (Close, Maximize) is often ignored unless the mouse moved
+  onto the button first: move, then click.
 - Menus and screen readers: the menus' accessibility tree is in the main window (`ctx_menu::a11y_tree`),
   also when the levels are popup windows, because only the focused window reports focus; the popups'
   own trees are empty, so pointing at a popup (Narrator's mouse reading, Inspect's hover) finds no
@@ -242,6 +256,37 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   chosen entry is announced through a live region rather than as the focus. Static text (a card's
   words, About) is heard through the controls' names and descriptions, not as text of its own.
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
-- The window material, tray, file associations, IFEO redirect, Velopack updates and spell checking /
-  Autocorrect are compiled and type-checked for Windows but must be verified on a real Windows
-  machine (the Linux sandbox has no spell checker: there the settings say "not available").
+- Checked on Windows by the owner (December 2026): spell checking (including the underlines of a
+  recovered unsaved file after a restart), Autocorrect (with an entry added to the system's
+  `default.acl`), and Velopack updates (0.1.0 → 0.2.0, and ARM64 0.3.0 → 0.4.0 with the vendored
+  Velopack and a delta package). Still to check on a real Windows machine: an x64 update on the
+  `win-x64` channel (first possible from 0.4.0 to the next release) and the file associations. The
+  Linux sandbox has no spell checker: there the settings say "not available".
+- Checked on Windows 11 (build 26300, December 2026) with a debug build:
+  - **Window material**: Mica, Mica Alt, Acrylic and Solid all show and switch at runtime, active and
+    inactive, in the Light and Dark themes. GPUI sets the material's light/dark variant
+    (`DWMWA_USE_IMMERSIVE_DARK_MODE`) from Windows' own setting only (`configure_dwm_dark_mode` in
+    gpui-pre-windows), which gave a mid-grey window for the Dark theme on a light Windows.
+    `theme::apply` now sets it from the app's palette (`rp_win::system::set_window_dark`), right
+    away and again on the next frame, because GPUI sets its own value after the appearance observers
+    when Windows' setting changes. Checked: Dark on a light Windows, switching Dark ↔ Light at
+    runtime, and Windows' own apps setting (`AppsUseLightTheme`, with an `ImmersiveColorSet`
+    broadcast) flipped both ways while the app has a fixed Light or Dark theme. The window keeps its
+    variant, active and inactive. A build without the fix, alongside, turned mid-grey each time.
+  - **Tray / keep running in the background**: the icon, its "rustypad" tooltip, a click on it (opens
+    a window) and its right-click menu (Open rustypad, New window, Settings, Exit) work. Closing the
+    last window used to end the process anyway, because GPUI's default quit mode quits with the last
+    window everywhere but macOS. rustypad now sets `QuitMode::Explicit` (`lib.rs`) and quits itself
+    in `app::last_window_closed`. Checked: the process stays and the tray icon brings the window
+    back. File › Exit quits, and so does closing the window with the option off.
+  - **IFEO redirect**: Windows 11 has its own `notepad.exe` key for the Store Notepad, with
+    `UseFilter = 1` and three subkeys (`0`, `1`, `2`) whose `FilterFullPath` is
+    `C:\Windows\System32\notepad.exe`, `C:\Windows\SysWOW64\notepad.exe` or `C:\Windows\notepad.exe`
+    (with `AppExecutionAliasRedirect = 1`). When a filter matches, Windows reads only that subkey,
+    so the main key's `Debugger` alone was ignored. `rp_win::notepad` now also writes the
+    `Debugger` value into each filter subkey whose path is a notepad.exe (removing it the same way,
+    and leaving Windows' own values). `is_redirected` checks those subkeys when there are any. The
+    subkey's `Debugger` wins over `AppExecutionAliasRedirect`. Checked: all three paths open the file
+    in rustypad (a new tab in the running instance), and switching off restores Windows' Notepad and
+    the key as Windows had it. Notepad from the Start menu (the packaged app, started directly) still
+    opens the Store Notepad: no IFEO entry is involved there, as with Notepad++'s redirect.

@@ -22,6 +22,10 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
   change markers in the gutter, minimap, indent guides, live preview for Markdown, CSV/TSV and JSON.
 - **Encodings**: UTF-8 (with or without BOM), UTF-16 LE/BE, and legacy code pages (Windows-125x,
   ISO-8859, Shift_JIS, GBK, Big5, …) detected automatically; CRLF / LF / CR kept per file.
+- **Printing** (Ctrl+P) with a live preview: printer, copies, orientation, page ranges, colour,
+  paper size, scale or fit to page width, several pages per sheet, margins, two-sided printing,
+  header and footer, line numbers, the selection only — or Windows' own print dialog. Print to
+  PDF or XPS asks where to save the file.
 - **Fully customisable keyboard shortcuts** (Settings › Actions).
 - **Stays out of the way**: one instance per user (later launches hand their files over), optional
   background mode in the notification area for instant windows, start with Windows.

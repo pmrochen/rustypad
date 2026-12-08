@@ -5911,6 +5911,7 @@ version = "0.4.0"
 dependencies = [
  "anyhow",
  "parking_lot",
+ "rp-core",
  "windows 0.62.2",
  "windows-registry 0.6.1",
 ]

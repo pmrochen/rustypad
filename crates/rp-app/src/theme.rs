@@ -301,4 +301,33 @@ pub fn apply(window: &mut Window, cx: &mut App) {
         t.link = p.accent;
     });
     window.set_background_appearance(background_appearance(cx));
+    // The material's light/dark variant follows the app's theme, not Windows' setting. GPUI sets it
+    // from Windows' setting when the window opens and when that setting changes, the second time
+    // after the appearance observers have run, so it is set here once now and once more on the next
+    // frame (after GPUI's own).
+    if let Some(hwnd) = native_hwnd(window) {
+        let dark = p.dark;
+        rp_win::system::set_window_dark(hwnd, dark);
+        window.on_next_frame(move |_, _| rp_win::system::set_window_dark(hwnd, dark));
+    }
+}
+
+/// The window's Win32 handle (Windows only).
+pub fn native_hwnd(window: &Window) -> Option<isize> {
+    #[cfg(windows)]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        // (GPUI's own `window_handle` is another thing: the trait's is the native one)
+        if let Ok(handle) = HasWindowHandle::window_handle(window)
+            && let RawWindowHandle::Win32(w) = handle.as_raw()
+        {
+            return Some(w.hwnd.get());
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        None
+    }
 }

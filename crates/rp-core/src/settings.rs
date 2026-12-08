@@ -253,6 +253,8 @@ pub struct Settings {
     pub find_regex: bool,
     /// The settings page that was open last.
     pub settings_page: String,
+    /// The print dialog's choices, as they were at the last print.
+    pub print: crate::print::PrintPrefs,
 }
 
 impl Default for Settings {
@@ -327,6 +329,7 @@ impl Default for Settings {
             find_whole_word: false,
             find_regex: false,
             settings_page: String::new(),
+            print: crate::print::PrintPrefs::default(),
         }
     }
 }
@@ -379,6 +382,11 @@ impl Settings {
         self.autosave_delay_ms = self.autosave_delay_ms.clamp(100, 600_000);
         self.recent_files_max = self.recent_files_max.min(100);
         self.large_file_mb = self.large_file_mb.clamp(1, 4096);
+        self.print.scale = self.print.scale.clamp(crate::print::SCALE_MIN, crate::print::SCALE_MAX);
+        if !crate::print::PAGES_PER_SHEET.contains(&self.print.per_sheet) {
+            self.print.per_sheet = 1;
+        }
+        self.print.custom_margins_mm = self.print.custom_margins_mm.map(|v| if v.is_finite() { v.clamp(0.0, 100.0) } else { 0.0 });
         if self.font_family.trim().is_empty() {
             self.font_family = DEFAULT_FONT.into();
         }

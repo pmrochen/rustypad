@@ -295,6 +295,7 @@ pub fn choice_items(choices: Vec<Choice>) -> Vec<Item> {
 fn file_items(b: &Build, ws: &WeakEntity<Workspace>) -> Vec<Item> {
     let cx = b.cx;
     let has_file = ws.upgrade().and_then(|w| w.read(cx).active_doc().map(|d| d.read(cx).path.is_some())).unwrap_or(false);
+    let has_doc = ws.upgrade().is_some_and(|w| w.read(cx).active_doc().is_some());
     let mut recent: Vec<Item> = crate::settings::get(cx)
         .recent_files
         .iter()
@@ -344,6 +345,8 @@ fn file_items(b: &Build, ws: &WeakEntity<Workspace>) -> Vec<Item> {
         b.cmd(t!("Save"), L::Save, a(Save)),
         b.cmd(t!("Save as…"), L::FilePen, a(SaveAs)),
         b.cmd(t!("Save all"), L::SaveAll, a(SaveAll)),
+        Item::Separator,
+        b.cmd_if(t!("Print…"), L::Printer, a(Print), has_doc),
         b.cmd_if(t!("Revert to saved"), L::RotateCcw, a(Revert), has_file),
         sub(t!("Reopen with encoding"), L::Binary, choice_items(encoding_choices(ws, true, cx))),
         Item::Separator,

@@ -18,6 +18,8 @@ pub mod menus;
 pub mod minimap;
 pub mod palette;
 pub mod preview;
+pub mod print_dialog;
+pub mod prompt;
 pub mod settings;
 pub mod settings_view;
 pub mod single_instance;
@@ -75,12 +77,15 @@ pub fn main() {
         single_instance::Role::Primary(l) => l,
     };
     let loaded = rp_core::settings::Settings::load();
-    gpui_kit::application().with_assets(assets::AppAssets).run(move |cx| {
+    // GPUI's default ends the app with its last window (except on macOS); rustypad decides itself
+    // in `app::last_window_closed`, so "Keep running in the background" can keep the process
+    gpui_kit::application().with_assets(assets::AppAssets).with_quit_mode(QuitMode::Explicit).run(move |cx| {
         gpui_kit::init(cx);
         settings::init(loaded, cx);
         i18n::activate(&settings::get(cx).language);
         apply_layout_direction(cx);
         actions::bind_keys(cx);
+        prompt::bind_keys(cx);
         cx.on_action(|_: &actions::Quit, cx| quit_all(cx));
         cx.on_action(|_: &actions::NewWindow, cx| open_window(WindowInit::Empty, cx));
         let mut rx = single_instance::serve(listener);

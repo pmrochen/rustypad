@@ -1,0 +1,1318 @@
+//! The print dialog (File › Print…, Ctrl+P), laid out like Firefox's: the preview of the sheets on
+//! the left with buttons to page through them, the choices on the right (printer, copies,
+//! orientation, pages, colour; "More settings": paper, scale, pages per sheet, margins, two-sided
+//! printing, header and footer, line numbers, the selection only), Windows' own print dialog a
+//! link away. It is drawn in the window over the dimmed editor, in rustyfiles' dialog look (its
+//! veil, card, footer and buttons).
+//!
+//! The pages come from `rp_core::print` (the same layout is drawn here and sent to the printer,
+//! `rp_win::print`), measured with the editor font through GPUI's text system. Printers answer
+//! slowly, so they are asked off the UI thread, and the job runs in the background after the
+//! dialog has closed. The choices are remembered for the next time (Settings' `[print]`).
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Duration;
+
+use gpui_kit::assets::IconName as L;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{Icon, WindowExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use rp_core::print::{self as layout, Duplex, Margins, Measure, PageSet, Paper, PrintPrefs, Setup, Source, Text};
+use rp_win::print::{Capabilities, Job, Printer};
+
+use crate::ctx_menu::{self, ContextMenu, Item};
+use crate::document::Document;
+use crate::t;
+use crate::theme::{self, Palette};
+use crate::workspace::Workspace;
+
+/// rustyfiles' dialog veil: how much the window under a dialog is dimmed.
+const VEIL: f32 = 0.35;
+const PANEL_W: f32 = 340.;
+/// Room around the dialog inside the window.
+const OUTER: f32 = 24.;
+/// The page buttons' bar under the preview.
+const NAV_H: f32 = 56.;
+/// Notepad's distance between printed lines, in ems of the font.
+const LINE_SPACING: f32 = 1.3;
+
+pub struct PrintDialog {
+    ws: WeakEntity<Workspace>,
+    focus: FocusHandle,
+    // the document as it was when the dialog opened
+    text: String,
+    selection: Option<(std::ops::Range<usize>, usize)>,
+    cursor: usize,
+    title: String,
+    path: String,
+    date: String,
+    font: String,
+    font_weight: u16,
+    font_size_mm: f32,
+    tab_size: usize,
+    measure: Measure,
+    line_height: f32,
+    ascent: f32,
+
+    prefs: PrintPrefs,
+    printers: Option<Vec<Printer>>,
+    caps: Option<Capabilities>,
+    min_margins: Option<[f32; 4]>,
+    copies: u16,
+    pages: PageSet,
+    selection_only: bool,
+    /// The custom pages' box takes the keyboard at the next render (Custom was just chosen).
+    focus_pages: bool,
+    more: bool,
+    pages_input: Entity<InputState>,
+    margin_inputs: [Entity<InputState>; 4],
+
+    layout: layout::Layout,
+    setup: Setup,
+    selected: Result<Vec<usize>, String>,
+    sheets: Vec<Vec<usize>>,
+    sheet_ix: usize,
+    scroll_acc: f32,
+    /// The background task asking the printer what it can do (a newer one replaces it).
+    caps_task: Option<Task<()>>,
+    margins_task: Option<Task<()>>,
+    anchors: Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>,
+    preview: Rc<std::cell::Cell<Bounds<Pixels>>>,
+    options_scroll: ScrollHandle,
+    _subs: Vec<Subscription>,
+}
+
+/// Opens the dialog for the window's active document.
+pub fn open(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
+    let Some(doc) = ws.active_doc().cloned() else { return };
+    if ws.print_view.is_some() {
+        return;
+    }
+    let me = cx.entity().downgrade();
+    let view = cx.new(|cx| PrintDialog::new(me, &doc, window, cx));
+    let focus = view.read(cx).focus.clone();
+    focus.focus(window, cx);
+    ws.print_view = Some(view);
+    cx.notify();
+}
+
+fn close(ws: &WeakEntity<Workspace>, window: &mut Window, cx: &mut App) {
+    let Some(ws) = ws.upgrade() else { return };
+    // (deferred: this may run inside the dialog's own update, which the workspace's notify reaches)
+    window.defer(cx, move |window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.print_view = None;
+            ws.focus_active(window, cx);
+            cx.notify();
+        });
+    });
+}
+
+impl PrintDialog {
+    fn new(ws: WeakEntity<Workspace>, doc: &Entity<Document>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let s = crate::settings::get(cx).clone();
+        let (text, sel, cursor, title, path, tab_size) = {
+            let d = doc.read(cx);
+            let e = d.editor.read(cx);
+            (d.text(cx), e.selected_range(), e.cursor(), d.title(), d.path.as_ref().map(|p| p.display().to_string()), d.indent_width)
+        };
+        let selection = (!sel.is_empty() && sel.end <= text.len() && text.is_char_boundary(sel.start) && text.is_char_boundary(sel.end))
+            .then(|| (sel.clone(), text[..sel.start].matches('\n').count() + 1));
+        // the editor's font, measured by the same text system that draws the preview
+        let font = theme::editor_font(window, &s.font_family);
+        let ts = window.text_system().clone();
+        let f = Font { family: font.clone().into(), weight: FontWeight(s.font_weight as f32), ..gpui_kit::font(font.clone()) };
+        let id = ts.resolve_font(&f);
+        let reference = px(100.);
+        let ascent = f32::from(ts.ascent(id, reference)) / 100.;
+        let descent = f32::from(ts.descent(id, reference)).abs() / 100.;
+        let measure = Measure::new(move |c| f32::from(ts.layout_width(id, reference, c)) / 100.);
+        // Notepad's line spacing (1.3 of the font's size) unless the font's own lines are taller; the
+        // extra room is shared above and below the text
+        let line_height = (ascent + descent).max(LINE_SPACING);
+        // the editor's size in points (its pixels are 1/96 inch)
+        let font_size_mm = s.font_size * 0.75 * layout::MM_PER_PT;
+
+        let pages_input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("e.g. 2-4, 6-9")));
+        let margin_inputs = s.print.custom_margins_mm.map(|v| cx.new(|cx| InputState::new(window, cx).default_value(fmt_mm(v))));
+        let mut subs = vec![cx.subscribe_in(&pages_input, window, |this: &mut Self, _, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::Change) {
+                this.select_pages(cx);
+                cx.notify();
+            }
+        })];
+        for (i, input) in margin_inputs.iter().enumerate() {
+            subs.push(cx.subscribe_in(input, window, move |this: &mut Self, input, ev: &InputEvent, _, cx| {
+                if matches!(ev, InputEvent::Change)
+                    && let Ok(v) = input.read(cx).value().trim().replace(',', ".").parse::<f32>()
+                    && v.is_finite()
+                {
+                    this.prefs.custom_margins_mm[i] = v.clamp(0., 100.);
+                    this.relayout(cx);
+                }
+            }));
+        }
+        let date = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
+        let mut this = Self {
+            ws,
+            focus: cx.focus_handle(),
+            text,
+            selection,
+            cursor,
+            title,
+            path: path.unwrap_or_default(),
+            date,
+            font,
+            font_weight: s.font_weight,
+            font_size_mm,
+            tab_size: tab_size.max(1) as usize,
+            measure,
+            line_height,
+            ascent: ascent + (line_height - (ascent + descent)) / 2.,
+            prefs: s.print.clone(),
+            printers: None,
+            caps: None,
+            min_margins: None,
+            copies: 1,
+            pages: PageSet::All,
+            selection_only: false,
+            focus_pages: false,
+            more: false,
+            pages_input,
+            margin_inputs,
+            layout: layout::Layout {
+                page_mm: (210., 297.),
+                cell_scale: 1.,
+                font_mm: 1.,
+                hf_font_mm: 1.,
+                body_top: 0.,
+                body_left: 0.,
+                body_width: 1.,
+                header_top: 0.,
+                footer_top: 0.,
+                gutter_em: 0.,
+                pages: Vec::new(),
+                cursor_page: 0,
+            },
+            setup: Setup {
+                sheet_mm: (210., 297.),
+                margins_mm: [0.; 4],
+                font_size_mm: 1.,
+                line_height: 1.,
+                ascent: 1.,
+                fit_width: true,
+                scale: 1.,
+                per_sheet: 1,
+                headers: false,
+                line_numbers: false,
+                tab_size: 4,
+            },
+            selected: Ok(Vec::new()),
+            sheets: Vec::new(),
+            sheet_ix: 0,
+            scroll_acc: 0.,
+            caps_task: None,
+            margins_task: None,
+            anchors: Default::default(),
+            preview: Default::default(),
+            options_scroll: ScrollHandle::new(),
+            _subs: subs,
+        };
+        this.relayout(cx);
+        this.load_printers(cx);
+        this
+    }
+
+    // ------------------------------------------------------------ printers
+
+    fn load_printers(&mut self, cx: &mut Context<Self>) {
+        let wanted = self.prefs.printer.clone();
+        self.caps_task = Some(cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_spawn(async move {
+                    let list = rp_win::print::printers();
+                    // the last printer used, else the system's default
+                    let name = list.iter().find(|p| p.name == wanted).or_else(|| list.first()).map(|p| p.name.clone());
+                    let caps = name.as_deref().and_then(rp_win::print::capabilities);
+                    (list, name, caps)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let (list, name, caps) = found;
+                this.printers = Some(list);
+                this.prefs.printer = name.unwrap_or_default();
+                this.set_caps(caps, cx);
+            });
+        }));
+    }
+
+    fn set_printer(&mut self, name: String, cx: &mut Context<Self>) {
+        if name == self.prefs.printer {
+            return;
+        }
+        self.prefs.printer = name.clone();
+        self.caps_task = Some(cx.spawn(async move |this, cx| {
+            let caps = cx.background_spawn(async move { rp_win::print::capabilities(&name) }).await;
+            let _ = this.update(cx, |this, cx| this.set_caps(caps, cx));
+        }));
+        cx.notify();
+    }
+
+    fn set_caps(&mut self, caps: Option<Capabilities>, cx: &mut Context<Self>) {
+        if let Some(c) = &caps {
+            if !c.papers.iter().any(|p| p.id == self.prefs.paper) {
+                self.prefs.paper = c.default_paper;
+            }
+            if !c.duplex {
+                self.prefs.duplex = Duplex::Off;
+            }
+            if !c.color {
+                self.prefs.color = false;
+            }
+            self.copies = self.copies.min(9999);
+        }
+        self.caps = caps;
+        self.load_min_margins(cx);
+        self.relayout(cx);
+    }
+
+    /// The printable area of the paper (for "Minimum" margins).
+    fn load_min_margins(&mut self, cx: &mut Context<Self>) {
+        let (printer, paper, landscape) = (self.prefs.printer.clone(), self.paper().id, self.prefs.landscape);
+        if printer.is_empty() {
+            self.min_margins = None;
+            return;
+        }
+        self.margins_task = Some(cx.spawn(async move |this, cx| {
+            let m = cx.background_spawn(async move { rp_win::print::min_margins(&printer, paper, landscape) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.min_margins = m;
+                if this.prefs.margins == Margins::Minimum {
+                    this.relayout(cx);
+                }
+            });
+        }));
+    }
+
+    fn papers(&self) -> Vec<Paper> {
+        match &self.caps {
+            Some(c) if !c.papers.is_empty() => c.papers.clone(),
+            _ => layout::standard_papers(),
+        }
+    }
+
+    fn paper(&self) -> Paper {
+        let papers = self.papers();
+        let regional = layout::regional_paper(&crate::i18n::system_locale());
+        papers
+            .iter()
+            .find(|p| p.id == self.prefs.paper)
+            .or_else(|| papers.iter().find(|p| p.id == regional))
+            .or_else(|| papers.first())
+            .cloned()
+            .unwrap_or_else(|| layout::standard_papers().remove(0))
+    }
+
+    // ------------------------------------------------------------ the pages
+
+    /// What is printed: the part of the text, its first line's number, the cursor in it.
+    fn source_range(&self) -> (std::ops::Range<usize>, usize, usize) {
+        match &self.selection {
+            Some((range, first)) if self.selection_only => (range.clone(), *first, 0),
+            _ => (0..self.text.len(), 1, self.cursor),
+        }
+    }
+
+    fn relayout(&mut self, cx: &mut Context<Self>) {
+        let paper = self.paper();
+        let sheet_mm = if self.prefs.landscape { (paper.height_mm, paper.width_mm) } else { (paper.width_mm, paper.height_mm) };
+        let p = &self.prefs;
+        self.setup = Setup {
+            sheet_mm,
+            margins_mm: match p.margins {
+                Margins::Default => layout::DEFAULT_MARGINS_MM,
+                Margins::None => [0.; 4],
+                Margins::Minimum => self.min_margins.unwrap_or(layout::MINIMUM_MARGINS_MM),
+                Margins::Custom => p.custom_margins_mm,
+            },
+            font_size_mm: self.font_size_mm,
+            line_height: self.line_height,
+            ascent: self.ascent,
+            fit_width: p.fit_width,
+            scale: p.scale as f32 / 100.,
+            per_sheet: p.per_sheet,
+            headers: p.headers,
+            line_numbers: p.line_numbers,
+            tab_size: self.tab_size,
+        };
+        let (range, first_line, cursor) = self.source_range();
+        let src = Source { text: &self.text[range], first_line, cursor };
+        self.layout = layout::layout(src, &self.setup, &mut self.measure);
+        self.select_pages(cx);
+        cx.notify();
+    }
+
+    fn select_pages(&mut self, cx: &App) {
+        let custom = self.pages_input.read(cx).value().to_string();
+        self.selected = layout::select(self.pages, &custom, self.layout.pages.len(), self.layout.cursor_page);
+        self.sheets = match &self.selected {
+            Ok(pages) => layout::sheets(pages, self.setup.per_sheet),
+            Err(_) => Vec::new(),
+        };
+        self.sheet_ix = self.sheet_ix.min(self.sheets.len().saturating_sub(1));
+    }
+
+    fn sheet_texts(&mut self, ix: usize) -> Vec<Text> {
+        let Some(on) = self.sheets.get(ix).cloned() else { return Vec::new() };
+        let label =
+            |n: usize, count: usize| crate::i18n::tf("Page {page} of {count}", &[("page", &n.to_string()), ("count", &count.to_string())]);
+        let (title, date, path) = (self.title.clone(), self.date.clone(), self.path.clone());
+        let f = layout::Furniture { title: &title, date: &date, path: &path, page_label: &label };
+        layout::sheet(&self.layout, &self.setup, &on, &f, &mut self.measure)
+    }
+
+    /// How many sheets the job takes (both sides of a sheet are used when printing two-sided).
+    fn paper_count(&self) -> usize {
+        let n = self.sheets.len();
+        let per_copy = if self.prefs.duplex == Duplex::Off { n } else { n.div_ceil(2) };
+        per_copy * self.copies.max(1) as usize
+    }
+
+    fn update_prefs(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut PrintPrefs)) {
+        let before = (self.prefs.paper, self.prefs.landscape);
+        f(&mut self.prefs);
+        if before != (self.prefs.paper, self.prefs.landscape) {
+            self.load_min_margins(cx);
+        }
+        self.relayout(cx);
+    }
+
+    // ------------------------------------------------------------ printing
+
+    fn job(&self, devmode: Option<Vec<u8>>) -> Job {
+        Job {
+            printer: self.prefs.printer.clone(),
+            title: self.title.clone(),
+            paper: self.paper().id,
+            landscape: self.prefs.landscape,
+            copies: self.copies.max(1),
+            color: self.prefs.color,
+            duplex: self.prefs.duplex,
+            font: self.font.clone(),
+            font_weight: self.font_weight,
+            devmode,
+            output: None,
+        }
+    }
+
+    fn can_print(&self) -> bool {
+        !self.prefs.printer.is_empty() && !self.sheets.is_empty()
+    }
+
+    fn print(&mut self, devmode: Option<Vec<u8>>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_print() {
+            return;
+        }
+        let job = self.job(devmode);
+        let to_file = self.printers.as_ref().and_then(|l| l.iter().find(|p| p.name == job.printer)).is_some_and(|p| p.to_file);
+        if !to_file {
+            self.send(job, window, cx);
+            return;
+        }
+        // a printer that writes a file: its name is asked here (the driver cannot ask from the print thread)
+        let ext = if job.printer.to_lowercase().contains("xps") { "oxps" } else { "pdf" };
+        let stem =
+            std::path::Path::new(&self.title).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| self.title.clone());
+        let dir = std::path::Path::new(&self.path)
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(crate::workspace::documents_dir)
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        let rx = cx.prompt_for_new_path(&dir, Some(&format!("{stem}.{ext}")));
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(path))) = rx.await else { return };
+            let _ = this.update_in(cx, |this, window, cx| {
+                let mut job = job;
+                job.output = Some(path.display().to_string());
+                this.send(job, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Prints the selected sheets in the background and closes the dialog.
+    fn send(&mut self, job: Job, window: &mut Window, cx: &mut Context<Self>) {
+        let sheets: Vec<Vec<Text>> = (0..self.sheets.len()).map(|i| self.sheet_texts(i)).collect();
+        let prefs = self.prefs.clone();
+        crate::settings::update_quiet(cx, |s| s.print = prefs);
+        let handle = window.window_handle();
+        // the job runs on after the dialog has gone (a long document, a slow printer)
+        cx.spawn(async move |_, cx| {
+            let result = cx.background_spawn(async move { rp_win::print::print(&job, &sheets) }).await;
+            if let Err(e) = result {
+                let msg = crate::i18n::tf("Couldn't print: {error}", &[("error", &e.to_string())]);
+                log::warn!("{msg}");
+                let _ = handle.update(cx, |_, window, cx| {
+                    window.push_notification(gpui_kit::component::notification::Notification::error(msg), cx);
+                });
+            }
+        })
+        .detach();
+        close(&self.ws, window, cx);
+    }
+
+    /// "Print using the system dialog…": Windows' own dialog, set up with these choices; what it
+    /// returns is shown here and printed at once.
+    fn system_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(owner) = hwnd(window) else { return };
+        let job = self.job(None);
+        let pages = self.layout.pages.len() as u32;
+        cx.spawn_in(window, async move |this, cx| {
+            let found = cx
+                .background_spawn(async move {
+                    let choice = rp_win::print::system_dialog(owner, &job, pages)?;
+                    let caps = rp_win::print::capabilities(&choice.printer);
+                    Some((choice, caps))
+                })
+                .await;
+            let Some((choice, caps)) = found else { return };
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.prefs.printer = choice.printer.clone();
+                this.caps = caps;
+                this.prefs.paper = choice.paper;
+                this.prefs.landscape = choice.landscape;
+                this.prefs.color = choice.color;
+                this.prefs.duplex = choice.duplex;
+                this.copies = choice.copies;
+                if let Some(ranges) = &choice.ranges {
+                    let text =
+                        ranges.iter().map(|(a, b)| if a == b { a.to_string() } else { format!("{a}-{b}") }).collect::<Vec<_>>().join(", ");
+                    this.pages = PageSet::Custom;
+                    this.pages_input.update(cx, |i, cx| i.set_value(text, window, cx));
+                } else {
+                    this.pages = PageSet::All;
+                }
+                this.relayout(cx);
+                this.print(Some(choice.devmode.clone()), window, cx);
+            });
+        })
+        .detach();
+    }
+
+    // ------------------------------------------------------------ the lists
+
+    /// Opens a field's list under it (the app's menus' look).
+    fn open_list(&self, field: &'static str, items: Vec<Item>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(bounds) = self.anchors.borrow().get(field).copied() else { return };
+        let ws = self.ws.clone();
+        let restore = Some(self.focus.clone());
+        window.defer(cx, move |window, cx| {
+            let Some(entity) = ws.upgrade() else { return };
+            let anchor = ctx_menu::Anchor { bounds, above: false, bar: None };
+            let menu = cx.new(|cx| ContextMenu::new(Vec::new(), items, bounds.origin, Some(anchor), restore, window, cx));
+            entity.update(cx, |w, cx| w.show_context_menu(menu, None, window, cx));
+        });
+    }
+
+    /// A list's rows: each value's label, the current one ticked; choosing one runs `set`.
+    fn choices<T: Clone + PartialEq + 'static>(
+        &self,
+        options: Vec<(T, String, bool)>,
+        current: &T,
+        set: impl Fn(&mut Self, T, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> Vec<Item> {
+        let me = cx.entity().downgrade();
+        let set = Rc::new(set);
+        options
+            .into_iter()
+            .map(|(v, label, enabled)| {
+                let (me, set, checked) = (me.clone(), set.clone(), &v == current);
+                Item::Action {
+                    label: label.into(),
+                    icon: None,
+                    checked,
+                    enabled,
+                    hint: None,
+                    run: Rc::new(move |_, cx| {
+                        let v = v.clone();
+                        let _ = me.update(cx, |this, cx| set(this, v, cx));
+                    }),
+                }
+            })
+            .collect()
+    }
+
+    fn page_set_label(set: PageSet) -> &'static str {
+        match set {
+            PageSet::All => t!("All"),
+            PageSet::Odd => t!("Odd pages only"),
+            PageSet::Even => t!("Even pages only"),
+            PageSet::Current => t!("Current page"),
+            PageSet::Custom => t!("Custom"),
+        }
+    }
+
+    fn margins_label(m: Margins) -> &'static str {
+        match m {
+            Margins::Default => t!("Default"),
+            Margins::None => t!("None"),
+            Margins::Minimum => t!("Minimum"),
+            Margins::Custom => t!("Custom"),
+        }
+    }
+
+    fn duplex_label(d: Duplex) -> &'static str {
+        match d {
+            Duplex::Off => t!("Off"),
+            Duplex::Long => t!("Flip on long edge"),
+            Duplex::Short => t!("Flip on short edge"),
+        }
+    }
+
+    fn step_sheet(&mut self, to: isize, cx: &mut Context<Self>) {
+        let n = self.sheets.len() as isize;
+        if n > 0 {
+            self.sheet_ix = to.clamp(0, n - 1) as usize;
+            cx.notify();
+        }
+    }
+}
+
+/// The window's Win32 handle (Windows' own dialog needs an owner).
+fn hwnd(window: &Window) -> Option<isize> {
+    #[cfg(windows)]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if let Ok(handle) = HasWindowHandle::window_handle(window)
+            && let RawWindowHandle::Win32(w) = handle.as_raw()
+        {
+            return Some(w.hwnd.get());
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        None
+    }
+}
+
+fn fmt_mm(v: f32) -> String {
+    let s = format!("{v:.1}");
+    s.strip_suffix(".0").map(str::to_string).unwrap_or(s)
+}
+
+// ---------------------------------------------------------------- controls (rustyfiles' look)
+
+/// Remembers where an element is (a list drops from under its field).
+fn anchor(anchors: &Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>, id: &'static str) -> impl IntoElement {
+    let anchors = anchors.clone();
+    canvas(move |b, _, _| anchors.borrow_mut().insert(id, b), |_, _, _, _| {}).absolute().size_full()
+}
+
+fn label(p: &Palette, text: &str) -> Div {
+    div().text_sm().text_color(p.text).mb(px(6.)).child(text.to_string())
+}
+
+/// A field that opens a list: its value and a chevron, as the settings' fields.
+fn select_field(p: &Palette, id: &'static str, icon: Option<L>, value: String, enabled: bool) -> Stateful<Div> {
+    h_flex()
+        .id(id)
+        .relative()
+        .w_full()
+        .h(px(32.))
+        .px_3()
+        .gap_2()
+        .items_center()
+        .rounded(theme::RADIUS_SM)
+        .bg(p.hover)
+        .border_1()
+        .border_color(p.border)
+        .text_sm()
+        .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(p.pressed)))
+        .when(!enabled, |d| d.text_color(p.text_tertiary))
+        .children(icon.map(|i| Icon::new(i).size(px(16.)).text_color(p.text_secondary)))
+        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(value))
+        .child(Icon::new(L::ChevronDown).size(px(14.)).text_color(p.text_secondary))
+}
+
+fn small_button(p: &Palette, id: impl Into<ElementId>, icon: L, enabled: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .size(px(32.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(theme::RADIUS_SM)
+        .bg(p.hover)
+        .border_1()
+        .border_color(p.border)
+        .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(p.pressed)))
+        .when(!enabled, |d| d.opacity(0.4))
+        .child(Icon::new(icon).size(px(14.)))
+}
+
+fn check_box(p: &Palette, id: &'static str, on: bool, text: &str) -> Stateful<Div> {
+    h_flex()
+        .id(id)
+        .gap_2()
+        .py(px(5.))
+        .items_center()
+        .cursor_pointer()
+        .text_sm()
+        .child(
+            div().size(px(16.)).flex_shrink_0().rounded(px(4.)).border_1().border_color(if on { p.accent } else { p.text_secondary }).when(
+                on,
+                |d| {
+                    d.bg(p.accent).flex().items_center().justify_center().child(Icon::new(L::Check).size(px(12.)).text_color(p.accent_text))
+                },
+            ),
+        )
+        .child(text.to_string())
+}
+
+fn radio(p: &Palette, id: &'static str, on: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .size(px(18.))
+        .flex_shrink_0()
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .border_1()
+        .when(on, |d| d.bg(p.accent).border_color(p.accent).child(div().size(px(8.)).rounded_full().bg(p.accent_text)))
+        .when(!on, |d| d.border_color(p.text_secondary).hover(|s| s.bg(p.hover)))
+}
+
+/// A text box in the fields' frame.
+fn boxed(p: &Palette, input: &Entity<InputState>, bad: bool) -> Div {
+    h_flex()
+        .h(px(32.))
+        .px_2()
+        .items_center()
+        .rounded(theme::RADIUS_SM)
+        .bg(p.content_bg)
+        .border_1()
+        .border_color(if bad { p.danger } else { p.border })
+        .child(Input::new(input).appearance(false).text_sm())
+}
+
+impl Render for PrintDialog {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = Palette::for_window(window, cx);
+        let viewport = window.viewport_size();
+        let (vw, vh) = (f32::from(viewport.width), f32::from(viewport.height));
+        let w = (vw - 2. * OUTER).clamp(320., 1240.);
+        let h = (vh - 2. * OUTER).max(300.);
+        let animate = theme::animate(cx);
+        let card = v_flex()
+            .id("print-card")
+            .w(px(w))
+            .h(px(h))
+            .rounded(theme::RADIUS)
+            .bg(p.card_bg)
+            .border_1()
+            .border_color(p.border)
+            .shadow_lg()
+            .overflow_hidden()
+            .text_color(p.text)
+            .occlude()
+            .child(crate::i18n::row().flex_1().min_h_0().child(self.render_preview(&p, cx)).child(self.render_options(&p, window, cx)));
+        div()
+            .id("print-layer")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(hsla(0., 0., 0., VEIL))
+            .occlude()
+            .track_focus(&self.focus)
+            .key_context("PrintDialog")
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                let in_box = window.focused(cx).is_some_and(|f| f != this.focus);
+                match ev.keystroke.key.as_str() {
+                    "escape" => {
+                        cx.stop_propagation();
+                        close(&this.ws, window, cx);
+                    }
+                    "enter" if !ev.is_held => {
+                        cx.stop_propagation();
+                        this.print(None, window, cx);
+                    }
+                    "pageup" | "left" if !in_box => this.step_sheet(this.sheet_ix as isize - 1, cx),
+                    "pagedown" | "right" if !in_box => this.step_sheet(this.sheet_ix as isize + 1, cx),
+                    "home" if !in_box => this.step_sheet(0, cx),
+                    "end" if !in_box => this.step_sheet(isize::MAX, cx),
+                    _ => {}
+                }
+            }))
+            .child(if animate {
+                card.with_animation("print-in", Animation::new(Duration::from_millis(160)).with_easing(ease_out_quint()), |el, t| {
+                    el.opacity(t).mt(px(10. * (1. - t)))
+                })
+                .into_any_element()
+            } else {
+                card.into_any_element()
+            })
+    }
+}
+
+impl PrintDialog {
+    fn render_preview(&mut self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let area = self.preview.get();
+        let (aw, ah) = (f32::from(area.size.width) - 48., f32::from(area.size.height) - NAV_H - 32.);
+        let (sw, sh) = self.setup.sheet_mm;
+        let scale = if aw > 0. && ah > 0. { (aw / sw).min(ah / sh) } else { 0. };
+        let mut sheet = div()
+            .relative()
+            .flex_shrink_0()
+            .w(px(sw * scale))
+            .h(px(sh * scale))
+            .bg(gpui_kit::white())
+            .shadow_md()
+            .overflow_hidden()
+            .font_family(self.font.clone())
+            .font_weight(FontWeight(self.font_weight as f32));
+        if scale > 0. {
+            let grey = hsla(0., 0., 0.38, 1.);
+            for t in self.sheet_texts(self.sheet_ix) {
+                sheet = sheet.child(
+                    div()
+                        .absolute()
+                        .left(px(t.x * scale))
+                        .top(px(t.top * scale))
+                        .text_size(px(t.size * scale))
+                        .line_height(px(t.height * scale))
+                        .whitespace_nowrap()
+                        .text_color(if t.muted && self.prefs.color { grey } else { gpui_kit::black() })
+                        .child(t.text),
+                );
+            }
+        }
+        let error = self.selected.as_ref().err().cloned();
+        let count = self.sheets.len();
+        let ix = self.sheet_ix;
+        let nav_btn = |id: &'static str, icon: L, enabled: bool, to: isize, cx: &mut Context<Self>| {
+            div()
+                .id(id)
+                .h_full()
+                .w(px(40.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(p.hover)))
+                .when(!enabled, |d| d.text_color(p.text_tertiary))
+                .child(Icon::new(icon).size(px(16.)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if enabled {
+                        this.step_sheet(to, cx)
+                    }
+                }))
+        };
+        let nav = h_flex()
+            .h(px(36.))
+            .rounded(theme::RADIUS_SM)
+            .bg(p.card_bg)
+            .border_1()
+            .border_color(p.border)
+            .shadow_sm()
+            .overflow_hidden()
+            .text_sm()
+            .child(nav_btn("pv-first", L::ChevronsLeft, ix > 0, 0, cx))
+            .child(nav_btn("pv-prev", L::ChevronLeft, ix > 0, ix as isize - 1, cx))
+            .child(
+                div()
+                    .h_full()
+                    .min_w(px(96.))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .border_l_1()
+                    .border_r_1()
+                    .border_color(p.border)
+                    .child(crate::i18n::tf(
+                        "{page} of {count}",
+                        &[("page", &(ix + 1).min(count).to_string()), ("count", &count.to_string())],
+                    )),
+            )
+            .child(nav_btn("pv-next", L::ChevronRight, ix + 1 < count, ix as isize + 1, cx))
+            .child(nav_btn("pv-last", L::ChevronsRight, ix + 1 < count, isize::MAX, cx));
+        let bounds = self.preview.clone();
+        // the preview's grey desk: a shade darker than the card, as Firefox's
+        let desk = if p.dark { hsla(0., 0., 0.12, 1.) } else { hsla(0., 0., 0.86, 1.) };
+        let (rtl, inner) = (crate::i18n::rtl(), theme::RADIUS - px(1.));
+        v_flex()
+            .id("print-preview")
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .bg(desk)
+            // the card's rounded corners on its side (the card does not clip its children's corners)
+            .map(|d| if rtl { d.rounded_tr(inner).rounded_br(inner) } else { d.rounded_tl(inner).rounded_bl(inner) })
+            .child(
+                canvas(
+                    move |b, window, _| {
+                        if bounds.get() != b {
+                            bounds.set(b);
+                            window.refresh();
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
+            .on_scroll(cx.listener(|this, ev: &ScrollEvent, window, cx| {
+                let dy = f32::from(ev.delta.pixel_delta(window.line_height()).y);
+                this.scroll_acc += dy;
+                if this.scroll_acc.abs() >= 60. {
+                    let dir = if this.scroll_acc < 0. { 1 } else { -1 };
+                    this.scroll_acc = 0.;
+                    this.step_sheet(this.sheet_ix as isize + dir, cx);
+                }
+            }))
+            .child(
+                div().flex_1().min_h_0().flex().items_center().justify_center().pt_4().child(match error {
+                    Some(bad) => div()
+                        .max_w(px(360.))
+                        .text_center()
+                        .text_sm()
+                        .text_color(p.text_secondary)
+                        .child(if bad.is_empty() {
+                            t!("Type the pages to print.").to_string()
+                        } else {
+                            crate::i18n::tf("Pages must be between 1 and {count}.", &[("count", &self.layout.pages.len().to_string())])
+                        })
+                        .into_any_element(),
+                    None => sheet.into_any_element(),
+                }),
+            )
+            .child(h_flex().h(px(NAV_H)).flex_shrink_0().items_center().justify_center().when(count > 0, |d| d.child(nav)))
+            .into_any_element()
+    }
+
+    fn render_options(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let sheets = self.paper_count();
+        let count_text = if sheets == 1 {
+            t!("1 sheet of paper").to_string()
+        } else {
+            crate::i18n::tf("{count} sheets of paper", &[("count", &sheets.to_string())])
+        };
+        let header = h_flex()
+            .px_5()
+            .pt_5()
+            .pb_3()
+            .items_center()
+            .child(div().flex_1().text_xl().font_weight(FontWeight::SEMIBOLD).child(t!("Print")))
+            .child(div().text_sm().text_color(p.text_secondary).child(count_text));
+
+        let mut body = v_flex().gap_4().px_5().pb_5();
+
+        // Destination
+        let loading = self.printers.is_none();
+        let printer_label = if loading {
+            t!("Looking for printers…").to_string()
+        } else if self.prefs.printer.is_empty() {
+            t!("No printers").to_string()
+        } else {
+            self.prefs.printer.clone()
+        };
+        let has_printers = self.printers.as_ref().is_some_and(|l| !l.is_empty());
+        body = body.child(v_flex().child(label(p, t!("Destination"))).child(
+            select_field(p, "pr-printer", Some(L::Printer), printer_label, has_printers).child(anchor(&self.anchors, "printer")).on_click(
+                cx.listener(move |this, _, window, cx| {
+                    let list = this.printers.clone().unwrap_or_default();
+                    if list.is_empty() {
+                        return;
+                    }
+                    let opts = list
+                        .into_iter()
+                        .map(|pr| {
+                            let label =
+                                if pr.default { crate::i18n::tf("{name} (default)", &[("name", &pr.name)]) } else { pr.name.clone() };
+                            (pr.name, label, true)
+                        })
+                        .collect();
+                    let cur = this.prefs.printer.clone();
+                    let items = this.choices(opts, &cur, |this, v, cx| this.set_printer(v, cx), cx);
+                    this.open_list("printer", items, window, cx);
+                }),
+            ),
+        ));
+
+        // Copies
+        let copies = self.copies;
+        let max_copies = 999;
+        body = body.child(
+            v_flex().child(label(p, t!("Copies"))).child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(small_button(p, "pr-copies-minus", L::Minus, copies > 1).on_click(cx.listener(|this, _, _, cx| {
+                        this.copies = this.copies.saturating_sub(1).max(1);
+                        cx.notify();
+                    })))
+                    .child(div().min_w(px(48.)).text_center().text_sm().child(copies.to_string()))
+                    .child(small_button(p, "pr-copies-plus", L::Plus, copies < max_copies).on_click(cx.listener(move |this, _, _, cx| {
+                        this.copies = (this.copies + 1).min(max_copies);
+                        cx.notify();
+                    }))),
+            ),
+        );
+
+        // Orientation: rustyfiles' segmented choice
+        let landscape = self.prefs.landscape;
+        let seg = |id: &'static str, icon: L, text: &str, on: bool, value: bool, cx: &mut Context<Self>| {
+            h_flex()
+                .id(id)
+                .flex_1()
+                .h(px(28.))
+                .gap_2()
+                .items_center()
+                .justify_center()
+                .rounded(px(4.))
+                .text_sm()
+                .cursor_pointer()
+                .when(on, |d| d.bg(p.card_bg).shadow_sm().font_weight(FontWeight::MEDIUM))
+                .when(!on, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover)))
+                .child(Icon::new(icon).size(px(14.)))
+                .child(text.to_string())
+                .on_click(cx.listener(move |this, _, _, cx| this.update_prefs(cx, |p| p.landscape = value)))
+        };
+        body = body.child(
+            v_flex().child(label(p, t!("Orientation"))).child(
+                h_flex()
+                    .p(px(2.))
+                    .gap(px(2.))
+                    .rounded(theme::RADIUS_SM)
+                    .bg(p.content_bg)
+                    .border_1()
+                    .border_color(p.border)
+                    .child(seg("pr-portrait", L::RectangleVertical, t!("Portrait"), !landscape, false, cx))
+                    .child(seg("pr-landscape", L::RectangleHorizontal, t!("Landscape"), landscape, true, cx)),
+            ),
+        );
+
+        // Pages
+        let pages = self.pages;
+        let mut pages_col = v_flex().child(label(p, t!("Pages"))).child(
+            select_field(p, "pr-pages", None, Self::page_set_label(pages).to_string(), true)
+                .child(anchor(&self.anchors, "pages"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let opts = [PageSet::All, PageSet::Odd, PageSet::Even, PageSet::Current, PageSet::Custom]
+                        .into_iter()
+                        .map(|s| (s, Self::page_set_label(s).to_string(), true))
+                        .collect();
+                    let items = this.choices(
+                        opts,
+                        &pages,
+                        |this, v, cx| {
+                            this.pages = v;
+                            this.focus_pages = v == PageSet::Custom;
+                            this.select_pages(cx);
+                            cx.notify();
+                        },
+                        cx,
+                    );
+                    this.open_list("pages", items, window, cx);
+                })),
+        );
+        if pages == PageSet::Custom {
+            if std::mem::take(&mut self.focus_pages) {
+                let f = self.pages_input.read(cx).focus_handle(cx);
+                window.focus(&f, cx);
+            }
+            // (an empty box is not wrong yet)
+            let bad = self.selected.as_ref().is_err_and(|e| !e.is_empty());
+            pages_col = pages_col.child(div().mt_2().child(boxed(p, &self.pages_input, bad)));
+            if let Err(e) = &self.selected
+                && !e.is_empty()
+            {
+                pages_col =
+                    pages_col.child(div().mt_1().text_xs().text_color(p.danger).child(crate::i18n::tf(
+                        "Pages must be between 1 and {count}.",
+                        &[("count", &self.layout.pages.len().to_string())],
+                    )));
+            }
+        }
+        body = body.child(pages_col);
+
+        // Colour
+        let color_ok = self.caps.as_ref().is_none_or(|c| c.color);
+        let color = self.prefs.color;
+        body = body.child(
+            v_flex().child(label(p, t!("Color mode"))).child(
+                select_field(p, "pr-color", None, if color { t!("Color") } else { t!("Black and white") }.to_string(), true)
+                    .child(anchor(&self.anchors, "color"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let opts = vec![(true, t!("Color").to_string(), color_ok), (false, t!("Black and white").to_string(), true)];
+                        let items = this.choices(opts, &color, |this, v, cx| this.update_prefs(cx, |p| p.color = v), cx);
+                        this.open_list("color", items, window, cx);
+                    })),
+            ),
+        );
+
+        // More settings / Fewer settings
+        let more = self.more;
+        body = body.child(
+            h_flex()
+                .id("pr-more")
+                .mt_1()
+                .pt_3()
+                .border_t_1()
+                .border_color(p.divider)
+                .items_center()
+                .cursor_pointer()
+                .text_sm()
+                .child(div().flex_1().child(if more { t!("Fewer settings") } else { t!("More settings") }))
+                .child(Icon::new(if more { L::ChevronUp } else { L::ChevronDown }).size(px(16.)).text_color(p.text_secondary))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.more = !this.more;
+                    cx.notify();
+                })),
+        );
+
+        if more {
+            body = self.more_settings(body, p, cx);
+        }
+
+        // the link to Windows' own dialog
+        if cfg!(windows) {
+            body = body.child(
+                h_flex()
+                    .id("pr-system")
+                    .pt_3()
+                    .border_t_1()
+                    .border_color(p.divider)
+                    .items_center()
+                    .gap_2()
+                    .text_sm()
+                    .text_color(p.accent)
+                    .cursor_pointer()
+                    .hover(|s| s.underline())
+                    .child(div().flex_1().child(t!("Print using the system dialog…")))
+                    .child(Icon::new(L::SquareArrowOutUpRight).size(px(14.)))
+                    .on_click(cx.listener(|this, _, window, cx| this.system_dialog(window, cx))),
+            );
+        }
+
+        // the footer: rustyfiles' dialog buttons, the main one first
+        let can_print = self.can_print();
+        let button = |id: &'static str, text: &str, primary: bool, enabled: bool| {
+            div()
+                .id(id)
+                .min_w(px(96.))
+                .h(px(32.))
+                .px_4()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(theme::RADIUS_SM)
+                .text_sm()
+                .when(primary, |d| d.bg(p.accent).text_color(p.accent_text))
+                .when(!primary, |d| d.bg(p.hover).border_1().border_color(p.border))
+                .when(enabled, |d| d.cursor_pointer().hover(|s| s.opacity(0.9)).active(|s| s.opacity(0.8)))
+                .when(!enabled, |d| d.opacity(0.5))
+                .child(text.to_string())
+        };
+        let (rtl, inner) = (crate::i18n::rtl(), theme::RADIUS - px(1.));
+        let footer = h_flex()
+            .px_5()
+            .py_4()
+            .gap_2()
+            .justify_end()
+            .bg(p.hover)
+            .map(|d| if rtl { d.rounded_bl(inner) } else { d.rounded_br(inner) })
+            .border_t_1()
+            .border_color(p.divider)
+            .child(
+                button("pr-print", t!("Print"), true, can_print).on_click(cx.listener(|this, _, window, cx| this.print(None, window, cx))),
+            )
+            .child(button("pr-cancel", t!("Cancel"), false, true).on_click(cx.listener(|this, _, window, cx| close(&this.ws, window, cx))));
+
+        v_flex()
+            .w(px(PANEL_W))
+            .flex_shrink_0()
+            .h_full()
+            .map(|d| if rtl { d.border_r_1() } else { d.border_l_1() })
+            .border_color(p.divider)
+            .child(header)
+            .child(div().id("pr-options").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.options_scroll).child(body))
+            .child(footer)
+            .into_any_element()
+    }
+
+    fn more_settings(&mut self, mut body: Div, p: &Palette, cx: &mut Context<Self>) -> Div {
+        // Paper size
+        let paper = self.paper();
+        body = body.child(v_flex().child(label(p, t!("Paper size"))).child(
+            select_field(p, "pr-paper", None, paper.name.clone(), true).child(anchor(&self.anchors, "paper")).on_click(cx.listener(
+                move |this, _, window, cx| {
+                    let opts = this.papers().into_iter().map(|pp| (pp.id, pp.name, true)).collect();
+                    let items = this.choices(opts, &paper.id, |this, v, cx| this.update_prefs(cx, |p| p.paper = v), cx);
+                    this.open_list("paper", items, window, cx);
+                },
+            )),
+        ));
+
+        // Scale
+        let (fit, scale) = (self.prefs.fit_width, self.prefs.scale);
+        let step = 10;
+        body = body.child(
+            v_flex()
+                .gap_2()
+                .child(label(p, t!("Scale")).mb_0())
+                .child(
+                    h_flex()
+                        .id("pr-fit")
+                        .gap_2()
+                        .items_center()
+                        .text_sm()
+                        .cursor_pointer()
+                        .child(radio(p, "pr-fit-radio", fit))
+                        .child(t!("Fit to page width"))
+                        .on_click(cx.listener(|this, _, _, cx| this.update_prefs(cx, |p| p.fit_width = true))),
+                )
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .text_sm()
+                        .child(
+                            h_flex()
+                                .id("pr-scale")
+                                .gap_2()
+                                .items_center()
+                                .cursor_pointer()
+                                .child(radio(p, "pr-scale-radio", !fit))
+                                .child(t!("Scale"))
+                                .on_click(cx.listener(|this, _, _, cx| this.update_prefs(cx, |p| p.fit_width = false))),
+                        )
+                        .child(div().flex_1())
+                        .child(small_button(p, "pr-scale-minus", L::Minus, scale > layout::SCALE_MIN).on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                this.update_prefs(cx, |p| {
+                                    p.fit_width = false;
+                                    p.scale = p.scale.saturating_sub(step).max(layout::SCALE_MIN);
+                                })
+                            },
+                        )))
+                        .child(div().min_w(px(56.)).text_center().when(fit, |d| d.text_color(p.text_tertiary)).child(format!("{scale}%")))
+                        .child(small_button(p, "pr-scale-plus", L::Plus, scale < layout::SCALE_MAX).on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                this.update_prefs(cx, |p| {
+                                    p.fit_width = false;
+                                    p.scale = (p.scale + step).min(layout::SCALE_MAX);
+                                })
+                            },
+                        ))),
+                ),
+        );
+
+        // Pages per sheet
+        let per = self.prefs.per_sheet;
+        body = body.child(v_flex().child(label(p, t!("Pages per sheet"))).child(
+            select_field(p, "pr-per-sheet", None, per.to_string(), true).child(anchor(&self.anchors, "per-sheet")).on_click(cx.listener(
+                move |this, _, window, cx| {
+                    let opts = layout::PAGES_PER_SHEET.iter().map(|&n| (n, n.to_string(), true)).collect();
+                    let items = this.choices(
+                        opts,
+                        &per,
+                        |this, v, cx| {
+                            this.sheet_ix = 0;
+                            this.update_prefs(cx, |p| p.per_sheet = v)
+                        },
+                        cx,
+                    );
+                    this.open_list("per-sheet", items, window, cx);
+                },
+            )),
+        ));
+
+        // Margins
+        let margins = self.prefs.margins;
+        let mut margins_col = v_flex().child(label(p, t!("Margins"))).child(
+            select_field(p, "pr-margins", None, Self::margins_label(margins).to_string(), true)
+                .child(anchor(&self.anchors, "margins"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let opts = [Margins::Default, Margins::None, Margins::Minimum, Margins::Custom]
+                        .into_iter()
+                        .map(|m| (m, Self::margins_label(m).to_string(), true))
+                        .collect();
+                    let items = this.choices(opts, &margins, |this, v, cx| this.update_prefs(cx, |p| p.margins = v), cx);
+                    this.open_list("margins", items, window, cx);
+                })),
+        );
+        if margins == Margins::Custom {
+            // top, right, bottom, left as the settings keep them; shown top/bottom, left/right
+            let field = |i: usize, name: &str| {
+                v_flex().flex_1().gap_1().child(div().text_xs().text_color(p.text_secondary).child(format!("{name} (mm)"))).child(boxed(
+                    p,
+                    &self.margin_inputs[i],
+                    false,
+                ))
+            };
+            margins_col = margins_col.child(
+                v_flex()
+                    .mt_2()
+                    .gap_2()
+                    .child(h_flex().gap_2().child(field(0, t!("Top"))).child(field(2, t!("Bottom"))))
+                    .child(h_flex().gap_2().child(field(3, t!("Left"))).child(field(1, t!("Right")))),
+            );
+        }
+        body = body.child(margins_col);
+
+        // Two-sided printing
+        if self.caps.as_ref().is_some_and(|c| c.duplex) {
+            let duplex = self.prefs.duplex;
+            body = body.child(
+                v_flex().child(label(p, t!("Two-sided printing"))).child(
+                    select_field(p, "pr-duplex", None, Self::duplex_label(duplex).to_string(), true)
+                        .child(anchor(&self.anchors, "duplex"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            let opts = [Duplex::Off, Duplex::Long, Duplex::Short]
+                                .into_iter()
+                                .map(|d| (d, Self::duplex_label(d).to_string(), true))
+                                .collect();
+                            let items = this.choices(opts, &duplex, |this, v, cx| this.update_prefs(cx, |p| p.duplex = v), cx);
+                            this.open_list("duplex", items, window, cx);
+                        })),
+                ),
+            );
+        }
+
+        // Options
+        let (headers, numbers, sel_only) = (self.prefs.headers, self.prefs.line_numbers, self.selection_only);
+        let mut options = v_flex()
+            .child(label(p, t!("Options")).mb_1())
+            .child(
+                check_box(p, "pr-headers", headers, t!("Print headers and footers"))
+                    .on_click(cx.listener(|this, _, _, cx| this.update_prefs(cx, |p| p.headers = !p.headers))),
+            )
+            .child(
+                check_box(p, "pr-numbers", numbers, t!("Print line numbers"))
+                    .on_click(cx.listener(|this, _, _, cx| this.update_prefs(cx, |p| p.line_numbers = !p.line_numbers))),
+            );
+        if self.selection.is_some() {
+            options = options.child(check_box(p, "pr-selection", sel_only, t!("Print selection only")).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.selection_only = !this.selection_only;
+                    this.sheet_ix = 0;
+                    this.relayout(cx);
+                },
+            )));
+        }
+        body.child(options)
+    }
+}

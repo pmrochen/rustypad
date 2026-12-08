@@ -12,6 +12,7 @@ gpui_kit::actions!(
         Save,
         SaveAs,
         SaveAll,
+        Print,
         Revert,
         CloseTab,
         CloseWindow,

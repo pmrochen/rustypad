@@ -122,6 +122,13 @@ gpui_kit::assets::icon_assets!(
         CopyX,
         PanelRightClose,
         ArchiveRestore,
+        // the print dialog
+        Printer,
+        RectangleVertical,
+        ChevronsLeft,
+        ChevronsRight,
+        Check,
+        Minus,
         X
     ]
 );
