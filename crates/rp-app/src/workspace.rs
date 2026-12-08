@@ -88,6 +88,8 @@ pub struct Workspace {
     autosave_serial: u64,
     pub settings_scroll: ScrollHandle,
     pub palette_view: Option<Entity<crate::palette::Palette>>,
+    /// The print dialog, over the window while it is open.
+    pub print_view: Option<Entity<crate::print_dialog::PrintDialog>>,
     /// Find and replace (one bar per window, it follows the active tab).
     pub find: Entity<crate::find_bar::FindBar>,
     /// The zoom slider of the status bar (it follows the zoom however it is changed).
@@ -144,6 +146,7 @@ impl Workspace {
             autosave_serial: 0,
             settings_scroll: ScrollHandle::new(),
             palette_view: None,
+            print_view: None,
             find: cx.new(|cx| crate::find_bar::FindBar::new(window, cx)),
             zoom_slider,
             menu_open: None,
@@ -527,7 +530,7 @@ impl Workspace {
                 None => (None, Some(format!("{}.txt", d.title()))),
             }
         };
-        let dir = dir.or_else(dirs_documents).unwrap_or_else(|| PathBuf::from("."));
+        let dir = dir.or_else(documents_dir).unwrap_or_else(|| PathBuf::from("."));
         let rx = cx.prompt_for_new_path(&dir, name.as_deref());
         let doc = doc.clone();
         cx.spawn_in(window, async move |this, cx| {
@@ -1157,7 +1160,8 @@ impl Workspace {
     }
 }
 
-fn dirs_documents() -> Option<PathBuf> {
+/// The user's Documents folder (where Save As and printing to a file start).
+pub fn documents_dir() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(|h| PathBuf::from(h).join("Documents")).filter(|p| p.is_dir())
 }
 
@@ -1222,6 +1226,7 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &SaveAll, window, cx| this.save_all(window, cx)))
+            .on_action(cx.listener(|this, _: &Print, window, cx| crate::print_dialog::open(this, window, cx)))
             .on_action(cx.listener(|this, _: &Revert, window, cx| {
                 if let Some(d) = this.active_doc().cloned()
                     && let Err(e) = d.update(cx, |d, cx| d.reload(None, window, cx))
@@ -1386,7 +1391,9 @@ impl Render for Workspace {
             .child(div().flex_1().min_h_0().w_full().child(body))
             .when(s.status_bar && on_doc, |d| d.child(crate::status_bar::render(&p, self, cx)))
             .children(self.palette_view.clone())
-            // over everything: the editor's right-click menu
+            // the print dialog dims the window under it
+            .children(self.print_view.clone())
+            // over everything: the editor's right-click menu (and the print dialog's lists)
             .children(self.context_menu.clone());
         // A question (prompt.rs) goes over all of it, beside the element with the commands rather
         // than inside it: while the question has the keyboard, the app's shortcuts find no handler.

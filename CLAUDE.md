@@ -55,11 +55,13 @@ removing a feature, changing file formats).
 crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings, sessions and
                  recovery store, Auto Save rules, command/keymap table, language detection,
                  line operations, find/replace (regex, whole word), change-marker diff, CLI parsing,
-                 spelling helpers (prose ranges, words to skip)
+                 spelling helpers (prose ranges, words to skip), print layout (pages in mm, shared
+                 by the preview and the printer: wrapping, header/footer, pages per sheet, ranges)
 crates/rp-win    Windows integration with the same API everywhere (stubs off Windows): tray,
                  file associations, Notepad (IFEO) redirect, start with Windows, accent/version,
                  spell checking (ISpellChecker on its own COM thread), the menus' popup windows
-                 (no activation on click, rounded corners, Mica / Mica Alt / Acrylic backdrop)
+                 (no activation on click, rounded corners, Mica / Mica Alt / Acrylic backdrop),
+                 printing (printers and their papers via winspool, GDI output, the system print dialog)
 crates/rp-app    the GPUI app (binary `rustypad`)
   src/lib.rs          start-up order: Velopack hooks → elevated helper → single instance → GPUI
   src/app.rs          windows, session saving, settings side effects, quit/background
@@ -67,6 +69,9 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/document.rs     one document: EditorState + path/encoding/EOL/dirty, markers, recovery, reload
   src/editor_view.rs  editor + minimap + preview; minimap.rs, preview.rs
   src/find_bar.rs     find/replace bar (match case, whole word, regex), match highlights
+  src/print_dialog.rs the Print dialog (Ctrl+P), Firefox's layout in rustyfiles' look: preview left,
+                      options right, the window dimmed (0.35, as rustyfiles' prompts); printers that save
+                      a file (PDF, XPS) get the app's own save prompt, then print in the background
   src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu)
   src/ctx_menu.rs     the app's menus, like rustyfiles' modern menu (its sizes): the editor's right-click
                       menu (quick icon row), the menu bar's File/Edit/View, the status bar's lists and
@@ -184,7 +189,14 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
 - Per-document right-to-left reading order (Notepad's Ctrl+Right Shift) is not available: the
   editor aligns RTL paragraphs automatically, and the UI mirrors for Arabic and Hebrew. Long wrapped
   Arabic/Hebrew lines are misplaced by GPUI's Linux text backend; check the Windows rendering.
-- Printing is not implemented.
+- Printing (`print_dialog.rs`) was checked on Windows (December 2026) with Microsoft Print to PDF,
+  a Brother colour laser (IPP class driver) and "Print using the system dialog…", which Windows 11
+  shows as its modern print dialog. Text prints at the editor's font size (pixels × 0.75 pt) with
+  Notepad's 1.3 line spacing (the editor's rows are 1.5, gpui-component's `EDITOR_LINE_HEIGHT`).
+  "Fit to page width" (the default, as in Firefox) shrinks the text so the longest line fits, down
+  to half size, then wraps; "Scale" keeps the size and wraps. The header and footer keep the
+  editor's size × 0.85 whatever the scale. Two-sided printing on paper is not checked yet. Off
+  Windows the dialog shows its preview but has no printers (stubs).
 - **Vendored crates (temporary)**: `vendor/` holds patched copies of two crates.io crates, used
   through the workspace's `[patch.crates-io]` and excluded from the workspace. Each stays only until
   its fix is released upstream; its `VENDORED.md` says what changed and when to drop it. Changes are

@@ -1,0 +1,710 @@
+//! Printing's layout, shared by the print preview and the printer: the text is wrapped and cut
+//! into pages here, once, and both draw the same list of positioned lines ([`Text`]), so the
+//! preview shows exactly what comes out of the printer.
+//!
+//! Everything is in millimetres on the sheet of paper. Character widths come from the caller
+//! ([`Measure`], in ems of the font, read from the UI's text system), so this module knows no
+//! fonts. Several pages on one sheet ("Pages per sheet") are laid out as full pages and scaled
+//! down into the sheet's cells; the margins, header and footer belong to each page.
+
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+/// A sheet of paper. `id` is the Windows `DMPAPER_*` number (0 for a size of the printer's own).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Paper {
+    pub id: u16,
+    pub name: String,
+    pub width_mm: f32,
+    pub height_mm: f32,
+}
+
+/// The common sizes, for when no printer gives its own list.
+pub fn standard_papers() -> Vec<Paper> {
+    let p = |id, name: &str, w, h| Paper { id, name: name.into(), width_mm: w, height_mm: h };
+    vec![
+        p(9, "A4", 210.0, 297.0),
+        p(8, "A3", 297.0, 420.0),
+        p(11, "A5", 148.0, 210.0),
+        p(13, "B5 (JIS)", 182.0, 257.0),
+        p(1, "Letter", 215.9, 279.4),
+        p(5, "Legal", 215.9, 355.6),
+        p(3, "Tabloid", 279.4, 431.8),
+        p(7, "Executive", 184.15, 266.7),
+    ]
+}
+
+/// The paper most people of a region use: Letter in the Americas that use it, A4 elsewhere.
+pub fn regional_paper(locale: &str) -> u16 {
+    let region = locale.rsplit(['-', '_']).next().unwrap_or("").to_ascii_uppercase();
+    if matches!(region.as_str(), "US" | "CA" | "MX" | "CL" | "CO" | "VE" | "PH" | "PR" | "GT" | "CR" | "PA" | "DO" | "SV" | "NI") {
+        1
+    } else {
+        9
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Margins {
+    /// Notepad's: 1 inch above and below, ¾ inch at the sides.
+    #[default]
+    Default,
+    None,
+    /// As close to the edge as the printer can print.
+    Minimum,
+    Custom,
+}
+
+/// Notepad's margins (top, right, bottom, left).
+pub const DEFAULT_MARGINS_MM: [f32; 4] = [25.4, 19.05, 25.4, 19.05];
+/// The margins of "Minimum" when the printer does not say.
+pub const MINIMUM_MARGINS_MM: [f32; 4] = [4.2, 4.2, 4.2, 4.2];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Duplex {
+    #[default]
+    Off,
+    /// Flip on the long edge (books, portrait).
+    Long,
+    /// Flip on the short edge (calendars, landscape).
+    Short,
+}
+
+/// Which pages are printed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PageSet {
+    #[default]
+    All,
+    Odd,
+    Even,
+    /// The page with the cursor.
+    Current,
+    /// "1-3, 5, 8-" typed by the user.
+    Custom,
+}
+
+/// The choices of the print dialog that are remembered from one print to the next (Settings'
+/// `[print]` table). The pages, copies and "selection only" are asked each time.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PrintPrefs {
+    /// The printer last printed to ("" = the system's default printer).
+    pub printer: String,
+    /// `Paper::id` (0 = the printer's own default).
+    pub paper: u16,
+    pub landscape: bool,
+    pub color: bool,
+    pub margins: Margins,
+    /// Top, right, bottom, left, for `Margins::Custom`.
+    pub custom_margins_mm: [f32; 4],
+    /// Shrink the text so that the longest line fits ("Fit to page width", as Firefox's default),
+    /// else `scale`.
+    pub fit_width: bool,
+    /// Percent of the editor's font size.
+    pub scale: u16,
+    pub per_sheet: u8,
+    pub duplex: Duplex,
+    pub headers: bool,
+    pub line_numbers: bool,
+}
+
+impl Default for PrintPrefs {
+    fn default() -> Self {
+        Self {
+            printer: String::new(),
+            paper: 0,
+            landscape: false,
+            color: true,
+            margins: Margins::Default,
+            custom_margins_mm: DEFAULT_MARGINS_MM,
+            fit_width: true,
+            scale: 100,
+            per_sheet: 1,
+            duplex: Duplex::Off,
+            headers: true,
+            line_numbers: false,
+        }
+    }
+}
+
+/// The choices of "Pages per sheet".
+pub const PAGES_PER_SHEET: [u8; 6] = [1, 2, 4, 6, 9, 16];
+pub const SCALE_MIN: u16 = 10;
+pub const SCALE_MAX: u16 = 200;
+/// "Fit to page width" shrinks the text this far at most; longer lines still wrap.
+pub const FIT_MIN: f32 = 0.5;
+pub const MM_PER_PT: f32 = 25.4 / 72.0;
+
+/// The columns and rows of pages on one sheet. A wide sheet gets more columns than rows.
+pub fn grid(per_sheet: u8, landscape_sheet: bool) -> (usize, usize) {
+    let (c, r) = match per_sheet {
+        0 | 1 => (1, 1),
+        2 => (1, 2),
+        4 => (2, 2),
+        6 => (2, 3),
+        9 => (3, 3),
+        _ => (4, 4),
+    };
+    if landscape_sheet { (r, c) } else { (c, r) }
+}
+
+/// Character widths in ems of the printing font, asked once per character.
+pub struct Measure {
+    f: Box<dyn FnMut(char) -> f32>,
+    cache: HashMap<char, f32>,
+}
+
+impl Measure {
+    pub fn new(f: impl FnMut(char) -> f32 + 'static) -> Self {
+        Self { f: Box::new(f), cache: HashMap::new() }
+    }
+
+    /// Every character `em` wide (tests, and a fallback without a text system).
+    pub fn fixed(em: f32) -> Self {
+        Self::new(move |_| em)
+    }
+
+    pub fn char(&mut self, c: char) -> f32 {
+        if let Some(w) = self.cache.get(&c) {
+            return *w;
+        }
+        let w = (self.f)(c).max(0.0);
+        self.cache.insert(c, w);
+        w
+    }
+
+    pub fn str(&mut self, s: &str) -> f32 {
+        s.chars().map(|c| self.char(c)).sum()
+    }
+}
+
+/// The font and the page as the dialog's choices make them.
+#[derive(Debug, Clone)]
+pub struct Setup {
+    /// The sheet as it lies (width, height), after the orientation.
+    pub sheet_mm: (f32, f32),
+    /// Top, right, bottom, left of each page.
+    pub margins_mm: [f32; 4],
+    /// The editor font's size before scaling.
+    pub font_size_mm: f32,
+    /// A line's height and the baseline's distance from its top, in ems.
+    pub line_height: f32,
+    pub ascent: f32,
+    pub fit_width: bool,
+    /// Used without `fit_width`: 1.0 = the editor's size.
+    pub scale: f32,
+    pub per_sheet: u8,
+    pub headers: bool,
+    pub line_numbers: bool,
+    pub tab_size: usize,
+}
+
+/// What is printed.
+#[derive(Debug, Clone, Copy)]
+pub struct Source<'a> {
+    pub text: &'a str,
+    /// The number of the text's first line (a selection starts somewhere in the document).
+    pub first_line: usize,
+    /// Byte offset of the cursor in `text` (for "Current page").
+    pub cursor: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    /// The source line's number, on its first printed line only (wrapped parts have none).
+    pub number: Option<usize>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Page {
+    pub lines: Vec<Line>,
+}
+
+/// The text cut into pages.
+#[derive(Debug, Clone)]
+pub struct Layout {
+    /// One page before it is scaled into its cell of the sheet.
+    pub page_mm: (f32, f32),
+    /// Page → sheet (1 with one page per sheet).
+    pub cell_scale: f32,
+    /// The text's size on the page.
+    pub font_mm: f32,
+    /// The header's and footer's size on the page.
+    pub hf_font_mm: f32,
+    /// Where the text starts on the page and how wide it may be.
+    pub body_top: f32,
+    pub body_left: f32,
+    pub body_width: f32,
+    /// The top of the header and of the footer on the page.
+    pub header_top: f32,
+    pub footer_top: f32,
+    /// The line numbers' column (ems).
+    pub gutter_em: f32,
+    pub pages: Vec<Page>,
+    /// The page that shows the cursor.
+    pub cursor_page: usize,
+}
+
+/// A run of text placed on the sheet: `x` is its left edge, `baseline` its baseline, `size` the
+/// font's em, `advances` each character's width (for printers, which must not lay it out again).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Text {
+    pub x: f32,
+    pub top: f32,
+    pub baseline: f32,
+    pub size: f32,
+    /// Line height (for drawing it as a box of that height).
+    pub height: f32,
+    pub text: String,
+    pub advances: Vec<f32>,
+    /// Line numbers, header and footer: drawn grey in colour.
+    pub muted: bool,
+}
+
+/// The header and footer of a page: name and date above, path and page number below.
+pub struct Furniture<'a> {
+    pub title: &'a str,
+    pub date: &'a str,
+    pub path: &'a str,
+    /// "Page {n} of {count}" in the UI's language.
+    pub page_label: &'a dyn Fn(usize, usize) -> String,
+}
+
+/// Header and footer size against the text's (before scaling).
+const HF_RATIO: f32 = 0.85;
+/// Space between the header (or footer) and the page's edge or the text, at the least.
+const HF_GAP_MM: f32 = 2.5;
+
+/// Tabs to spaces (to the next tab stop) and no control characters.
+pub fn expand_tabs(line: &str, tab_size: usize) -> String {
+    let tab = tab_size.max(1);
+    let mut out = String::with_capacity(line.len());
+    let mut col = 0;
+    for c in line.chars() {
+        match c {
+            '\t' => {
+                let n = tab - col % tab;
+                out.extend(std::iter::repeat_n(' ', n));
+                col += n;
+            }
+            '\r' => {}
+            c if c.is_control() => {
+                out.push(' ');
+                col += 1;
+            }
+            c => {
+                out.push(c);
+                col += 1;
+            }
+        }
+    }
+    out
+}
+
+/// Cuts a line into parts at most `width` ems wide: after the last space that fits, else
+/// between characters. Always at least one part, and at least one character per part.
+pub fn wrap(line: &str, width: f32, m: &mut Measure) -> Vec<String> {
+    let chars: Vec<char> = line.chars().collect();
+    if chars.is_empty() {
+        return vec![String::new()];
+    }
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut w = 0.0;
+    // the index after the last space of the current part
+    let mut brk = None;
+    let mut i = 0;
+    while i < chars.len() {
+        let cw = m.char(chars[i]);
+        // (spaces may hang over the edge: they are not seen)
+        if w + cw > width + 1e-4 && i > start && chars[i] != ' ' {
+            let end = brk.filter(|&b| b > start).unwrap_or(i);
+            parts.push(chars[start..end].iter().collect::<String>().trim_end().to_string());
+            start = end;
+            brk = None;
+            w = chars[start..i].iter().map(|&c| m.char(c)).sum();
+            continue;
+        }
+        w += cw;
+        if chars[i] == ' ' || chars[i] == '\u{3000}' || is_wide(chars[i]) {
+            brk = Some(i + 1);
+        }
+        i += 1;
+    }
+    parts.push(chars[start..].iter().collect());
+    parts
+}
+
+/// Characters after which a CJK line may break.
+fn is_wide(c: char) -> bool {
+    matches!(c as u32, 0x2E80..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF)
+}
+
+fn digits(n: usize) -> usize {
+    n.max(1).to_string().len()
+}
+
+/// Wraps the text and cuts it into pages.
+pub fn layout(src: Source, setup: &Setup, m: &mut Measure) -> Layout {
+    let (sw, sh) = setup.sheet_mm;
+    let (cols, rows) = grid(setup.per_sheet, sw > sh);
+    let (cell_w, cell_h) = (sw / cols as f32, sh / rows as f32);
+    // a page has the sheet's area and its cell's shape
+    let n = (cols * rows) as f32;
+    let cell_scale = 1.0 / n.sqrt();
+    let page_mm = (cell_w / cell_scale, cell_h / cell_scale);
+    let [mt, mr, mb, ml] = setup.margins_mm.map(|v| v.max(0.0));
+
+    let body_width = (page_mm.0 - ml - mr).max(10.0);
+
+    let lines: Vec<&str> = {
+        let mut v: Vec<&str> = src.text.split('\n').collect();
+        // the newline at the end does not start another line on paper
+        if v.len() > 1 && v.last() == Some(&"") {
+            v.pop();
+        }
+        v
+    };
+    let expanded: Vec<String> = lines.iter().map(|l| expand_tabs(l, setup.tab_size)).collect();
+    let last_number = src.first_line + lines.len().saturating_sub(1);
+    let gutter_em = if setup.line_numbers { (digits(last_number) as f32 + 1.5) * m.char('0') } else { 0.0 };
+
+    let scale = if setup.fit_width {
+        let longest = expanded.iter().map(|l| m.str(l)).fold(0.0f32, f32::max) + gutter_em;
+        if longest <= 0.0 { 1.0 } else { (body_width / (longest * setup.font_size_mm)).clamp(FIT_MIN, 1.0) }
+    } else {
+        setup.scale.clamp(SCALE_MIN as f32 / 100.0, SCALE_MAX as f32 / 100.0)
+    };
+    let font_mm = setup.font_size_mm * scale;
+
+    // header and footer: in the margin when it has room for them, else they take room from the text.
+    // Their size follows the editor's font, not the scale, so they stay put when the text is
+    // shrunk or enlarged.
+    let hf_font_mm = setup.font_size_mm * HF_RATIO;
+    let hf_h = hf_font_mm * setup.line_height;
+    let (mut top, mut bottom) = (mt, mb);
+    let (mut header_top, mut footer_top) = (0.0, 0.0);
+    if setup.headers {
+        top = top.max(hf_h + 2.0 * HF_GAP_MM);
+        bottom = bottom.max(hf_h + 2.0 * HF_GAP_MM);
+        // (centred in the margin, which is now at least the gaps' room around it)
+        header_top = (top - hf_h) / 2.0;
+        footer_top = page_mm.1 - bottom + (bottom - hf_h) / 2.0;
+    }
+    let body_height = (page_mm.1 - top - bottom).max(10.0);
+
+    let step = font_mm * setup.line_height;
+    let per_page = ((body_height / step).floor() as usize).max(1);
+    let text_em = (body_width / font_mm - gutter_em).max(1.0);
+
+    // the line with the cursor
+    let cursor_line = src.text[..src.cursor.min(src.text.len())].matches('\n').count();
+    let mut cursor_row = 0;
+    let mut rows_out: Vec<Line> = Vec::new();
+    for (i, l) in expanded.iter().enumerate() {
+        if i == cursor_line {
+            cursor_row = rows_out.len();
+        }
+        for (k, part) in wrap(l, text_em, m).into_iter().enumerate() {
+            rows_out.push(Line { number: (k == 0).then_some(src.first_line + i), text: part });
+        }
+    }
+    let mut pages: Vec<Page> = rows_out.chunks(per_page).map(|c| Page { lines: c.to_vec() }).collect();
+    if pages.is_empty() {
+        pages.push(Page::default());
+    }
+    Layout {
+        page_mm,
+        cell_scale,
+        font_mm,
+        hf_font_mm,
+        body_top: top,
+        body_left: ml,
+        body_width,
+        header_top,
+        footer_top,
+        gutter_em,
+        cursor_page: (cursor_row / per_page).min(pages.len() - 1),
+        pages,
+    }
+}
+
+/// Parses "1-3, 5, 8-" (1-based, `count` pages) into page indices, in order and without repeats.
+/// `Err` holds the part that is wrong.
+pub fn parse_ranges(s: &str, count: usize) -> Result<Vec<usize>, String> {
+    let mut out = Vec::new();
+    let mut any = false;
+    for part in s.split([',', ';']).map(str::trim).filter(|p| !p.is_empty()) {
+        any = true;
+        let bad = || part.to_string();
+        let num = |t: &str| t.trim().parse::<usize>().ok().filter(|&n| n >= 1 && n <= count);
+        let (a, b) = match part.split_once(['-', '–']) {
+            Some((a, b)) => {
+                let a = if a.trim().is_empty() { 1 } else { num(a).ok_or_else(bad)? };
+                let b = if b.trim().is_empty() { count } else { num(b).ok_or_else(bad)? };
+                (a, b)
+            }
+            None => {
+                let n = num(part).ok_or_else(bad)?;
+                (n, n)
+            }
+        };
+        let range: Vec<usize> = if a <= b { (a..=b).collect() } else { (b..=a).rev().collect() };
+        for p in range {
+            if !out.contains(&(p - 1)) {
+                out.push(p - 1);
+            }
+        }
+    }
+    if !any {
+        return Err(String::new());
+    }
+    Ok(out)
+}
+
+/// The pages to print (indices into `Layout::pages`).
+pub fn select(set: PageSet, custom: &str, count: usize, current: usize) -> Result<Vec<usize>, String> {
+    Ok(match set {
+        PageSet::All => (0..count).collect(),
+        PageSet::Odd => (0..count).step_by(2).collect(),
+        PageSet::Even => (1..count).step_by(2).collect(),
+        PageSet::Current => vec![current.min(count.saturating_sub(1))],
+        PageSet::Custom => parse_ranges(custom, count)?,
+    })
+}
+
+/// The selected pages grouped into sheets.
+pub fn sheets(pages: &[usize], per_sheet: u8) -> Vec<Vec<usize>> {
+    pages.chunks(per_sheet.max(1) as usize).map(<[usize]>::to_vec).collect()
+}
+
+/// Shortens `s` with an ellipsis until it is at most `width` ems wide.
+fn fit(s: &str, width: f32, m: &mut Measure) -> String {
+    if m.str(s) <= width {
+        return s.to_string();
+    }
+    let ell = m.char('…');
+    let mut w = 0.0;
+    let mut out = String::new();
+    for c in s.chars() {
+        let cw = m.char(c);
+        if w + cw + ell > width {
+            break;
+        }
+        w += cw;
+        out.push(c);
+    }
+    out.push('…');
+    out
+}
+
+/// Everything drawn on one sheet: its pages (indices into `layout.pages`) in their cells.
+pub fn sheet(layout: &Layout, setup: &Setup, on_sheet: &[usize], furniture: &Furniture, m: &mut Measure) -> Vec<Text> {
+    let (sw, sh) = setup.sheet_mm;
+    let (cols, _) = grid(setup.per_sheet, sw > sh);
+    let k = layout.cell_scale;
+    let (cell_w, cell_h) = (layout.page_mm.0 * k, layout.page_mm.1 * k);
+    let total = layout.pages.len();
+    let mut out = Vec::new();
+    for (slot, &pi) in on_sheet.iter().enumerate() {
+        let Some(page) = layout.pages.get(pi) else { continue };
+        let (ox, oy) = ((slot % cols) as f32 * cell_w, (slot / cols) as f32 * cell_h);
+        // a run at (x, top) of the page, `size` em, into the sheet
+        let mut put = |x: f32, top: f32, size: f32, text: String, muted: bool, m: &mut Measure| {
+            if text.is_empty() {
+                return;
+            }
+            let s = size * k;
+            let advances: Vec<f32> = text.chars().map(|c| m.char(c) * s).collect();
+            out.push(Text {
+                x: ox + x * k,
+                top: oy + top * k,
+                baseline: oy + top * k + setup.ascent * s,
+                size: s,
+                height: setup.line_height * s,
+                text,
+                advances,
+                muted,
+            });
+        };
+        let f = layout.font_mm;
+        let step = f * setup.line_height;
+        let digits_w = m.char('0');
+        for (row, line) in page.lines.iter().enumerate() {
+            let top = layout.body_top + row as f32 * step;
+            if setup.line_numbers
+                && let Some(n) = line.number
+            {
+                let s = n.to_string();
+                // right-aligned, a digit's width before the text
+                let w = s.chars().count() as f32 * digits_w;
+                let x = layout.body_left + (layout.gutter_em - 1.0 * digits_w - w) * f;
+                put(x, top, f, s, true, m);
+            }
+            put(layout.body_left + layout.gutter_em * f, top, f, line.text.clone(), false, m);
+        }
+        if setup.headers {
+            let hf = layout.hf_font_mm;
+            let width = layout.body_width / hf;
+            let gap = 2.0;
+            let mut pair = |top: f32, left: &str, right: &str, m: &mut Measure| {
+                let rw = m.str(right);
+                let left = fit(left, (width - rw - gap).max(0.0), m);
+                put(layout.body_left, top, hf, left, true, m);
+                put(layout.body_left + (width - rw) * hf, top, hf, right.to_string(), true, m);
+            };
+            pair(layout.header_top, furniture.title, furniture.date, m);
+            pair(layout.footer_top, furniture.path, &(furniture.page_label)(pi + 1, total), m);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup() -> Setup {
+        Setup {
+            sheet_mm: (210.0, 297.0),
+            margins_mm: [20.0, 20.0, 20.0, 20.0],
+            font_size_mm: 10.0,
+            line_height: 1.0,
+            ascent: 0.8,
+            fit_width: false,
+            scale: 1.0,
+            per_sheet: 1,
+            headers: false,
+            line_numbers: false,
+            tab_size: 4,
+        }
+    }
+
+    fn src(text: &str) -> Source<'_> {
+        Source { text, first_line: 1, cursor: 0 }
+    }
+
+    #[test]
+    fn tabs_expand_to_stops() {
+        assert_eq!(expand_tabs("a\tb", 4), "a   b");
+        assert_eq!(expand_tabs("\tx\r", 2), "  x");
+    }
+
+    #[test]
+    fn wraps_after_spaces_else_anywhere() {
+        let mut m = Measure::fixed(1.0);
+        assert_eq!(wrap("aaa bbb ccc", 7.0, &mut m), vec!["aaa bbb", "ccc"]);
+        assert_eq!(wrap("abcdefgh", 3.0, &mut m), vec!["abc", "def", "gh"]);
+        assert_eq!(wrap("", 3.0, &mut m), vec![""]);
+        assert_eq!(wrap("ab", 0.1, &mut m), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn pages_hold_what_fits() {
+        // 257 mm of body / 10 mm lines = 25 lines a page
+        let text = (1..=60).map(|n| n.to_string()).collect::<Vec<_>>().join("\n") + "\n";
+        let l = layout(src(&text), &setup(), &mut Measure::fixed(0.5));
+        assert_eq!(l.pages.len(), 3);
+        assert_eq!(l.pages[0].lines.len(), 25);
+        assert_eq!(l.pages[2].lines.len(), 10);
+        assert_eq!(l.pages[1].lines[0], Line { number: Some(26), text: "26".into() });
+    }
+
+    #[test]
+    fn empty_text_is_one_page() {
+        let l = layout(src(""), &setup(), &mut Measure::fixed(0.5));
+        assert_eq!(l.pages.len(), 1);
+    }
+
+    #[test]
+    fn fit_width_shrinks_long_lines() {
+        let mut s = setup();
+        s.fit_width = true;
+        // 170 mm of body; a 34 em line at 10 mm is 340 mm: half the size fits it
+        let l = layout(src(&"x".repeat(34)), &s, &mut Measure::fixed(1.0));
+        assert!((l.font_mm - 5.0).abs() < 1e-3);
+        assert_eq!(l.pages[0].lines.len(), 1);
+        // never smaller than FIT_MIN: then it wraps
+        let l = layout(src(&"x".repeat(100)), &s, &mut Measure::fixed(1.0));
+        assert!((l.font_mm - 5.0).abs() < 1e-3);
+        assert_eq!(l.pages[0].lines.len(), 3);
+    }
+
+    #[test]
+    fn header_size_ignores_the_scale() {
+        let mut s = setup();
+        s.headers = true;
+        let small = layout(src(&"x".repeat(34)), &Setup { fit_width: true, ..s.clone() }, &mut Measure::fixed(1.0));
+        let full = layout(src("x"), &Setup { fit_width: false, scale: 1.5, ..s }, &mut Measure::fixed(1.0));
+        assert!(small.font_mm < full.font_mm);
+        assert_eq!(small.hf_font_mm, full.hf_font_mm);
+        assert_eq!((small.header_top, small.body_top), (full.header_top, full.body_top));
+    }
+
+    #[test]
+    fn cursor_page() {
+        let text = "a\n".repeat(60);
+        let l = layout(Source { text: &text, first_line: 1, cursor: 2 * 30 }, &setup(), &mut Measure::fixed(0.5));
+        assert_eq!(l.cursor_page, 1);
+    }
+
+    #[test]
+    fn ranges() {
+        assert_eq!(parse_ranges("1-3, 5", 9), Ok(vec![0, 1, 2, 4]));
+        assert_eq!(parse_ranges("8-", 9), Ok(vec![7, 8]));
+        assert_eq!(parse_ranges("3-1", 9), Ok(vec![2, 1, 0]));
+        assert_eq!(parse_ranges("2, 2", 9), Ok(vec![1]));
+        assert_eq!(parse_ranges("10", 9), Err("10".into()));
+        assert_eq!(parse_ranges("x", 9), Err("x".into()));
+        assert!(parse_ranges(" ", 9).is_err());
+        assert_eq!(select(PageSet::Even, "", 5, 0), Ok(vec![1, 3]));
+        assert_eq!(select(PageSet::Odd, "", 5, 0), Ok(vec![0, 2, 4]));
+        assert_eq!(sheets(&[0, 1, 2, 3, 4], 2), vec![vec![0, 1], vec![2, 3], vec![4]]);
+    }
+
+    #[test]
+    fn several_pages_share_a_sheet() {
+        let mut s = setup();
+        s.per_sheet = 4;
+        let text = "a\n".repeat(200);
+        let l = layout(src(&text), &s, &mut Measure::fixed(0.5));
+        assert!((l.cell_scale - 0.5).abs() < 1e-6);
+        assert_eq!(l.page_mm, (210.0, 297.0));
+        let label = |n: usize, c: usize| format!("{n}/{c}");
+        let f = Furniture { title: "t", date: "d", path: "p", page_label: &label };
+        let items = sheet(&l, &s, &[0, 1, 2, 3], &f, &mut Measure::fixed(0.5));
+        // the fourth page is in the bottom right quarter
+        let last = items.last().unwrap();
+        assert!(last.x >= 105.0 && last.top >= 148.5);
+        assert!((last.size - 5.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn headers_and_numbers() {
+        let mut s = setup();
+        s.headers = true;
+        s.line_numbers = true;
+        s.margins_mm = [0.0; 4];
+        let l = layout(src("one\ntwo"), &s, &mut Measure::fixed(0.5));
+        // no margin: the header still has its room
+        assert!(l.body_top > 8.5);
+        let label = |n: usize, c: usize| format!("Page {n} of {c}");
+        let f = Furniture { title: "notes.txt", date: "today", path: "C:\\notes.txt", page_label: &label };
+        let items = sheet(&l, &s, &[0], &f, &mut Measure::fixed(0.5));
+        let texts: Vec<&str> = items.iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(texts, ["1", "one", "2", "two", "notes.txt", "today", "C:\\notes.txt", "Page 1 of 1"]);
+        // the number ends before the text begins
+        assert!(items[0].x + items[0].advances.iter().sum::<f32>() < items[1].x);
+    }
+
+    #[test]
+    fn regional_paper_sizes() {
+        assert_eq!(regional_paper("en-US"), 1);
+        assert_eq!(regional_paper("pl-PL"), 9);
+        assert_eq!(regional_paper("en"), 9);
+    }
+}
