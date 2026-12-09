@@ -1,0 +1,12 @@
+{
+  "name": "rustypad-splash3d",
+  "private": true,
+  "description": "Renders the installer splash's 3-D logo (see render.js)",
+  "license": "MIT",
+  "scripts": {
+    "render": "node render.js"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  }
+}
