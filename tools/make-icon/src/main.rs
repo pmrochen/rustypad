@@ -356,7 +356,7 @@ fn put_3d_logo(pixmap: &mut resvg::tiny_skia::Pixmap, dir: &Path) {
         image::imageops::resize(&img, pixmap.width(), pixmap.height(), image::imageops::FilterType::Lanczos3)
     };
     let (logo, mask) = (load("logo-3d.png"), load("logo-3d-mask.png"));
-    for (i, px) in pixmap.data_mut().chunks_exact_mut(4).enumerate() {
+    for (i, px) in pixmap.data_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let (x, y) = (i as u32 % logo.width(), i as u32 / logo.width());
         let (l, m) = (logo.get_pixel(x, y).0, mask.get_pixel(x, y).0[0] as f32 / 255.0);
         for c in 0..3 {
