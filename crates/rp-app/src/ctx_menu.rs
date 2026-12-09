@@ -1028,7 +1028,7 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
     // the selection on the web, with the engine chosen in Settings
     let search = crate::i18n::tf("Search with {engine}", &[("engine", s.web_search.name())]);
     items.push(action(&search, Some(L::Globe), "SearchWeb", Box::new(crate::actions::SearchWeb), has_selection));
-    // spelling switched on and off without going to Settings
+    // syntax highlighting and spelling switched on and off without going to Settings
     items.push(Item::Separator);
     let toggle = |label: &str, icon: L, on: bool, set: fn(&mut rp_core::settings::Settings, bool)| Item::Action {
         label: label.to_string().into(),
@@ -1038,6 +1038,7 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
         hint: None,
         run: Rc::new(move |_, cx| crate::settings::update(cx, |s| set(s, !on))),
     };
+    items.push(toggle(t!("Syntax highlighting"), L::Highlighter, s.syntax_highlighting, |s, v| s.syntax_highlighting = v));
     items.push(Item::Sub {
         label: t!("Spelling").into(),
         icon: Some(L::SpellCheck),
