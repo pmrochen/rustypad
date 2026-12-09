@@ -101,7 +101,8 @@ tools/make-icon  renders the SVGs into rustypad.ico, rustypad.png and splash.png
                  "rusty" #f2f0ec / #1b1a1f, "pad" #ff6a1a; the splash's name in Bold and one colour; the
                  fonts are in tools/make-icon/fonts, OFL). The splash's logo is the 3-D render in
                  tools/make-icon/splash; `cargo run -p make-icon -- --splash-2d` puts the flat logo instead
-                 (its `</>` glowing as rustyfiles' bolt)
+                 (its `</>` glowing as rustyfiles' bolt). The choice is not remembered: a run without the
+                 flag puts the 3-D logo back, so to keep the flat splash, pass the flag every time
 tools/splash3d   the splash's 3-D logo, as rustyfiles' splash scene (three.js in headless Chrome, software
                  WebGL): extruded sheets with bevels, the `</>` glowing in slots. After changing the logo:
                  `cd tools/splash3d && npm install && node render.js` (CHROME=path if Chrome is elsewhere),
@@ -121,7 +122,9 @@ cargo test --workspace                      # unit tests (rp-core has most of th
 cargo clippy --workspace -- -D warnings     # must be clean (CI enforces it)
 cargo fmt --all                             # rustfmt.toml: max_width 140
 cargo build --profile fast -p rp-app        # optimized without LTO, for quick perf checks
-cargo run -p make-icon                      # after editing assets/rustypad*.svg
+cargo run -p make-icon                      # after editing assets/rustypad*.svg (icon, wordmark, 3-D splash)
+cargo run -p make-icon -- --splash-2d       # the same, with the flat logo on the splash instead of the 3-D one
+cd tools/splash3d && npm install && node render.js   # redraw the splash's 3-D logo (Node + Chrome), then make-icon
 python3 scripts/i18n_source.py              # after adding/changing UI strings
 python3 scripts/i18n_check.py [--strict]    # translation coverage and placeholder check
 ```
