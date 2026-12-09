@@ -15,7 +15,8 @@ use gpui_kit::*;
 use rp_core::autosave::AutoSaveMode;
 use rp_core::encoding::{Eol, TextEncoding};
 use rp_core::settings::{
-    AnimPref, BackdropPref, LineNumberHighlight, MenuMaterial, MinimapClick, OpenFilesIn, Settings, StartupPref, ThemePref, WebSearch,
+    AnimPref, BackdropPref, LINE_SPACING_DEFAULT, LINE_SPACING_MAX, LINE_SPACING_MIN, LINE_SPACING_NOTEPAD, LineNumberHighlight,
+    MenuMaterial, MinimapClick, OpenFilesIn, Settings, StartupPref, ThemePref, WebSearch,
 };
 
 use crate::settings as cfg;
@@ -913,6 +914,24 @@ fn font_choices(window: &Window) -> Vec<String> {
     names
 }
 
+/// Line spacing in percent, and the buttons that put back rustypad's (150 %) or Notepad's (130 %).
+fn line_spacing(p: &Palette, value: f32) -> AnyElement {
+    let percent = |v: f32| (v * 100.).round() as u32;
+    let (min, max) = (percent(LINE_SPACING_MIN), percent(LINE_SPACING_MAX));
+    let reset = |id: &'static str, name: &str, to: f32| {
+        let label = crate::i18n::tf("{name} default", &[("name", name)]);
+        button(id, p, label, move |_, cx| cfg::update(cx, |s| s.line_spacing = to))
+    };
+    h_flex()
+        .gap_2()
+        .flex_wrap()
+        .justify_end()
+        .child(number("line-spacing", p, percent(value), 10, min, max, "%", |s, v| s.line_spacing = v as f32 / 100.))
+        .child(reset("line-spacing-rustypad", "rustypad", LINE_SPACING_DEFAULT))
+        .child(reset("line-spacing-notepad", "Notepad", LINE_SPACING_NOTEPAD))
+        .into_any_element()
+}
+
 fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<Row> {
     let fonts = font_choices(window);
     let current = s.font_family.clone();
@@ -961,6 +980,13 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
             t!("Font size"),
             None,
             number("font-size", p, s.font_size as u32, 1, 6, 72, " pt", |s, v| s.font_size = v as f32),
+        ),
+        card!(
+            p,
+            L::UnfoldVertical,
+            t!("Line spacing"),
+            Some(t!("The height of a line, in percent of the font size. Printing uses it too.")),
+            line_spacing(p, s.line_spacing),
         ),
         card!(
             p,

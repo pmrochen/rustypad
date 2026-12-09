@@ -158,6 +158,7 @@
  "Line number (1 – {count})": "Satır numarası (1 – {count})",
  "Line numbers": "Satır numaraları",
  "Line operations": "Satır işlemleri",
+ "Line spacing": "Satır aralığı",
  "Ln {line}, Col {col}": "St {line}, Sü {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "Uzun satırlar yana kaydırmak yerine bir sonraki satırda devam eder. Her sekme bunu değiştirebilir (Alt+Z).",
  "Looking for printers…": "Yazıcılar aranıyor…",
@@ -303,6 +304,7 @@
  "The document has no file yet.": "Belgenin henüz bir dosyası yok.",
  "The document is too large to preview.": "Belge önizleme için fazla büyük.",
  "The fast file manager rustypad is made to go with.": "rustypad'in birlikte kullanılmak üzere yapıldığı hızlı dosya yöneticisi.",
+ "The height of a line, in percent of the font size. Printing uses it too.": "Bir satırın yüksekliği, yazı tipi boyutunun yüzdesi olarak. Yazdırmada da kullanılır.",
  "The tab strip gets thinner. Icons and text stay the same size.": "Sekme şeridi incelir. Simgeler ve yazılar aynı boyda kalır.",
  "Theme": "Tema",
  "Third-party libraries": "Üçüncü taraf kütüphaneler",
@@ -365,6 +367,7 @@
  "{count} sheets of paper": "{count} yaprak kâğıt",
  "{current} of {total}": "{current} / {total}",
  "{name} (default)": "{name} (varsayılan)",
+ "{name} default": "{name} varsayılanı",
  "{name} was changed by another program.": "{name} başka bir program tarafından değiştirildi.",
  "{page} of {count}": "{page} / {count}",
  "{total} results": "{total} sonuç"

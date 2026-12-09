@@ -158,6 +158,7 @@
  "Line number (1 – {count})": "Número de línea (1 – {count})",
  "Line numbers": "Números de línea",
  "Line operations": "Operaciones de línea",
+ "Line spacing": "Interlineado",
  "Ln {line}, Col {col}": "Lín {line}, Col {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "Las líneas largas continúan en la fila siguiente en lugar de desplazarse a los lados. Cada pestaña puede cambiarlo (Alt+Z).",
  "Looking for printers…": "Buscando impresoras…",
@@ -303,6 +304,7 @@
  "The document has no file yet.": "El documento aún no tiene archivo.",
  "The document is too large to preview.": "El documento es demasiado grande para la vista previa.",
  "The fast file manager rustypad is made to go with.": "El gestor de archivos rápido con el que va rustypad.",
+ "The height of a line, in percent of the font size. Printing uses it too.": "La altura de una línea, en porcentaje del tamaño de fuente. También se usa al imprimir.",
  "The tab strip gets thinner. Icons and text stay the same size.": "La barra de pestañas se estrecha. Los iconos y el texto mantienen su tamaño.",
  "Theme": "Tema",
  "Third-party libraries": "Bibliotecas de terceros",
@@ -365,6 +367,7 @@
  "{count} sheets of paper": "{count} hojas de papel",
  "{current} of {total}": "{current} de {total}",
  "{name} (default)": "{name} (predeterminada)",
+ "{name} default": "Predeterminado de {name}",
  "{name} was changed by another program.": "{name} fue modificado por otro programa.",
  "{page} of {count}": "{page} de {count}",
  "{total} results": "{total} resultados"

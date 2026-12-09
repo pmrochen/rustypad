@@ -158,6 +158,7 @@
  "Line number (1 – {count})",
  "Line numbers",
  "Line operations",
+ "Line spacing",
  "Ln {line}, Col {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).",
  "Looking for printers…",
@@ -303,6 +304,7 @@
  "The document has no file yet.",
  "The document is too large to preview.",
  "The fast file manager rustypad is made to go with.",
+ "The height of a line, in percent of the font size. Printing uses it too.",
  "The tab strip gets thinner. Icons and text stay the same size.",
  "Theme",
  "Third-party libraries",
@@ -365,6 +367,7 @@
  "{count} sheets of paper",
  "{current} of {total}",
  "{name} (default)",
+ "{name} default",
  "{name} was changed by another program.",
  "{page} of {count}",
  "{total} results"

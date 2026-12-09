@@ -85,6 +85,7 @@ gpui_kit::assets::icon_assets!(
         Type,
         Upload,
         TextWrap,
+        UnfoldVertical,
         WandSparkles,
         Wrench,
         ArrowDownAZ,

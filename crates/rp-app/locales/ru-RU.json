@@ -158,6 +158,7 @@
  "Line number (1 – {count})": "Номер строки (1 – {count})",
  "Line numbers": "Номера строк",
  "Line operations": "Операции со строками",
+ "Line spacing": "Межстрочный интервал",
  "Ln {line}, Col {col}": "Стр {line}, стлб {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "Длинные строки продолжаются ниже вместо прокрутки вбок. Каждая вкладка может это изменить (Alt+Z).",
  "Looking for printers…": "Поиск принтеров…",
@@ -303,6 +304,7 @@
  "The document has no file yet.": "У документа ещё нет файла.",
  "The document is too large to preview.": "Документ слишком велик для предпросмотра.",
  "The fast file manager rustypad is made to go with.": "Быстрый файловый менеджер, вместе с которым задуман rustypad.",
+ "The height of a line, in percent of the font size. Printing uses it too.": "Высота строки в процентах от размера шрифта. Используется и при печати.",
  "The tab strip gets thinner. Icons and text stay the same size.": "Полоса вкладок становится тоньше. Значки и текст сохраняют размер.",
  "Theme": "Тема",
  "Third-party libraries": "Сторонние библиотеки",
@@ -365,6 +367,7 @@
  "{count} sheets of paper": "Листов бумаги: {count}",
  "{current} of {total}": "{current} из {total}",
  "{name} (default)": "{name} (по умолчанию)",
+ "{name} default": "Как в {name}",
  "{name} was changed by another program.": "{name} изменён другой программой.",
  "{page} of {count}": "{page} из {count}",
  "{total} results": "Результатов: {total}"

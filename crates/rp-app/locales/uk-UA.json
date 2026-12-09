@@ -158,6 +158,7 @@
  "Line number (1 – {count})": "Номер рядка (1 – {count})",
  "Line numbers": "Номери рядків",
  "Line operations": "Операції з рядками",
+ "Line spacing": "Міжрядковий інтервал",
  "Ln {line}, Col {col}": "Рд {line}, Ст {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "Довгі рядки продовжуються нижче замість прокручування вбік. Кожна вкладка може це змінити (Alt+Z).",
  "Looking for printers…": "Пошук принтерів…",
@@ -303,6 +304,7 @@
  "The document has no file yet.": "Документ ще не має файлу.",
  "The document is too large to preview.": "Документ завеликий для попереднього перегляду.",
  "The fast file manager rustypad is made to go with.": "Швидкий файловий менеджер, разом із яким задумано rustypad.",
+ "The height of a line, in percent of the font size. Printing uses it too.": "Висота рядка у відсотках від розміру шрифту. Використовується й під час друку.",
  "The tab strip gets thinner. Icons and text stay the same size.": "Смуга вкладок стає тоншою. Значки й текст зберігають розмір.",
  "Theme": "Тема",
  "Third-party libraries": "Сторонні бібліотеки",
@@ -365,6 +367,7 @@
  "{count} sheets of paper": "Аркушів паперу: {count}",
  "{current} of {total}": "{current} з {total}",
  "{name} (default)": "{name} (за замовчуванням)",
+ "{name} default": "Як у {name}",
  "{name} was changed by another program.": "{name} змінено іншою програмою.",
  "{page} of {count}": "{page} з {count}",
  "{total} results": "Результатів: {total}"

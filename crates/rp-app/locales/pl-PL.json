@@ -158,6 +158,7 @@
  "Line number (1 – {count})": "Numer wiersza (1 – {count})",
  "Line numbers": "Numery wierszy",
  "Line operations": "Operacje na wierszach",
+ "Line spacing": "Odstęp między wierszami",
  "Ln {line}, Col {col}": "Wrs {line}, Kol {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "Długie wiersze są kontynuowane poniżej zamiast przewijania w bok. Każda karta może to zmienić (Alt+Z).",
  "Looking for printers…": "Wyszukiwanie drukarek…",
@@ -303,6 +304,7 @@
  "The document has no file yet.": "Dokument nie ma jeszcze pliku.",
  "The document is too large to preview.": "Dokument jest za duży na podgląd.",
  "The fast file manager rustypad is made to go with.": "Szybki menedżer plików, do którego pasuje rustypad.",
+ "The height of a line, in percent of the font size. Printing uses it too.": "Wysokość wiersza w procentach rozmiaru czcionki. Używana także przy drukowaniu.",
  "The tab strip gets thinner. Icons and text stay the same size.": "Pasek kart staje się węższy. Ikony i tekst zachowują rozmiar.",
  "Theme": "Motyw",
  "Third-party libraries": "Biblioteki zewnętrzne",
@@ -365,6 +367,7 @@
  "{count} sheets of paper": "Arkusze papieru: {count}",
  "{current} of {total}": "{current} z {total}",
  "{name} (default)": "{name} (domyślna)",
+ "{name} default": "Jak w {name}",
  "{name} was changed by another program.": "{name} został zmieniony przez inny program.",
  "{page} of {count}": "{page} z {count}",
  "{total} results": "Wyniki: {total}"

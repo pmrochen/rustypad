@@ -158,6 +158,7 @@
  "Line number (1 – {count})": "行號 (1 – {count})",
  "Line numbers": "行號",
  "Line operations": "行操作",
+ "Line spacing": "行距",
  "Ln {line}, Col {col}": "第 {line} 行，第 {col} 欄",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "過長的行會在下一列繼續顯示，而不是橫向捲動。每個索引標籤都可變更 (Alt+Z)。",
  "Looking for printers…": "正在尋找印表機…",
@@ -303,6 +304,7 @@
  "The document has no file yet.": "文件還沒有檔案。",
  "The document is too large to preview.": "文件太大，無法預覽。",
  "The fast file manager rustypad is made to go with.": "與 rustypad 搭配使用的快速檔案管理員。",
+ "The height of a line, in percent of the font size. Printing uses it too.": "行的高度，以字型大小的百分比表示。列印時也會使用。",
  "The tab strip gets thinner. Icons and text stay the same size.": "索引標籤列會變窄。圖示和文字大小不變。",
  "Theme": "佈景主題",
  "Third-party libraries": "第三方程式庫",
@@ -365,6 +367,7 @@
  "{count} sheets of paper": "{count} 張紙",
  "{current} of {total}": "第 {current} 項，共 {total} 項",
  "{name} (default)": "{name} (預設)",
+ "{name} default": "{name} 預設值",
  "{name} was changed by another program.": "{name} 已被其他程式變更。",
  "{page} of {count}": "{page} / {count}",
  "{total} results": "{total} 個結果"
