@@ -254,6 +254,11 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   own trees are empty, so pointing at a popup (Narrator's mouse reading, Inspect's hover) finds no
   items. GPUI has no API for the disabled state, so it is set on the node through
   `a11y_synthetic_children`.
+- **Still to do: Narrator and NVDA checks.** All screen reader support so far was checked with a
+  UI Automation client only, never by ear. Listen with Narrator and with NVDA to the menus, tabs,
+  toolbar, editor, find bar, command palette, status bar, Settings, the questions and the Print
+  dialog. Check what is said when the focus moves, when a value or state changes, and when a live
+  region updates (the find bar's count, the palette's chosen entry, the preview's page, warnings).
 - The rest of the UI and screen readers (checked with a UI Automation client, not yet by ear with
   Narrator or NVDA): gaps left are in gpui-component. Its `Dialog` does not pass a name to the base
   dialog (gpui-base's `accessibility_label`), so Go to line is an unnamed dialog (its box is named);
