@@ -105,7 +105,6 @@ impl Document {
                 .smart_indent(s.smart_indent)
                 .show_whitespaces(s.show_whitespace)
                 .scroll_beyond_last_line(beyond_rows(s.scroll_beyond_last_line))
-                .active_line_only_when_focused(!s.highlight_current_line)
         });
         let subs = vec![cx.subscribe_in(&editor, window, |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {
             InputEvent::Change => this.on_change(window, cx),
@@ -582,16 +581,34 @@ impl Document {
 
     // ------------------------------------------------------------ change markers
 
+    /// Whether this tab shows change markers: a file, not too large, with Change markers on.
+    fn shows_markers(&self, cx: &App) -> bool {
+        crate::settings::get(cx).change_markers && !self.large && self.path.is_some()
+    }
+
+    /// Empties the change markers. The editor widens its gutter by the markers' strip while a
+    /// marker collection exists, so the collection is made as soon as the tab can show markers,
+    /// with nothing in it yet: made only at the first marker, it moved the text 7 px to the right
+    /// at the first edit or settings change. A tab that cannot show markers gives the strip back.
     fn clear_markers(&mut self, cx: &mut Context<Self>) {
-        if let Some(m) = &self.markers {
-            m.set(Vec::new(), cx);
+        if self.shows_markers(cx) {
+            match &self.markers {
+                Some(m) => m.clear(cx),
+                None => self.markers = Some(self.editor.update(cx, |e, cx| e.create_gutter_decorations_collection(Vec::new(), cx))),
+            }
+        } else if let Some(m) = self.markers.take() {
+            m.dispose(cx);
         }
     }
 
     fn schedule_markers(&mut self, cx: &mut Context<Self>) {
-        if !crate::settings::get(cx).change_markers || self.large || self.path.is_none() {
+        if !self.shows_markers(cx) {
             self.clear_markers(cx);
             return;
+        }
+        // (the strip is there before the markers are worked out)
+        if self.markers.is_none() {
+            self.clear_markers(cx);
         }
         let serial = self.edit_serial;
         cx.spawn(async move |this, cx| {
@@ -746,7 +763,6 @@ impl Document {
             e.set_smart_indent(s.smart_indent, window, cx);
             e.set_show_whitespaces(s.show_whitespace, window, cx);
             e.set_scroll_beyond_last_line(beyond_rows(s.scroll_beyond_last_line), window, cx);
-            e.set_active_line_only_when_focused(!s.highlight_current_line, window, cx);
         });
         let text = self.text(cx);
         self.apply_indentation(&text, window, cx);

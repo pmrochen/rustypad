@@ -299,6 +299,15 @@ pub fn apply(window: &mut Window, cx: &mut App) {
         t.input = p.border;
         t.window_border = p.border;
         t.link = p.accent;
+        // The current line's band (Highlight the current line). gpui-component's syntect build reads
+        // none of its theme's `editor.*` colours (that build's HighlightThemeStyle has no serde names
+        // for them), so the editor had no colour for the band and drew none. Off: no colour at all.
+        let band = s.highlight_current_line.then_some(p.hover);
+        if t.highlight_theme.style.editor_active_line != band {
+            let mut highlight = (*t.highlight_theme).clone();
+            highlight.style.editor_active_line = band;
+            t.highlight_theme = std::sync::Arc::new(highlight);
+        }
     });
     window.set_background_appearance(background_appearance(cx));
     // The material's light/dark variant follows the app's theme, not Windows' setting. GPUI sets it
