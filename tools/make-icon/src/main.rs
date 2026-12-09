@@ -181,7 +181,9 @@ struct Splash {
     front: String,
 }
 
-fn splash(font: &Font, bold: &Font, logo: &str) -> Splash {
+/// `flat`: the flat logo, which has an ember glow drawn behind it; the 3-D render brings its own
+/// (its bloom), and with both the background around the logo was lit far more than rustyfiles'.
+fn splash(font: &Font, bold: &Font, logo: &str, flat: bool) -> Splash {
     const W: f32 = 520.0;
     const H: f32 = 300.0;
     const LOGO_X: f32 = 150.0;
@@ -245,11 +247,11 @@ fn splash(font: &Font, bold: &Font, logo: &str) -> Splash {
 </svg>"##
         )
     };
+    let glow_behind = if flat { format!("\n  <rect width=\"{W}\" height=\"{H}\" fill=\"url(#sp-glow)\"/>") } else { String::new() };
     Splash {
         back: layer(format!(
             r##"<rect width="{W}" height="{H}" fill="#000"/>
-  <g fill="#2a2a2e">{dots}</g>
-  <rect width="{W}" height="{H}" fill="url(#sp-glow)"/>
+  <g fill="#2a2a2e">{dots}</g>{glow_behind}
   <path d="{ribbon}" fill="none" stroke="{EMBER}" stroke-width="6" stroke-opacity="0.55" filter="url(#sp-soft)"/>
   <path d="{ribbon}" fill="none" stroke="#ffb070" stroke-width="1.6"/>"##
         )),
@@ -321,7 +323,7 @@ fn main() {
         eprintln!("note: no 3-D logo in {} (tools/splash3d renders it): the splash gets the flat one", renders.display());
     }
     let flat = !rendered || std::env::args().any(|a| a == "--splash-2d");
-    let splash = splash(&font, &bold, &big);
+    let splash = splash(&font, &bold, &big, flat);
     let mut pixmap = resvg::tiny_skia::Pixmap::new(520, 300).expect("pixmap");
     draw(&splash.back, &mut pixmap);
     if flat {
