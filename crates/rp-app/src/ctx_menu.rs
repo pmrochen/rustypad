@@ -1039,14 +1039,17 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
         run: Rc::new(move |_, cx| crate::settings::update(cx, |s| set(s, !on))),
     };
     items.push(toggle(t!("Syntax highlighting"), L::Highlighter, s.syntax_highlighting, |s, v| s.syntax_highlighting = v));
-    items.push(Item::Sub {
-        label: t!("Spelling").into(),
-        icon: Some(L::SpellCheck),
-        items: vec![
-            toggle(t!("Spell checking"), L::SpellCheck, s.spell_check, |s, v| s.spell_check = v),
-            toggle(t!("Autocorrect"), L::WandSparkles, s.auto_correct, |s, v| s.auto_correct = v),
-        ],
-    });
+    // spelling uses Windows' dictionaries; the other platforms have no port yet
+    if cfg!(windows) {
+        items.push(Item::Sub {
+            label: t!("Spelling").into(),
+            icon: Some(L::SpellCheck),
+            items: vec![
+                toggle(t!("Spell checking"), L::SpellCheck, s.spell_check, |s, v| s.spell_check = v),
+                toggle(t!("Autocorrect"), L::WandSparkles, s.auto_correct, |s, v| s.auto_correct = v),
+            ],
+        });
+    }
     let restore = window.focused(cx);
     ws.update(cx, |ws, cx| {
         let menu = cx.new(|cx| ContextMenu::new(quick, items, pos, None, restore, window, cx));

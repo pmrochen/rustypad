@@ -67,6 +67,9 @@ pub struct SystemChoice {
     pub ranges: Option<Vec<(u32, u32)>>,
 }
 
+/// Whether printing works here: Windows only for now (the other platforms have the stubs below).
+pub const AVAILABLE: bool = cfg!(windows);
+
 /// The installed printers, the default one first.
 pub fn printers() -> Vec<Printer> {
     #[cfg(windows)]

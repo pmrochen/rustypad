@@ -45,7 +45,7 @@ Notepad and like rustyfiles**.
 | Defaults | system theme and language; the editor font is the first installed of `ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', 'Ubuntu Monospace', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', 'Courier New', monospace` (the universal list, as a reference across systems); word wrap on; line numbers on; minimap off; Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only) |
 | Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; code files are checked in comments and strings only. Ports: NSSpellChecker (macOS), Hunspell (Linux) |
 | Versions | below 1.0.0 until the owner decides otherwise (start: 0.1.0) |
-| Platforms | Windows x64 + ARM64 now; macOS and Linux ports planned, so keep code portable |
+| Platforms | Windows x64 + ARM64; Linux x64 + ARM64 in progress (December 2026): an AppImage through Velopack (channels `linux-x64`, `linux-arm64`) and a tar.gz, built on Ubuntu 22.04 as the oldest base; what is not ported yet is hidden on Linux, not shown disabled. macOS port planned, so keep code portable |
 
 Ask the owner before any other major decision (new dependency of weight, changing a decision above,
 removing a feature, changing file formats).
@@ -59,9 +59,10 @@ crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings
                  spelling helpers (prose ranges, words to skip), print layout (pages in mm, shared
                  by the preview and the printer: wrapping, header/footer, pages per sheet, ranges)
 crates/rp-win    Windows integration with the same API everywhere (stubs off Windows): tray,
-                 file associations, Notepad (IFEO) redirect, start with Windows, accent/version,
-                 spell checking (ISpellChecker on its own COM thread), the menus' popup windows
-                 (no activation on click, rounded corners, Mica / Mica Alt / Acrylic backdrop),
+                 file associations, Notepad (IFEO) redirect, start with Windows, accent/version (on
+                 Linux the accent and reduced motion from the XDG settings portal), spell checking
+                 (ISpellChecker on its own COM thread), the menus' popup windows (no activation on
+                 click, rounded corners, Mica / Mica Alt / Acrylic backdrop),
                  printing (printers and their papers via winspool, GDI output, the system print dialog)
 crates/rp-app    the GPUI app (binary `rustypad`)
   src/lib.rs          start-up order: Velopack hooks → elevated helper → single instance → GPUI
@@ -286,6 +287,22 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   fields are combo boxes (Expand opens their lists, which take the focus), the page shown in the
   preview is a live region. Static text (a card's
   words, About) is heard through the controls' names and descriptions, not as text of its own.
+- **Linux port, phase 1** (December 2026), checked in the cloud sandbox on GNOME (Wayland, headless
+  gnome-shell), KDE Plasma (X11, and Wayland nested in Xvfb), XFCE and Cinnamon: one copy, files
+  handed over, session restored, dark theme from the settings portal, live switches. The window
+  decorates itself (`WindowDecorations::Client`): rustypad's tab strip is the title bar, with
+  gpui-component's buttons in the desktop's button layout and its resize edges and shadow
+  (`window_border`, in gpui-component's Root). GPUI falls back to the window manager's title bar on
+  X11 without a compositor; then `workspace::title_strip_w` keeps no room for buttons. The X11 icon is
+  `assets/rustypad.png` (`WindowOptions::icon`); Wayland takes it from the .desktop file of app id
+  `rustypad` (phase 2). The accent colour and reduced motion come from the settings portal
+  (`rp_win::system::watch_desktop`, ashpd on a thread of its own); XFCE has no Settings portal, so
+  it stays light with the default accent. Hidden on Linux until ported: Print (`keymap::WINDOWS_ONLY`,
+  `rp_win::print::AVAILABLE`), spelling (Settings and the context menu), window and menu materials,
+  file associations and the Notepad redirect. Still to do (phase 2, desktop integration): the
+  .desktop file and MIME types, "Open containing folder" with the file selected
+  (`org.freedesktop.FileManager1`; now `xdg-open` on the folder), tray / keep running in the
+  background, start with the desktop. Phase 3: release and CI jobs.
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
 - Checked on Windows by the owner (December 2026): spell checking (including the underlines of a
   recovered unsaved file after a restart), Autocorrect (with an entry added to the system's

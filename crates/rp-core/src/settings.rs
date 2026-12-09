@@ -341,8 +341,24 @@ impl Default for Settings {
     }
 }
 
-/// The default editor font. Windows 11 ships it; elsewhere GPUI falls back to the system monospace.
-pub const DEFAULT_FONT: &str = "Cascadia Mono";
+/// The default editor font: a font stack, as in CSS, of which the first installed font is used. It
+/// is the common cross-system list (the system's UI monospace where there is one, then the fonts
+/// macOS, Windows, Android, KDE, Ubuntu and others ship, then the system's monospace). The font
+/// setting holds a single family or such a stack; a family that is not installed falls back to
+/// this list.
+pub const DEFAULT_FONT: &str = "ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', \
+                                'Ubuntu Monospace', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', 'Courier New', monospace";
+
+/// The families of a font stack (`DEFAULT_FONT`, or the font setting), in order, without quotes.
+/// A single family name is a stack of one.
+pub fn font_stack(stack: &str) -> Vec<String> {
+    stack
+        .split(',')
+        .map(|f| f.trim().trim_matches(|c| c == '\'' || c == '"').trim())
+        .filter(|f| !f.is_empty())
+        .map(str::to_string)
+        .collect()
+}
 
 /// The buttons beside the menu, in their order: Settings > Appearance > Toolbar buttons turns each on or off.
 pub const TOOLBAR_BUTTONS: [&str; 5] = ["cut", "copy", "paste", "undo", "redo"];
@@ -403,7 +419,8 @@ impl Settings {
             self.print.per_sheet = 1;
         }
         self.print.custom_margins_mm = self.print.custom_margins_mm.map(|v| if v.is_finite() { v.clamp(0.0, 100.0) } else { 0.0 });
-        if self.font_family.trim().is_empty() {
+        // up to 0.5 the default was Cascadia Mono alone, which the stack starts with on Windows 11
+        if self.font_family.trim().is_empty() || self.font_family == "Cascadia Mono" {
             self.font_family = DEFAULT_FONT.into();
         }
         self
@@ -436,6 +453,22 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn font_stacks() {
+        let fonts = font_stack(DEFAULT_FONT);
+        assert_eq!(fonts.len(), 13);
+        assert_eq!(fonts[0], "ui-monospace");
+        assert_eq!(fonts[3], "Cascadia Mono");
+        assert_eq!(fonts[7], "Ubuntu Monospace");
+        assert_eq!(fonts[12], "monospace");
+        assert_eq!(font_stack("Cascadia Mono"), ["Cascadia Mono"]);
+        assert_eq!(font_stack(" \"Fira Code\" ,, monospace "), ["Fira Code", "monospace"]);
+        assert!(font_stack(" , ").is_empty());
+        // the old default becomes the stack; another family stays
+        assert_eq!(Settings::parse_lenient("font_family = \"Cascadia Mono\"\n").font_family, DEFAULT_FONT);
+        assert_eq!(Settings::parse_lenient("font_family = \"Fira Code\"\n").font_family, "Fira Code");
+    }
 
     #[test]
     fn menu_material_is_read_as_rustyfiles_writes_it() {
@@ -509,7 +542,7 @@ mod tests {
     }
 
     #[test]
-    fn the_default_font_is_cascadia_mono() {
-        assert_eq!(Settings::default().font_family, "Cascadia Mono");
+    fn the_default_font_is_the_universal_stack() {
+        assert_eq!(Settings::default().font_family, DEFAULT_FONT);
     }
 }

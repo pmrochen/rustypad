@@ -117,14 +117,19 @@ pub fn settings_changed(before: &rp_core::settings::Settings, cx: &mut App) {
     cx.defer(move |cx| apply_settings_change(&before, cx));
 }
 
-fn apply_settings_change(before: &rp_core::settings::Settings, cx: &mut App) {
-    let after = crate::settings::get(cx).clone();
+/// Applies the theme (colours, fonts, material) to every window again.
+pub fn apply_theme_everywhere(cx: &mut App) {
     let windows = state(cx).windows.clone();
     for handle in windows {
         let _ = handle.update(cx, |_, window, cx| {
             crate::theme::apply(window, cx);
         });
     }
+}
+
+fn apply_settings_change(before: &rp_core::settings::Settings, cx: &mut App) {
+    let after = crate::settings::get(cx).clone();
+    apply_theme_everywhere(cx);
     let editor_changed = before.word_wrap != after.word_wrap
         || before.line_numbers != after.line_numbers
         || before.folding != after.folding

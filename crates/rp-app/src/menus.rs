@@ -336,7 +336,7 @@ fn file_items(b: &Build, ws: &WeakEntity<Workspace>) -> Vec<Item> {
             run: Rc::new(|_, cx| crate::settings::update_quiet(cx, |s| s.recent_files.clear())),
         });
     }
-    vec![
+    let mut items = vec![
         b.cmd(t!("New tab"), L::SquarePlus, a(NewTab)),
         b.cmd(t!("New window"), L::AppWindow, a(NewWindow)),
         b.cmd(t!("Open…"), L::FolderOpen, a(Open)),
@@ -346,7 +346,12 @@ fn file_items(b: &Build, ws: &WeakEntity<Workspace>) -> Vec<Item> {
         b.cmd(t!("Save as…"), L::FilePen, a(SaveAs)),
         b.cmd(t!("Save all"), L::SaveAll, a(SaveAll)),
         Item::Separator,
-        b.cmd_if(t!("Print…"), L::Printer, a(Print), has_doc),
+    ];
+    // printing is not ported yet (rp_win::print has stubs elsewhere)
+    if rp_win::print::AVAILABLE {
+        items.push(b.cmd_if(t!("Print…"), L::Printer, a(Print), has_doc));
+    }
+    items.extend([
         b.cmd_if(t!("Revert to saved"), L::RotateCcw, a(Revert), has_file),
         sub(t!("Reopen with encoding"), L::Binary, choice_items(encoding_choices(ws, true, cx))),
         Item::Separator,
@@ -356,7 +361,8 @@ fn file_items(b: &Build, ws: &WeakEntity<Workspace>) -> Vec<Item> {
         b.cmd(t!("Close tab"), L::X, a(CloseTab)),
         b.cmd(t!("Close window"), L::SquareX, a(CloseWindow)),
         b.cmd(t!("Exit"), L::LogOut, a(Quit)),
-    ]
+    ]);
+    items
 }
 
 fn edit_items(b: &Build) -> Vec<Item> {

@@ -47,7 +47,8 @@ pub fn set_window_dark(hwnd: isize, dark: bool) {
     let _ = (hwnd, dark);
 }
 
-/// The user's Windows accent colour as 0xRRGGBB.
+/// The system's accent colour as 0xRRGGBB: Windows' own, or on Linux the one the desktop reports
+/// through the settings portal (known once `watch_desktop` has read it; GNOME 47 and later, KDE).
 pub fn accent_color() -> Option<u32> {
     #[cfg(windows)]
     {
@@ -56,13 +57,89 @@ pub fn accent_color() -> Option<u32> {
         let (r, g, b) = (v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF);
         Some((r << 16) | (g << 8) | b)
     }
-    #[cfg(not(windows))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        *portal::ACCENT.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    #[cfg(target_os = "macos")]
     {
         None
     }
 }
 
-/// Windows' "Animation effects" switch (Accessibility > Visual effects).
+/// Follows the desktop's accent colour and reduced-motion setting where they have to be asked
+/// for: on Linux a thread of its own reads the settings portal, then waits for its changes, and runs
+/// `accent_changed` (on that thread) each time the colour is known or changes. Windows' values are
+/// read when needed: nothing to do there.
+pub fn watch_desktop(accent_changed: impl Fn() + Send + 'static) {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::thread::Builder::new()
+            .name("desktop-settings".into())
+            .spawn(move || futures::executor::block_on(portal::watch(accent_changed)));
+    }
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    let _ = accent_changed;
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+mod portal {
+    use ashpd::desktop::settings::{ReducedMotion, Settings};
+    use futures::{StreamExt as _, stream};
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    pub static ACCENT: Mutex<Option<u32>> = Mutex::new(None);
+    pub static REDUCED_MOTION: AtomicBool = AtomicBool::new(false);
+
+    /// The portal gives the colour as red, green and blue from 0 to 1; a value outside that range
+    /// means the desktop has no accent colour set.
+    fn rgb(c: ashpd::desktop::Color) -> Option<u32> {
+        let channel = |v: f64| (0.0..=1.0).contains(&v).then(|| (v * 255.).round() as u32);
+        Some((channel(c.red())? << 16) | (channel(c.green())? << 8) | channel(c.blue())?)
+    }
+
+    fn set_accent(value: Option<u32>, changed: &impl Fn()) {
+        let mut accent = ACCENT.lock().unwrap_or_else(|e| e.into_inner());
+        if *accent != value {
+            *accent = value;
+            drop(accent);
+            changed();
+        }
+    }
+
+    fn set_motion(m: ReducedMotion) {
+        REDUCED_MOTION.store(m == ReducedMotion::ReducedMotion, Ordering::Relaxed);
+    }
+
+    enum Change {
+        Accent(ashpd::desktop::Color),
+        Motion(ReducedMotion),
+    }
+
+    pub async fn watch(accent_changed: impl Fn()) {
+        // no portal, or one without these settings (older desktops): the app's own defaults stay
+        let Ok(settings) = Settings::new().await else { return };
+        if let Ok(c) = settings.accent_color().await {
+            set_accent(rgb(c), &accent_changed);
+        }
+        if let Ok(m) = settings.reduced_motion().await {
+            set_motion(m);
+        }
+        let accent = settings.receive_accent_color_changed().await.ok().map(|s| s.map(Change::Accent));
+        let motion = settings.receive_reduced_motion_changed().await.ok().map(|s| s.map(Change::Motion));
+        let mut changes = stream::select(stream::iter(accent).flatten(), stream::iter(motion).flatten());
+        while let Some(change) = changes.next().await {
+            match change {
+                Change::Accent(c) => set_accent(rgb(c), &accent_changed),
+                Change::Motion(m) => set_motion(m),
+            }
+        }
+    }
+}
+
+/// Whether the system wants animations: Windows' "Animation effects" switch (Accessibility > Visual
+/// effects), or on Linux the desktop's reduced-motion setting.
 pub fn animations_enabled() -> bool {
     #[cfg(windows)]
     unsafe {
@@ -74,7 +151,12 @@ pub fn animations_enabled() -> bool {
             SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
         on.as_bool()
     }
-    #[cfg(not(windows))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        // the desktop's "reduce motion" through the settings portal (see `watch_desktop`)
+        !portal::REDUCED_MOTION.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    #[cfg(target_os = "macos")]
     {
         true
     }

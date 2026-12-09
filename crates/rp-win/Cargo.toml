@@ -11,6 +11,11 @@ anyhow.workspace = true
 # the print layout's types (paper, positioned text)
 rp-core.workspace = true
 
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+# the desktop's accent colour from the XDG settings portal (both already in the build through GPUI)
+ashpd = { version = "0.13", default-features = false, features = ["settings", "async-io"] }
+futures = "0.3"
+
 [target.'cfg(windows)'.dependencies]
 # the tray thread's queue
 parking_lot.workspace = true

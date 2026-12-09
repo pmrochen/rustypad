@@ -197,32 +197,53 @@ pub fn background_appearance(cx: &App) -> WindowBackgroundAppearance {
     }
 }
 
-/// The editor font: the chosen one when it is installed, else the first monospace font the
-/// system has (Cascadia Mono ships with Windows 11; the fallbacks cover older Windows and the ports).
+/// The editor font: the first installed family of the chosen one (a family or a stack, see
+/// `rp_core::settings::DEFAULT_FONT`), else of the default stack.
 pub fn editor_font(window: &Window, chosen: &str) -> String {
     use std::sync::OnceLock;
     static NAMES: OnceLock<Vec<String>> = OnceLock::new();
     let names = NAMES.get_or_init(|| window.text_system().all_font_names());
-    let has = |n: &str| names.iter().any(|f| f.eq_ignore_ascii_case(n));
-    if has(chosen) {
-        return chosen.to_string();
+    let installed = |n: &str| names.iter().find(|f| f.eq_ignore_ascii_case(n)).cloned();
+    // the chosen family or stack, then the default stack for when none of it is installed
+    let mut stack = rp_core::settings::font_stack(chosen);
+    stack.extend(rp_core::settings::font_stack(rp_core::settings::DEFAULT_FONT));
+    stack
+        .iter()
+        .find_map(|family| match family.to_ascii_lowercase().as_str() {
+            // CSS's generic names: the system's UI monospace (macOS only), the system's monospace
+            "ui-monospace" => {
+                if cfg!(target_os = "macos") {
+                    installed("SF Mono")
+                } else {
+                    None
+                }
+            }
+            "monospace" => system_monospace(&installed),
+            // Ubuntu's font is called Ubuntu Mono (Ubuntu Sans Mono since 23.10)
+            "ubuntu monospace" => installed(family).or_else(|| installed("Ubuntu Mono")),
+            _ => installed(family),
+        })
+        .unwrap_or_else(|| stack.first().cloned().unwrap_or_default())
+}
+
+/// The system's own monospace font (CSS's `monospace`): Consolas on Windows and Menlo on macOS, as
+/// browsers have it; on Linux the family fontconfig gives for `monospace` (asked once, only when
+/// no font of the stack is installed), else a family most distributions ship.
+fn system_monospace(installed: &impl Fn(&str) -> Option<String>) -> Option<String> {
+    if cfg!(windows) {
+        return installed("Consolas").or_else(|| installed("Courier New"));
     }
-    [
-        "Cascadia Mono",
-        "Cascadia Code",
-        "Consolas",
-        "SF Mono",
-        "Menlo",
-        "JetBrains Mono",
-        "DejaVu Sans Mono",
-        "Liberation Mono",
-        "Noto Sans Mono",
-        "Courier New",
-    ]
-    .into_iter()
-    .find(|n| has(n))
-    .unwrap_or(chosen)
-    .to_string()
+    if cfg!(target_os = "macos") {
+        return installed("Menlo").or_else(|| installed("Courier"));
+    }
+    static FONTCONFIG: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let asked = FONTCONFIG.get_or_init(|| {
+        let out = std::process::Command::new("fc-match").args(["--format=%{family[0]}", "monospace"]).output().ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|f| !f.is_empty())
+    });
+    asked.as_deref().and_then(installed).or_else(|| {
+        ["DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono", "Ubuntu Sans Mono", "Ubuntu Mono"].into_iter().find_map(installed)
+    })
 }
 
 /// The menus' solid background (Settings › Appearance › Popup menu material), where the material

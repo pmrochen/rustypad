@@ -96,6 +96,19 @@ pub fn main() {
             }
         })
         .detach();
+        // the desktop's accent colour (Linux, from the settings portal): the windows follow it once
+        // it is known and when it changes
+        let (accent_tx, mut accent_rx) = futures::channel::mpsc::unbounded::<()>();
+        rp_win::system::watch_desktop(move || {
+            let _ = accent_tx.unbounded_send(());
+        });
+        cx.spawn(async move |cx| {
+            use futures::StreamExt as _;
+            while accent_rx.next().await.is_some() {
+                cx.update(app::apply_theme_everywhere);
+            }
+        })
+        .detach();
         background::init(cx);
         installer::spawn_checks(cx);
         cx.on_window_closed(|cx, _| {
@@ -239,6 +252,18 @@ pub fn open_or_focus(cx: &mut App) {
     }
 }
 
+/// The window's icon for X11's taskbars and window switchers (`_NET_WM_ICON`). Wayland desktops
+/// take it from the .desktop file named by the app id instead.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn window_icon() -> Option<std::sync::Arc<image::RgbaImage>> {
+    static ICON: std::sync::OnceLock<Option<std::sync::Arc<image::RgbaImage>>> = std::sync::OnceLock::new();
+    ICON.get_or_init(|| {
+        let png = include_bytes!("../assets/rustypad.png");
+        image::load_from_memory_with_format(png, image::ImageFormat::Png).ok().map(|i| std::sync::Arc::new(i.into_rgba8()))
+    })
+    .clone()
+}
+
 pub fn open_window(init: WindowInit, cx: &mut App) {
     let s = settings::get(cx).clone();
     let others = app::state(cx).windows.len();
@@ -252,14 +277,24 @@ pub fn open_window(init: WindowInit, cx: &mut App) {
         }
         None => WindowBounds::Windowed(default),
     };
-    let options = WindowOptions {
+    #[allow(unused_mut)]
+    let mut options = WindowOptions {
         window_bounds: Some(bounds),
         titlebar: Some(TitleBar::title_bar_options()),
         window_background: theme::background_appearance(cx),
         window_min_size: Some(size(px(480.), px(320.))),
         app_id: Some("rustypad".into()),
+        // On Linux the window draws its own title bar, as on Windows: the tabs, the menu bar and
+        // gpui-component's buttons in the desktop's layout, with its own resize edges and shadow.
+        // Under the window manager's title bar there would be two. GPUI falls back to the window
+        // manager's on X11 without a compositor, and a Wayland compositor may insist on its own.
+        window_decorations: cfg!(all(unix, not(target_os = "macos"))).then_some(WindowDecorations::Client),
         ..Default::default()
     };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        options.icon = window_icon();
+    }
     let result = gpui_kit::open_window(options, cx, move |window, cx| {
         theme::apply(window, cx);
         let ws = cx.new(|cx| Workspace::new(init, window, cx));
