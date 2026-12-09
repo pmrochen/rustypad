@@ -160,7 +160,10 @@ a separate single-instance group.
   added to `icon_assets!` in `assets.rs` (only listed icons are embedded).
 - **Keep it light**: avoid new heavy dependencies; check `cargo tree -p rp-app` growth; the release
   profile is thin LTO, `panic = "abort"`, stripped.
-- **Screen readers**: every control has a role, a name and its state (GPUI makes an accessibility node
+- **Screen readers**: every UI element must be exposed to UI Automation. A new control, dialog, list
+  or message is not finished until a screen reader can find it, read its name, value and state, and
+  use it without the mouse (check it with a UIA client, as in "Testing the UI on Windows from a
+  script" below). Every control has a role, a name and its state (GPUI makes an accessibility node
   only for an element with an id and a role). gpui-kit's `Button`, `Input`, `Slider`, `Switch` and
   menus do it themselves; rustypad's own drawn controls set it: `.role(…)`, `.aria_label(…)`,
   `.aria_toggled` / `.aria_expanded` / `.aria_selected`, `.aria_keyshortcuts` (UIA's AcceleratorKey),
