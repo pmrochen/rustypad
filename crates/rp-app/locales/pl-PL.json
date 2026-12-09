@@ -4,7 +4,7 @@
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "Kolumna z numerami wierszy po lewej. Przy zawijaniu numerowany jest tylko pierwszy wiersz ekranowy linii.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "Delikatny pasek za wierszem z kursorem, także gdy edytor nie ma fokusu.",
  "A fast text editor with syntax highlighting": "Szybki edytor tekstu z podświetlaniem składni",
- "A fast text editor with syntax highlighting, the companion of rustyfiles.": "Szybki edytor tekstu z podświetlaniem składni, towarzysz rustyfiles.",
+ "A fast text editor with syntax highlighting.": "Szybki edytor tekstu z podświetlaniem składni.",
  "A live view beside the editor: Markdown rendered, CSV and TSV as a table, JSON as a tree.": "Podgląd na żywo obok edytora: Markdown sformatowany, CSV i TSV jako tabela, JSON jako drzewo.",
  "A new line starts at the indentation of the one above, one level deeper after an opening bracket.": "Nowy wiersz zaczyna się od wcięcia poprzedniego, o poziom głębiej po nawiasie otwierającym.",
  "About": "Informacje",

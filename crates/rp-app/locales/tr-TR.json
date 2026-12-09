@@ -4,7 +4,7 @@
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "Solda satır numaraları sütunu. Sözcük kaydırmada bir satırın yalnızca ilk görünen satırı numaralanır.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "İmlecin bulunduğu satırın arkasında hafif bir şerit; düzenleyici odakta değilken de görünür.",
  "A fast text editor with syntax highlighting": "Söz dizimi vurgulamalı hızlı bir metin düzenleyici",
- "A fast text editor with syntax highlighting, the companion of rustyfiles.": "Söz dizimi vurgulamalı hızlı bir metin düzenleyici, rustyfiles'ın yol arkadaşı.",
+ "A fast text editor with syntax highlighting.": "Söz dizimi vurgulamalı hızlı bir metin düzenleyici.",
  "A live view beside the editor: Markdown rendered, CSV and TSV as a table, JSON as a tree.": "Düzenleyicinin yanında canlı önizleme: Markdown biçimlenmiş, CSV ve TSV tablo olarak, JSON ağaç olarak.",
  "A new line starts at the indentation of the one above, one level deeper after an opening bracket.": "Yeni satır bir öncekinin girintisiyle başlar, açılan bir parantezden sonra bir düzey daha içeride.",
  "About": "Hakkında",

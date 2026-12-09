@@ -4,7 +4,7 @@
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "左側的行號欄。自動換行時，只為每行的第一個顯示列編號。",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "游標所在行背後的淡色帶，編輯器沒有焦點時也會顯示。",
  "A fast text editor with syntax highlighting": "具語法醒目提示的快速文字編輯器",
- "A fast text editor with syntax highlighting, the companion of rustyfiles.": "具語法醒目提示的快速文字編輯器，rustyfiles 的好夥伴。",
+ "A fast text editor with syntax highlighting.": "具語法醒目提示的快速文字編輯器。",
  "A live view beside the editor: Markdown rendered, CSV and TSV as a table, JSON as a tree.": "編輯器旁的即時預覽：Markdown 轉譯顯示，CSV 與 TSV 顯示為表格，JSON 顯示為樹狀結構。",
  "A new line starts at the indentation of the one above, one level deeper after an opening bracket.": "新行沿用上一行的縮排，在左括號後再縮排一層。",
  "About": "關於",

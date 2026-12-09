@@ -4,7 +4,7 @@
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "عمود لأرقام الأسطر على الجانب. مع التفاف النص، يُرقَّم الصف الأول فقط من كل سطر.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "شريط خفيف خلف السطر الذي فيه المؤشر، حتى عندما لا يكون المحرر في التركيز.",
  "A fast text editor with syntax highlighting": "محرر نصوص سريع مع تمييز بناء الجملة",
- "A fast text editor with syntax highlighting, the companion of rustyfiles.": "محرر نصوص سريع مع تمييز بناء الجملة، رفيق rustyfiles.",
+ "A fast text editor with syntax highlighting.": "محرر نصوص سريع مع تمييز بناء الجملة.",
  "A live view beside the editor: Markdown rendered, CSV and TSV as a table, JSON as a tree.": "معاينة حية بجانب المحرر: Markdown منسّق، وCSV وTSV كجدول، وJSON كشجرة.",
  "A new line starts at the indentation of the one above, one level deeper after an opening bracket.": "يبدأ السطر الجديد بمسافة بادئة السطر السابق، وبمستوى أعمق بعد قوس فتح.",
  "About": "حول",

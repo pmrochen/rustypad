@@ -4,7 +4,7 @@
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "Eine Spalte mit Zeilennummern links. Mit Zeilenumbruch wird nur die erste Bildschirmzeile einer Zeile nummeriert.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "Ein dezentes Band hinter der Zeile mit dem Cursor, auch wenn der Editor nicht fokussiert ist.",
  "A fast text editor with syntax highlighting": "Ein schneller Texteditor mit Syntaxhervorhebung",
- "A fast text editor with syntax highlighting, the companion of rustyfiles.": "Ein schneller Texteditor mit Syntaxhervorhebung, der Begleiter von rustyfiles.",
+ "A fast text editor with syntax highlighting.": "Ein schneller Texteditor mit Syntaxhervorhebung.",
  "A live view beside the editor: Markdown rendered, CSV and TSV as a table, JSON as a tree.": "Eine Live-Ansicht neben dem Editor: Markdown gerendert, CSV und TSV als Tabelle, JSON als Baum.",
  "A new line starts at the indentation of the one above, one level deeper after an opening bracket.": "Eine neue Zeile beginnt mit der Einrückung der vorherigen, nach einer öffnenden Klammer eine Ebene tiefer.",
  "About": "Info",

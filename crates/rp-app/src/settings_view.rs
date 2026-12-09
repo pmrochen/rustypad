@@ -1625,7 +1625,7 @@ fn import_settings(cx: &mut App) {
 fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
     let ver = crate::installer::version_full();
     let version = format!("{} {ver}", t!("Version:"));
-    let version_heard = format!("{version}. {}", t!("A fast text editor with syntax highlighting, the companion of rustyfiles."));
+    let version_heard = format!("{version}. {}", t!("A fast text editor with syntax highlighting."));
     let ver2 = ver.clone();
     let pp = *p;
     let libs: Vec<(String, Option<String>, AnyElement)> = [
@@ -1663,10 +1663,7 @@ fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
                                 .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child("rustypad"))
                                 .child(div().text_xs().text_color(p.text_secondary).child(version))
                                 .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(p.text_secondary)
-                                        .child(t!("A fast text editor with syntax highlighting, the companion of rustyfiles.")),
+                                    div().text_xs().text_color(p.text_secondary).child(t!("A fast text editor with syntax highlighting.")),
                                 ),
                         )
                         .child(named("rustypad", Some(&version_heard), || words("about-words")))

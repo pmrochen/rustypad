@@ -4,7 +4,7 @@
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "左側の行番号の列。折り返し時は、行の最初の表示行だけに番号が付きます。",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "カーソルのある行の背景に表示される薄い帯。エディターにフォーカスがないときも表示されます。",
  "A fast text editor with syntax highlighting": "構文ハイライト付きの高速テキスト エディター",
- "A fast text editor with syntax highlighting, the companion of rustyfiles.": "構文ハイライト付きの高速テキスト エディター、rustyfiles の相棒。",
+ "A fast text editor with syntax highlighting.": "構文ハイライト付きの高速テキスト エディター。",
  "A live view beside the editor: Markdown rendered, CSV and TSV as a table, JSON as a tree.": "エディターの横のライブ プレビュー: Markdown は整形表示、CSV と TSV は表、JSON はツリー。",
  "A new line starts at the indentation of the one above, one level deeper after an opening bracket.": "新しい行は前の行のインデントで始まり、開き括弧の後は 1 段深くなります。",
  "About": "バージョン情報",

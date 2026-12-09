@@ -4,7 +4,7 @@
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "Стовпець із номерами рядків ліворуч. Під час перенесення нумерується лише перший екранний рядок.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "Неяскрава смуга за рядком із курсором, навіть коли редактор не у фокусі.",
  "A fast text editor with syntax highlighting": "Швидкий текстовий редактор із підсвічуванням синтаксису",
- "A fast text editor with syntax highlighting, the companion of rustyfiles.": "Швидкий текстовий редактор із підсвічуванням синтаксису, супутник rustyfiles.",
+ "A fast text editor with syntax highlighting.": "Швидкий текстовий редактор із підсвічуванням синтаксису.",
  "A live view beside the editor: Markdown rendered, CSV and TSV as a table, JSON as a tree.": "Живий попередній перегляд поруч із редактором: Markdown у форматованому вигляді, CSV і TSV таблицею, JSON деревом.",
  "A new line starts at the indentation of the one above, one level deeper after an opening bracket.": "Новий рядок починається з відступом попереднього, на рівень глибше після відкривної дужки.",
  "About": "Про програму",

@@ -4,7 +4,7 @@
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "Una colonna di numeri di riga a sinistra. Con l’a capo automatico, viene numerata solo la prima riga visiva di ogni riga.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "Una fascia leggera dietro la riga del cursore, anche quando l’editor non ha lo stato attivo.",
  "A fast text editor with syntax highlighting": "Un editor di testo veloce con evidenziazione della sintassi",
- "A fast text editor with syntax highlighting, the companion of rustyfiles.": "Un editor di testo veloce con evidenziazione della sintassi, il compagno di rustyfiles.",
+ "A fast text editor with syntax highlighting.": "Un editor di testo veloce con evidenziazione della sintassi.",
  "A live view beside the editor: Markdown rendered, CSV and TSV as a table, JSON as a tree.": "Un’anteprima dal vivo accanto all’editor: Markdown formattato, CSV e TSV come tabella, JSON come albero.",
  "A new line starts at the indentation of the one above, one level deeper after an opening bracket.": "Una nuova riga parte dal rientro di quella precedente, un livello più in dentro dopo una parentesi aperta.",
  "About": "Informazioni",

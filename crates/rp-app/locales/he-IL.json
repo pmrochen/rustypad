@@ -4,7 +4,7 @@
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "עמודה של מספרי שורות בצד. בגלישת שורות, רק השורה הראשונה המוצגת של כל שורה ממוספרת.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "פס עדין מאחורי השורה שבה נמצא הסמן, גם כשהעורך אינו במוקד.",
  "A fast text editor with syntax highlighting": "עורך טקסט מהיר עם הדגשת תחביר",
- "A fast text editor with syntax highlighting, the companion of rustyfiles.": "עורך טקסט מהיר עם הדגשת תחביר, השותף של rustyfiles.",
+ "A fast text editor with syntax highlighting.": "עורך טקסט מהיר עם הדגשת תחביר.",
  "A live view beside the editor: Markdown rendered, CSV and TSV as a table, JSON as a tree.": "תצוגה מקדימה חיה לצד העורך: Markdown מעוצב, CSV ו-TSV כטבלה, JSON כעץ.",
  "A new line starts at the indentation of the one above, one level deeper after an opening bracket.": "שורה חדשה מתחילה בכניסה של השורה הקודמת, ורמה אחת עמוקה יותר אחרי סוגר פותח.",
  "About": "אודות",
