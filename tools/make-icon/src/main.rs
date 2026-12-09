@@ -157,36 +157,25 @@ fn wordmark(font: &Font, logo: &str, ink: &str) -> String {
     )
 }
 
-/// The ember line sweeping across the splash: its path, and its glowing points.
+/// The ember line sweeping across the splash: its path, and its glow.
 struct Ribbon {
     d: String,
-    /// soft orange glows, drawn blurred under the line
+    /// the faint halo and the glowing beads, drawn blurred under the line
     glow: String,
-    /// the line made brighter there, drawn over it
+    /// the strongest beads' faint bright middles, drawn over it
     core: String,
 }
 
-/// rustyfiles' line is a 3-D tube under bloom: a thin, pale core with little halo of its own, which
-/// swells into a soft glowing point here and there, where the bloom catches it. The line here is
-/// three Bézier curves; the points sit at uneven places along them, each with its own size.
+/// rustyfiles' line is a thin 3-D tube under bloom: a steady pale core with a faint halo, and on it
+/// small glowing beads. Measured along it, the glow rises and falls every 5 to 15 px, from almost
+/// nothing to strong, with no pattern in the spacing or the strength. The beads here are placed so,
+/// seeded (the same every run); the line is three Bézier curves.
 fn ribbon() -> Ribbon {
     // (start, first control, second control, end), the second and third smooth with the one before
     const CURVES: [[(f32, f32); 4]; 3] = [
         [(-10.0, 241.0), (60.0, 233.0), (120.0, 222.0), (170.0, 196.0)],
         [(170.0, 196.0), (220.0, 170.0), (260.0, 150.0), (320.0, 128.0)],
         [(320.0, 128.0), (380.0, 106.0), (440.0, 82.0), (530.0, 66.0)],
-    ];
-    // (where along the whole line, 0 to 1; size; strength)
-    const POINTS: [(f32, f32, f32); 9] = [
-        (0.05, 0.8, 0.7),
-        (0.13, 1.1, 0.9),
-        (0.21, 0.7, 0.6),
-        (0.37, 0.9, 0.8),
-        (0.5, 1.2, 1.0),
-        (0.6, 0.8, 0.7),
-        (0.71, 1.0, 0.85),
-        (0.84, 0.75, 0.65),
-        (0.93, 1.15, 0.95),
     ];
     let at = |u: f32| {
         let n = CURVES.len() as f32;
@@ -203,30 +192,38 @@ fn ribbon() -> Ribbon {
     for [_, c1, c2, p] in CURVES {
         let _ = write!(d, "C{} {} {} {} {} {}", c1.0, c1.1, c2.0, c2.1, p.0, p.1);
     }
-    // each point is a short stretch of the line, brighter and with a halo, so that it swells along
-    // the line as rustyfiles' do rather than making a round spark
-    let (mut glow, mut core) = (String::new(), String::new());
-    for (u, size, strength) in POINTS {
-        let half = 0.018 * size;
-        let stretch = (0..=8)
-            .map(|k| at((u - half + 2.0 * half * k as f32 / 8.0).clamp(0.0, 1.0)))
-            .map(|(x, y)| format!("{x:.1} {y:.1}"))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let _ = write!(
-            glow,
-            "<polyline points=\"{stretch}\" fill=\"none\" stroke=\"{EMBER}\" stroke-linecap=\"round\" stroke-width=\"{:.1}\" stroke-opacity=\"{:.2}\"/>",
-            7.0 * size,
-            0.6 * strength
-        );
-        let _ = write!(
-            core,
-            "<polyline points=\"{stretch}\" fill=\"none\" stroke=\"#ffdcaa\" stroke-linecap=\"round\" stroke-width=\"{:.1}\" stroke-opacity=\"{:.2}\"/>",
-            1.8 * size,
-            0.8 * strength
-        );
+
+    // the line as points about 1 px apart
+    let mut line = vec![at(0.0)];
+    for k in 1..=4000 {
+        let p = at(k as f32 / 4000.0);
+        let q = line[line.len() - 1];
+        if ((p.0 - q.0).powi(2) + (p.1 - q.1).powi(2)).sqrt() >= 1.0 {
+            line.push(p);
+        }
     }
-    Ribbon { d, glow, core }
+    // the glowing places: soft beads on the line, 5 to 16 px apart, each with its own size and
+    // strength (mostly weak, now and then strong)
+    let mut seed: u64 = 7;
+    let mut rnd = || {
+        seed = seed * 16807 % 2_147_483_647;
+        seed as f32 / 2_147_483_647.0
+    };
+    let (mut glow, mut core) = (String::new(), String::new());
+    let mut s = 3.0 * rnd();
+    while (s as usize) < line.len() {
+        let (x, y) = line[s as usize];
+        let strength = rnd().powf(1.5);
+        let r = 2.6 + 2.6 * rnd();
+        let _ = write!(glow, "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{r:.1}\" fill-opacity=\"{:.2}\"/>", 0.38 + 0.62 * strength);
+        if strength > 0.75 {
+            let _ =
+                write!(core, "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{:.1}\" fill-opacity=\"{:.2}\"/>", 0.8 * strength, 0.5 * strength);
+        }
+        s += 5.0 + 11.0 * rnd();
+    }
+    let halo = format!("<path d=\"{d}\" fill=\"none\" stroke=\"{EMBER}\" stroke-width=\"3\" stroke-opacity=\"0.14\"/>");
+    Ribbon { glow: format!("{halo}<g fill=\"{EMBER}\">{glow}</g>"), core: format!("<g fill=\"#ffe2b8\">{core}</g>"), d }
 }
 
 /// The `</>` group of the logo (its three strokes, in `url(#code)`).
@@ -312,8 +309,7 @@ fn splash(font: &Font, bold: &Font, logo: &str, flat: bool) -> Splash {
             r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}">
   <defs>
     <radialGradient id="sp-glow" cx="{LOGO_X}" cy="{LOGO_Y}" r="150" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="{EMBER}" stop-opacity="0.3"/><stop offset="1" stop-color="{EMBER}" stop-opacity="0"/></radialGradient>
-    <filter id="sp-soft" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>
-    <filter id="sp-point" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="4.5"/></filter>
+    <filter id="sp-point" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="2.8"/></filter>
     <filter id="sp-spark" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="0.8"/></filter>
     <filter id="sp-halo" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="8"/></filter>
   </defs>
@@ -326,9 +322,8 @@ fn splash(font: &Font, bold: &Font, logo: &str, flat: bool) -> Splash {
         back: layer(format!(
             r##"<rect width="{W}" height="{H}" fill="#000"/>
   <g fill="#2a2a2e">{dots}</g>{glow_behind}
-  <path d="{d}" fill="none" stroke="{EMBER}" stroke-width="4" stroke-opacity="0.2" filter="url(#sp-soft)"/>
   <g filter="url(#sp-point)">{points_glow}</g>
-  <path d="{d}" fill="none" stroke="#ffca8e" stroke-width="1.1"/>
+  <path d="{d}" fill="none" stroke="#ffd9a6" stroke-width="1.2"/>
   <g filter="url(#sp-spark)">{points_core}</g>"##,
             d = ribbon.d,
             points_glow = ribbon.glow,
