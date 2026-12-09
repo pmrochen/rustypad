@@ -420,6 +420,25 @@ impl NodeWrapper<'_> {
         })
     }
 
+    // rustypad: UI Automation's AcceleratorKey and AccessKey properties, which AccessKit 0.34
+    // leaves empty (AccessKit issue 867). Screen readers announce a menu item's or a button's
+    // shortcut from them; without them it reaches the user only if the app repeats it in the
+    // description.
+    fn accelerator_key(&mut self) -> Option<StrWrapper<'_>> {
+        self.node
+            .data()
+            .keyboard_shortcut()
+            .map(|s| StrWrapper::new(s, self.string_buffer))
+    }
+
+    // rustypad: see `accelerator_key`.
+    fn access_key(&mut self) -> Option<StrWrapper<'_>> {
+        self.node
+            .data()
+            .access_key()
+            .map(|s| StrWrapper::new(s, self.string_buffer))
+    }
+
     fn culture(&self) -> Option<LocaleName<'_>> {
         self.node.language().map(LocaleName)
     }
@@ -1310,6 +1329,9 @@ properties! {
     (UIA_FullDescriptionPropertyId, description),
     (UIA_CulturePropertyId, culture),
     (UIA_HelpTextPropertyId, placeholder),
+    // rustypad: the two below (see `accelerator_key`)
+    (UIA_AcceleratorKeyPropertyId, accelerator_key),
+    (UIA_AccessKeyPropertyId, access_key),
     (UIA_IsContentElementPropertyId, is_content_element),
     (UIA_IsControlElementPropertyId, is_content_element),
     (UIA_IsEnabledPropertyId, is_enabled),

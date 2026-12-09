@@ -9,6 +9,10 @@
 //! `rp_win::print`), measured with the editor font through GPUI's text system. Printers answer
 //! slowly, so they are asked off the UI thread, and the job runs in the background after the
 //! dialog has closed. The choices are remembered for the next time (Settings' `[print]`).
+//!
+//! Screen readers: the focused layer is a dialog named Print; the fields are combo boxes (Expand
+//! opens their lists), copies and scale spin buttons, orientation and scale radio buttons, the
+//! options check boxes, and the page shown in the preview is a live region.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -27,13 +31,15 @@ use crate::ctx_menu::{self, ContextMenu, Item};
 use crate::document::Document;
 use crate::t;
 use crate::theme::{self, Palette};
-use crate::workspace::Workspace;
+use crate::workspace::{OnPress as _, Workspace, a11y_listener};
 
 /// rustyfiles' dialog veil: how much the window under a dialog is dimmed.
 const VEIL: f32 = 0.35;
 const PANEL_W: f32 = 340.;
 /// Room around the dialog inside the window.
 const OUTER: f32 = 24.;
+/// A live region's announcement when its words change (a screen reader says them).
+const LIVE: gpui_kit::accesskit::Live = gpui_kit::accesskit::Live::Polite;
 /// The page buttons' bar under the preview.
 const NAV_H: f32 = 56.;
 /// Notepad's distance between printed lines, in ems of the font.
@@ -574,6 +580,11 @@ impl PrintDialog {
         }
     }
 
+    fn show_more(&mut self, more: bool, cx: &mut Context<Self>) {
+        self.more = more;
+        cx.notify();
+    }
+
     fn step_sheet(&mut self, to: isize, cx: &mut Context<Self>) {
         let n = self.sheets.len() as isize;
         if n > 0 {
@@ -641,6 +652,64 @@ fn select_field(p: &Palette, id: &'static str, icon: Option<L>, value: String, e
         .child(Icon::new(L::ChevronDown).size(px(14.)).text_color(p.text_secondary))
 }
 
+/// A field's list for screen readers: a combo box named by its label, with the value shown, whose
+/// Expand (or a press) runs `open`.
+fn combo(
+    field: Stateful<Div>,
+    name: &str,
+    value: &str,
+    enabled: bool,
+    cx: &mut Context<PrintDialog>,
+    open: impl Fn(&mut PrintDialog, &mut Window, &mut Context<PrintDialog>) + 'static,
+) -> Stateful<Div> {
+    let open = Rc::new(open);
+    let expand = open.clone();
+    field
+        .role(Role::ComboBox)
+        .aria_label(name.to_string())
+        .aria_value(value.to_string())
+        .aria_expanded(false)
+        .when(!enabled, |d| d.a11y_synthetic_children(|b| b.parent_node().set_disabled()))
+        .on_a11y_action(AccessibleAction::Expand, a11y_listener(cx, move |this, window, cx| expand(this, window, cx)))
+        .on_press(cx, move |this, window, cx| open(this, window, cx))
+}
+
+/// A number with − and + buttons, for screen readers a spin button (the buttons are not nodes:
+/// Increment and Decrement do their work, and the value can be set).
+fn spin(
+    id: &'static str,
+    name: &str,
+    (value, min, max, step): (u16, u16, u16, u16),
+    text: String,
+    cx: &mut Context<PrintDialog>,
+    set: impl Fn(&mut PrintDialog, u16, &mut Context<PrintDialog>) + 'static,
+) -> Stateful<Div> {
+    let set = Rc::new(set);
+    let (up, to) = (set.clone(), set.clone());
+    let me = cx.entity().downgrade();
+    div()
+        .id(id)
+        .role(Role::SpinButton)
+        .aria_label(name.to_string())
+        .aria_numeric_value(f64::from(value))
+        .aria_min_numeric_value(f64::from(min))
+        .aria_max_numeric_value(f64::from(max))
+        .aria_numeric_value_step(f64::from(step))
+        .aria_value(text.clone())
+        .on_a11y_action(
+            AccessibleAction::Decrement,
+            a11y_listener(cx, move |this, _, cx| set(this, value.saturating_sub(step).max(min), cx)),
+        )
+        .on_a11y_action(AccessibleAction::Increment, a11y_listener(cx, move |this, _, cx| up(this, (value + step).min(max), cx)))
+        .on_a11y_action(AccessibleAction::SetValue, move |data, _, cx| {
+            if let Some(v) = crate::workspace::a11y_number(data, f64::from(min), f64::from(max)) {
+                let _ = me.update(cx, |this, cx| to(this, v as u16, cx));
+            }
+        })
+        .text_center()
+        .child(text)
+}
+
 fn small_button(p: &Palette, id: impl Into<ElementId>, icon: L, enabled: bool) -> Stateful<Div> {
     div()
         .id(id)
@@ -660,6 +729,9 @@ fn small_button(p: &Palette, id: impl Into<ElementId>, icon: L, enabled: bool) -
 fn check_box(p: &Palette, id: &'static str, on: bool, text: &str) -> Stateful<Div> {
     h_flex()
         .id(id)
+        .role(Role::CheckBox)
+        .aria_label(text.to_string())
+        .aria_toggled(if on { Toggled::True } else { Toggled::False })
         .gap_2()
         .py(px(5.))
         .items_center()
@@ -692,7 +764,7 @@ fn radio(p: &Palette, id: &'static str, on: bool) -> Stateful<Div> {
 }
 
 /// A text box in the fields' frame.
-fn boxed(p: &Palette, input: &Entity<InputState>, bad: bool) -> Div {
+fn boxed(p: &Palette, input: &Entity<InputState>, name: SharedString, bad: bool) -> Div {
     h_flex()
         .h(px(32.))
         .px_2()
@@ -701,7 +773,7 @@ fn boxed(p: &Palette, input: &Entity<InputState>, bad: bool) -> Div {
         .bg(p.content_bg)
         .border_1()
         .border_color(if bad { p.danger } else { p.border })
-        .child(Input::new(input).appearance(false).text_sm())
+        .child(Input::new(input).aria_label(name).appearance(false).text_sm())
 }
 
 impl Render for PrintDialog {
@@ -727,6 +799,8 @@ impl Render for PrintDialog {
             .child(crate::i18n::row().flex_1().min_h_0().child(self.render_preview(&p, cx)).child(self.render_options(&p, window, cx)));
         div()
             .id("print-layer")
+            .role(Role::Dialog)
+            .aria_label(t!("Print"))
             .absolute()
             .inset_0()
             .flex()
@@ -801,9 +875,14 @@ impl PrintDialog {
         let error = self.selected.as_ref().err().cloned();
         let count = self.sheets.len();
         let ix = self.sheet_ix;
-        let nav_btn = |id: &'static str, icon: L, enabled: bool, to: isize, cx: &mut Context<Self>| {
+        let page_text: SharedString =
+            crate::i18n::tf("{page} of {count}", &[("page", &(ix + 1).min(count).to_string()), ("count", &count.to_string())]).into();
+        let nav_btn = |id: &'static str, icon: L, name: &str, enabled: bool, to: isize, cx: &mut Context<Self>| {
             div()
                 .id(id)
+                .role(Role::Button)
+                .aria_label(name.to_string())
+                .when(!enabled, |d| d.a11y_synthetic_children(|b| b.parent_node().set_disabled()))
                 .h_full()
                 .w(px(40.))
                 .flex()
@@ -812,11 +891,11 @@ impl PrintDialog {
                 .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(p.hover)))
                 .when(!enabled, |d| d.text_color(p.text_tertiary))
                 .child(Icon::new(icon).size(px(16.)))
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_press(cx, move |this, _, cx| {
                     if enabled {
                         this.step_sheet(to, cx)
                     }
-                }))
+                })
         };
         let nav = h_flex()
             .h(px(36.))
@@ -827,10 +906,15 @@ impl PrintDialog {
             .shadow_sm()
             .overflow_hidden()
             .text_sm()
-            .child(nav_btn("pv-first", L::ChevronsLeft, ix > 0, 0, cx))
-            .child(nav_btn("pv-prev", L::ChevronLeft, ix > 0, ix as isize - 1, cx))
+            .child(nav_btn("pv-first", L::ChevronsLeft, t!("First page"), ix > 0, 0, cx))
+            .child(nav_btn("pv-prev", L::ChevronLeft, t!("Previous page"), ix > 0, ix as isize - 1, cx))
             .child(
                 div()
+                    .id("pv-page")
+                    // (heard when it changes: paging with the keys or the buttons)
+                    .role(Role::Label)
+                    .aria_value(page_text.clone())
+                    .a11y_synthetic_children(|b| b.parent_node().set_live(LIVE))
                     .h_full()
                     .min_w(px(96.))
                     .px_3()
@@ -840,13 +924,10 @@ impl PrintDialog {
                     .border_l_1()
                     .border_r_1()
                     .border_color(p.border)
-                    .child(crate::i18n::tf(
-                        "{page} of {count}",
-                        &[("page", &(ix + 1).min(count).to_string()), ("count", &count.to_string())],
-                    )),
+                    .child(page_text),
             )
-            .child(nav_btn("pv-next", L::ChevronRight, ix + 1 < count, ix as isize + 1, cx))
-            .child(nav_btn("pv-last", L::ChevronsRight, ix + 1 < count, isize::MAX, cx));
+            .child(nav_btn("pv-next", L::ChevronRight, t!("Next page"), ix + 1 < count, ix as isize + 1, cx))
+            .child(nav_btn("pv-last", L::ChevronsRight, t!("Last page"), ix + 1 < count, isize::MAX, cx));
         let bounds = self.preview.clone();
         // the preview's grey desk: a shade darker than the card, as Firefox's
         let desk = if p.dark { hsla(0., 0., 0.12, 1.) } else { hsla(0., 0., 0.86, 1.) };
@@ -915,7 +996,15 @@ impl PrintDialog {
             .pb_3()
             .items_center()
             .child(div().flex_1().text_xl().font_weight(FontWeight::SEMIBOLD).child(t!("Print")))
-            .child(div().text_sm().text_color(p.text_secondary).child(count_text));
+            .child(
+                div()
+                    .id("pr-sheets")
+                    .role(Role::Label)
+                    .aria_value(count_text.clone())
+                    .text_sm()
+                    .text_color(p.text_secondary)
+                    .child(count_text),
+            );
 
         let mut body = v_flex().gap_4().px_5().pb_5();
 
@@ -929,9 +1018,10 @@ impl PrintDialog {
             self.prefs.printer.clone()
         };
         let has_printers = self.printers.as_ref().is_some_and(|l| !l.is_empty());
-        body = body.child(v_flex().child(label(p, t!("Destination"))).child(
-            select_field(p, "pr-printer", Some(L::Printer), printer_label, has_printers).child(anchor(&self.anchors, "printer")).on_click(
-                cx.listener(move |this, _, window, cx| {
+        let field = select_field(p, "pr-printer", Some(L::Printer), printer_label.clone(), has_printers);
+        body = body.child(
+            v_flex().child(label(p, t!("Destination"))).child(
+                combo(field, t!("Destination"), &printer_label, has_printers, cx, move |this, window, cx| {
                     let list = this.printers.clone().unwrap_or_default();
                     if list.is_empty() {
                         return;
@@ -947,9 +1037,10 @@ impl PrintDialog {
                     let cur = this.prefs.printer.clone();
                     let items = this.choices(opts, &cur, |this, v, cx| this.set_printer(v, cx), cx);
                     this.open_list("printer", items, window, cx);
-                }),
+                })
+                .child(anchor(&self.anchors, "printer")),
             ),
-        ));
+        );
 
         // Copies
         let copies = self.copies;
@@ -963,7 +1054,14 @@ impl PrintDialog {
                         this.copies = this.copies.saturating_sub(1).max(1);
                         cx.notify();
                     })))
-                    .child(div().min_w(px(48.)).text_center().text_sm().child(copies.to_string()))
+                    .child(
+                        spin("pr-copies", t!("Copies"), (copies, 1, max_copies, 1), copies.to_string(), cx, |this, v, cx| {
+                            this.copies = v;
+                            cx.notify();
+                        })
+                        .min_w(px(48.))
+                        .text_sm(),
+                    )
                     .child(small_button(p, "pr-copies-plus", L::Plus, copies < max_copies).on_click(cx.listener(move |this, _, _, cx| {
                         this.copies = (this.copies + 1).min(max_copies);
                         cx.notify();
@@ -986,13 +1084,19 @@ impl PrintDialog {
                 .cursor_pointer()
                 .when(on, |d| d.bg(p.card_bg).shadow_sm().font_weight(FontWeight::MEDIUM))
                 .when(!on, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover)))
+                .role(Role::RadioButton)
+                .aria_label(text.to_string())
+                .aria_toggled(if on { Toggled::True } else { Toggled::False })
                 .child(Icon::new(icon).size(px(14.)))
                 .child(text.to_string())
-                .on_click(cx.listener(move |this, _, _, cx| this.update_prefs(cx, |p| p.landscape = value)))
+                .on_press(cx, move |this, _, cx| this.update_prefs(cx, |p| p.landscape = value))
         };
         body = body.child(
             v_flex().child(label(p, t!("Orientation"))).child(
                 h_flex()
+                    .id("pr-orientation")
+                    .role(Role::RadioGroup)
+                    .aria_label(t!("Orientation"))
                     .p(px(2.))
                     .gap(px(2.))
                     .rounded(theme::RADIUS_SM)
@@ -1006,27 +1110,27 @@ impl PrintDialog {
 
         // Pages
         let pages = self.pages;
+        let field = select_field(p, "pr-pages", None, Self::page_set_label(pages).to_string(), true);
         let mut pages_col = v_flex().child(label(p, t!("Pages"))).child(
-            select_field(p, "pr-pages", None, Self::page_set_label(pages).to_string(), true)
-                .child(anchor(&self.anchors, "pages"))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let opts = [PageSet::All, PageSet::Odd, PageSet::Even, PageSet::Current, PageSet::Custom]
-                        .into_iter()
-                        .map(|s| (s, Self::page_set_label(s).to_string(), true))
-                        .collect();
-                    let items = this.choices(
-                        opts,
-                        &pages,
-                        |this, v, cx| {
-                            this.pages = v;
-                            this.focus_pages = v == PageSet::Custom;
-                            this.select_pages(cx);
-                            cx.notify();
-                        },
-                        cx,
-                    );
-                    this.open_list("pages", items, window, cx);
-                })),
+            combo(field, t!("Pages"), Self::page_set_label(pages), true, cx, move |this, window, cx| {
+                let opts = [PageSet::All, PageSet::Odd, PageSet::Even, PageSet::Current, PageSet::Custom]
+                    .into_iter()
+                    .map(|s| (s, Self::page_set_label(s).to_string(), true))
+                    .collect();
+                let items = this.choices(
+                    opts,
+                    &pages,
+                    |this, v, cx| {
+                        this.pages = v;
+                        this.focus_pages = v == PageSet::Custom;
+                        this.select_pages(cx);
+                        cx.notify();
+                    },
+                    cx,
+                );
+                this.open_list("pages", items, window, cx);
+            })
+            .child(anchor(&self.anchors, "pages")),
         );
         if pages == PageSet::Custom {
             if std::mem::take(&mut self.focus_pages) {
@@ -1035,15 +1139,22 @@ impl PrintDialog {
             }
             // (an empty box is not wrong yet)
             let bad = self.selected.as_ref().is_err_and(|e| !e.is_empty());
-            pages_col = pages_col.child(div().mt_2().child(boxed(p, &self.pages_input, bad)));
+            pages_col = pages_col.child(div().mt_2().child(boxed(p, &self.pages_input, t!("Pages").into(), bad)));
             if let Err(e) = &self.selected
                 && !e.is_empty()
             {
-                pages_col =
-                    pages_col.child(div().mt_1().text_xs().text_color(p.danger).child(crate::i18n::tf(
-                        "Pages must be between 1 and {count}.",
-                        &[("count", &self.layout.pages.len().to_string())],
-                    )));
+                let warning = crate::i18n::tf("Pages must be between 1 and {count}.", &[("count", &self.layout.pages.len().to_string())]);
+                pages_col = pages_col.child(
+                    div()
+                        .id("pr-pages-error")
+                        .role(Role::Label)
+                        .aria_value(warning.clone())
+                        .a11y_synthetic_children(|b| b.parent_node().set_live(LIVE))
+                        .mt_1()
+                        .text_xs()
+                        .text_color(p.danger)
+                        .child(warning),
+                );
             }
         }
         body = body.child(pages_col);
@@ -1051,23 +1162,36 @@ impl PrintDialog {
         // Colour
         let color_ok = self.caps.as_ref().is_none_or(|c| c.color);
         let color = self.prefs.color;
+        let color_text = if color { t!("Color") } else { t!("Black and white") };
         body = body.child(
             v_flex().child(label(p, t!("Color mode"))).child(
-                select_field(p, "pr-color", None, if color { t!("Color") } else { t!("Black and white") }.to_string(), true)
-                    .child(anchor(&self.anchors, "color"))
-                    .on_click(cx.listener(move |this, _, window, cx| {
+                combo(
+                    select_field(p, "pr-color", None, color_text.to_string(), true),
+                    t!("Color mode"),
+                    color_text,
+                    true,
+                    cx,
+                    move |this, window, cx| {
                         let opts = vec![(true, t!("Color").to_string(), color_ok), (false, t!("Black and white").to_string(), true)];
                         let items = this.choices(opts, &color, |this, v, cx| this.update_prefs(cx, |p| p.color = v), cx);
                         this.open_list("color", items, window, cx);
-                    })),
+                    },
+                )
+                .child(anchor(&self.anchors, "color")),
             ),
         );
 
         // More settings / Fewer settings
         let more = self.more;
+        let more_text = if more { t!("Fewer settings") } else { t!("More settings") };
         body = body.child(
             h_flex()
                 .id("pr-more")
+                .role(Role::Button)
+                .aria_label(more_text)
+                .aria_expanded(more)
+                .on_a11y_action(AccessibleAction::Expand, a11y_listener(cx, |this, _, cx| this.show_more(true, cx)))
+                .on_a11y_action(AccessibleAction::Collapse, a11y_listener(cx, |this, _, cx| this.show_more(false, cx)))
                 .mt_1()
                 .pt_3()
                 .border_t_1()
@@ -1075,12 +1199,9 @@ impl PrintDialog {
                 .items_center()
                 .cursor_pointer()
                 .text_sm()
-                .child(div().flex_1().child(if more { t!("Fewer settings") } else { t!("More settings") }))
+                .child(div().flex_1().child(more_text))
                 .child(Icon::new(if more { L::ChevronUp } else { L::ChevronDown }).size(px(16.)).text_color(p.text_secondary))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.more = !this.more;
-                    cx.notify();
-                })),
+                .on_press(cx, |this, _, cx| this.show_more(!this.more, cx)),
         );
 
         if more {
@@ -1092,6 +1213,8 @@ impl PrintDialog {
             body = body.child(
                 h_flex()
                     .id("pr-system")
+                    .role(Role::Link)
+                    .aria_label(t!("Print using the system dialog…"))
                     .pt_3()
                     .border_t_1()
                     .border_color(p.divider)
@@ -1103,7 +1226,7 @@ impl PrintDialog {
                     .hover(|s| s.underline())
                     .child(div().flex_1().child(t!("Print using the system dialog…")))
                     .child(Icon::new(L::SquareArrowOutUpRight).size(px(14.)))
-                    .on_click(cx.listener(|this, _, window, cx| this.system_dialog(window, cx))),
+                    .on_press(cx, |this, window, cx| this.system_dialog(window, cx)),
             );
         }
 
@@ -1112,6 +1235,9 @@ impl PrintDialog {
         let button = |id: &'static str, text: &str, primary: bool, enabled: bool| {
             div()
                 .id(id)
+                .role(Role::Button)
+                .aria_label(text.to_string())
+                .when(!enabled, |d| d.a11y_synthetic_children(|b| b.parent_node().set_disabled()))
                 .min_w(px(96.))
                 .h(px(32.))
                 .px_4()
@@ -1136,10 +1262,8 @@ impl PrintDialog {
             .map(|d| if rtl { d.rounded_bl(inner) } else { d.rounded_br(inner) })
             .border_t_1()
             .border_color(p.divider)
-            .child(
-                button("pr-print", t!("Print"), true, can_print).on_click(cx.listener(|this, _, window, cx| this.print(None, window, cx))),
-            )
-            .child(button("pr-cancel", t!("Cancel"), false, true).on_click(cx.listener(|this, _, window, cx| close(&this.ws, window, cx))));
+            .child(button("pr-print", t!("Print"), true, can_print).on_press(cx, |this, window, cx| this.print(None, window, cx)))
+            .child(button("pr-cancel", t!("Cancel"), false, true).on_press(cx, |this, window, cx| close(&this.ws, window, cx)));
 
         v_flex()
             .w(px(PANEL_W))
@@ -1156,15 +1280,18 @@ impl PrintDialog {
     fn more_settings(&mut self, mut body: Div, p: &Palette, cx: &mut Context<Self>) -> Div {
         // Paper size
         let paper = self.paper();
-        body = body.child(v_flex().child(label(p, t!("Paper size"))).child(
-            select_field(p, "pr-paper", None, paper.name.clone(), true).child(anchor(&self.anchors, "paper")).on_click(cx.listener(
-                move |this, _, window, cx| {
+        let field = select_field(p, "pr-paper", None, paper.name.clone(), true);
+        let name = paper.name.clone();
+        body = body.child(
+            v_flex().child(label(p, t!("Paper size"))).child(
+                combo(field, t!("Paper size"), &name, true, cx, move |this, window, cx| {
                     let opts = this.papers().into_iter().map(|pp| (pp.id, pp.name, true)).collect();
                     let items = this.choices(opts, &paper.id, |this, v, cx| this.update_prefs(cx, |p| p.paper = v), cx);
                     this.open_list("paper", items, window, cx);
-                },
-            )),
-        ));
+                })
+                .child(anchor(&self.anchors, "paper")),
+            ),
+        );
 
         // Scale
         let (fit, scale) = (self.prefs.fit_width, self.prefs.scale);
@@ -1176,13 +1303,16 @@ impl PrintDialog {
                 .child(
                     h_flex()
                         .id("pr-fit")
+                        .role(Role::RadioButton)
+                        .aria_label(t!("Fit to page width"))
+                        .aria_toggled(if fit { Toggled::True } else { Toggled::False })
                         .gap_2()
                         .items_center()
                         .text_sm()
                         .cursor_pointer()
                         .child(radio(p, "pr-fit-radio", fit))
                         .child(t!("Fit to page width"))
-                        .on_click(cx.listener(|this, _, _, cx| this.update_prefs(cx, |p| p.fit_width = true))),
+                        .on_press(cx, |this, _, cx| this.update_prefs(cx, |p| p.fit_width = true)),
                 )
                 .child(
                     h_flex()
@@ -1192,12 +1322,15 @@ impl PrintDialog {
                         .child(
                             h_flex()
                                 .id("pr-scale")
+                                .role(Role::RadioButton)
+                                .aria_label(t!("Scale"))
+                                .aria_toggled(if fit { Toggled::False } else { Toggled::True })
                                 .gap_2()
                                 .items_center()
                                 .cursor_pointer()
                                 .child(radio(p, "pr-scale-radio", !fit))
                                 .child(t!("Scale"))
-                                .on_click(cx.listener(|this, _, _, cx| this.update_prefs(cx, |p| p.fit_width = false))),
+                                .on_press(cx, |this, _, cx| this.update_prefs(cx, |p| p.fit_width = false)),
                         )
                         .child(div().flex_1())
                         .child(small_button(p, "pr-scale-minus", L::Minus, scale > layout::SCALE_MIN).on_click(cx.listener(
@@ -1208,7 +1341,23 @@ impl PrintDialog {
                                 })
                             },
                         )))
-                        .child(div().min_w(px(56.)).text_center().when(fit, |d| d.text_color(p.text_tertiary)).child(format!("{scale}%")))
+                        .child(
+                            spin(
+                                "pr-scale-value",
+                                t!("Scale"),
+                                (scale, layout::SCALE_MIN, layout::SCALE_MAX, step),
+                                format!("{scale}%"),
+                                cx,
+                                |this, v, cx| {
+                                    this.update_prefs(cx, |p| {
+                                        p.fit_width = false;
+                                        p.scale = v;
+                                    })
+                                },
+                            )
+                            .min_w(px(56.))
+                            .when(fit, |d| d.text_color(p.text_tertiary)),
+                        )
                         .child(small_button(p, "pr-scale-plus", L::Plus, scale < layout::SCALE_MAX).on_click(cx.listener(
                             move |this, _, _, cx| {
                                 this.update_prefs(cx, |p| {
@@ -1222,44 +1371,54 @@ impl PrintDialog {
 
         // Pages per sheet
         let per = self.prefs.per_sheet;
-        body = body.child(v_flex().child(label(p, t!("Pages per sheet"))).child(
-            select_field(p, "pr-per-sheet", None, per.to_string(), true).child(anchor(&self.anchors, "per-sheet")).on_click(cx.listener(
-                move |this, _, window, cx| {
-                    let opts = layout::PAGES_PER_SHEET.iter().map(|&n| (n, n.to_string(), true)).collect();
-                    let items = this.choices(
-                        opts,
-                        &per,
-                        |this, v, cx| {
-                            this.sheet_ix = 0;
-                            this.update_prefs(cx, |p| p.per_sheet = v)
-                        },
-                        cx,
-                    );
-                    this.open_list("per-sheet", items, window, cx);
-                },
-            )),
-        ));
+        body = body.child(
+            v_flex().child(label(p, t!("Pages per sheet"))).child(
+                combo(
+                    select_field(p, "pr-per-sheet", None, per.to_string(), true),
+                    t!("Pages per sheet"),
+                    &per.to_string(),
+                    true,
+                    cx,
+                    move |this, window, cx| {
+                        let opts = layout::PAGES_PER_SHEET.iter().map(|&n| (n, n.to_string(), true)).collect();
+                        let items = this.choices(
+                            opts,
+                            &per,
+                            |this, v, cx| {
+                                this.sheet_ix = 0;
+                                this.update_prefs(cx, |p| p.per_sheet = v)
+                            },
+                            cx,
+                        );
+                        this.open_list("per-sheet", items, window, cx);
+                    },
+                )
+                .child(anchor(&self.anchors, "per-sheet")),
+            ),
+        );
 
         // Margins
         let margins = self.prefs.margins;
+        let field = select_field(p, "pr-margins", None, Self::margins_label(margins).to_string(), true);
         let mut margins_col = v_flex().child(label(p, t!("Margins"))).child(
-            select_field(p, "pr-margins", None, Self::margins_label(margins).to_string(), true)
-                .child(anchor(&self.anchors, "margins"))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let opts = [Margins::Default, Margins::None, Margins::Minimum, Margins::Custom]
-                        .into_iter()
-                        .map(|m| (m, Self::margins_label(m).to_string(), true))
-                        .collect();
-                    let items = this.choices(opts, &margins, |this, v, cx| this.update_prefs(cx, |p| p.margins = v), cx);
-                    this.open_list("margins", items, window, cx);
-                })),
+            combo(field, t!("Margins"), Self::margins_label(margins), true, cx, move |this, window, cx| {
+                let opts = [Margins::Default, Margins::None, Margins::Minimum, Margins::Custom]
+                    .into_iter()
+                    .map(|m| (m, Self::margins_label(m).to_string(), true))
+                    .collect();
+                let items = this.choices(opts, &margins, |this, v, cx| this.update_prefs(cx, |p| p.margins = v), cx);
+                this.open_list("margins", items, window, cx);
+            })
+            .child(anchor(&self.anchors, "margins")),
         );
         if margins == Margins::Custom {
             // top, right, bottom, left as the settings keep them; shown top/bottom, left/right
             let field = |i: usize, name: &str| {
-                v_flex().flex_1().gap_1().child(div().text_xs().text_color(p.text_secondary).child(format!("{name} (mm)"))).child(boxed(
+                let name = format!("{name} (mm)");
+                v_flex().flex_1().gap_1().child(div().text_xs().text_color(p.text_secondary).child(name.clone())).child(boxed(
                     p,
                     &self.margin_inputs[i],
+                    name.into(),
                     false,
                 ))
             };
@@ -1278,16 +1437,22 @@ impl PrintDialog {
             let duplex = self.prefs.duplex;
             body = body.child(
                 v_flex().child(label(p, t!("Two-sided printing"))).child(
-                    select_field(p, "pr-duplex", None, Self::duplex_label(duplex).to_string(), true)
-                        .child(anchor(&self.anchors, "duplex"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
+                    combo(
+                        select_field(p, "pr-duplex", None, Self::duplex_label(duplex).to_string(), true),
+                        t!("Two-sided printing"),
+                        Self::duplex_label(duplex),
+                        true,
+                        cx,
+                        move |this, window, cx| {
                             let opts = [Duplex::Off, Duplex::Long, Duplex::Short]
                                 .into_iter()
                                 .map(|d| (d, Self::duplex_label(d).to_string(), true))
                                 .collect();
                             let items = this.choices(opts, &duplex, |this, v, cx| this.update_prefs(cx, |p| p.duplex = v), cx);
                             this.open_list("duplex", items, window, cx);
-                        })),
+                        },
+                    )
+                    .child(anchor(&self.anchors, "duplex")),
                 ),
             );
         }
@@ -1298,20 +1463,18 @@ impl PrintDialog {
             .child(label(p, t!("Options")).mb_1())
             .child(
                 check_box(p, "pr-headers", headers, t!("Print headers and footers"))
-                    .on_click(cx.listener(|this, _, _, cx| this.update_prefs(cx, |p| p.headers = !p.headers))),
+                    .on_press(cx, |this, _, cx| this.update_prefs(cx, |p| p.headers = !p.headers)),
             )
             .child(
                 check_box(p, "pr-numbers", numbers, t!("Print line numbers"))
-                    .on_click(cx.listener(|this, _, _, cx| this.update_prefs(cx, |p| p.line_numbers = !p.line_numbers))),
+                    .on_press(cx, |this, _, cx| this.update_prefs(cx, |p| p.line_numbers = !p.line_numbers)),
             );
         if self.selection.is_some() {
-            options = options.child(check_box(p, "pr-selection", sel_only, t!("Print selection only")).on_click(cx.listener(
-                |this, _, _, cx| {
-                    this.selection_only = !this.selection_only;
-                    this.sheet_ix = 0;
-                    this.relayout(cx);
-                },
-            )));
+            options = options.child(check_box(p, "pr-selection", sel_only, t!("Print selection only")).on_press(cx, |this, _, cx| {
+                this.selection_only = !this.selection_only;
+                this.sheet_ix = 0;
+                this.relayout(cx);
+            }));
         }
         body.child(options)
     }

@@ -27,6 +27,10 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
   header and footer, line numbers, the selection only — or Windows' own print dialog. Print to
   PDF or XPS asks where to save the file.
 - **Fully customisable keyboard shortcuts** (Settings › Actions).
+- **Screen-reader ready**: every part of the window is exposed to UI Automation. This covers the
+  tabs, menus, toolbar, editor, find bar, command palette, status bar, dialogs, the Print dialog and
+  Settings. Screen readers such as Narrator and NVDA get each control's name, value and state and
+  its keyboard shortcut, and can use the controls.
 - **Stays out of the way**: one instance per user (later launches hand their files over), optional
   background mode in the notification area for instant windows, start with Windows.
 - **Replaces Notepad if you want**: register for text and code files (per user), or redirect

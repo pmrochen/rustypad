@@ -133,11 +133,23 @@ impl Render for Palette {
         let p = theme::Palette::for_window(window, cx);
         let entries = self.entries(cx);
         let selected = self.selected.min(entries.len().saturating_sub(1));
-        let mut list = v_flex().id("palette-list").max_h(px(360.)).overflow_y_scroll().py_1();
+        let name = match self.mode {
+            Mode::Commands => t!("Command palette"),
+            Mode::Languages => t!("Select a language"),
+        };
+        let mut list = v_flex().id("palette-list").role(Role::ListBox).aria_label(name).max_h(px(360.)).overflow_y_scroll().py_1();
+        let shown = entries.len().min(200);
         for (i, e) in entries.iter().enumerate().take(200) {
             list = list.child(
                 h_flex()
                     .id(("palette-item", i))
+                    // (for screen readers: the entry, its shortcut or extensions, and which is chosen)
+                    .role(Role::ListBoxOption)
+                    .aria_label(e.label.clone())
+                    .when(!e.detail.is_empty(), |d| d.aria_description(e.detail.clone()))
+                    .aria_selected(i == selected)
+                    .aria_position_in_set(i + 1)
+                    .aria_size_of_set(shown)
                     .h(px(30.))
                     .px_3()
                     .mx_1()
@@ -160,6 +172,20 @@ impl Render for Palette {
             list = list.child(div().px_4().py_2().text_sm().text_color(p.text_secondary).child(t!("No matches")));
         }
         let count = entries.len();
+        // The box keeps the keyboard, so the entry the arrows choose is not focused: screen readers
+        // hear it from here as it changes ("Edit: Copy, Ctrl+C").
+        let chosen = match entries.get(selected) {
+            Some(e) if e.detail.is_empty() => e.label.clone(),
+            Some(e) => format!("{}, {}", e.label, e.detail),
+            None => t!("No matches").to_string(),
+        };
+        let announce = div()
+            .id("palette-chosen")
+            .role(Role::Label)
+            .aria_value(chosen)
+            .a11y_synthetic_children(|b| b.parent_node().set_live(gpui_kit::accesskit::Live::Polite))
+            .absolute()
+            .size_0();
         div().absolute().top(px(48.)).left_0().right_0().flex().justify_center().child(
             v_flex()
                 .id("palette")
@@ -189,7 +215,8 @@ impl Render for Palette {
                     _ => {}
                 }))
                 .child(div().p_2().border_b_1().border_color(p.divider).child(Input::new(&self.input).appearance(false)))
-                .child(list),
+                .child(list)
+                .child(announce),
         )
     }
 }

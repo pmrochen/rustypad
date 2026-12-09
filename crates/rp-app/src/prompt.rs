@@ -6,6 +6,9 @@
 //!
 //! One dialog per window at a time. The workspace paints it beside (not inside) the element that
 //! holds its commands, so the app's shortcuts do nothing while it is open.
+//!
+//! Screen readers: the focused layer is the dialog (named by the title, described by the message)
+//! and the button with the keyboard ring is its active descendant, so moving the ring is heard.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -17,6 +20,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::theme::{self, Palette};
+use crate::workspace::OnPress as _;
 
 gpui_kit::actions!(prompt, [DialogNext, DialogPrev]);
 
@@ -149,6 +153,9 @@ impl Render for PromptView {
             buttons = buttons.child(
                 div()
                     .id(("prompt-btn", ix))
+                    .role(Role::Button)
+                    .aria_label(label.clone())
+                    .when(keyed, |d| d.aria_active_descendant())
                     // the keyboard's button: a ring in the text's colour around it
                     .when(keyed, |d| d.border_2().border_color(p.text))
                     .when(*kind == Kind::Normal && !keyed, |d| d.border_1().border_color(p.border))
@@ -165,7 +172,7 @@ impl Render for PromptView {
                     .hover(|s| s.opacity(0.9))
                     .active(|s| s.opacity(0.8))
                     .child(label.clone())
-                    .on_click(cx.listener(move |this, _, window, cx| this.press(ix, window, cx))),
+                    .on_press(cx, move |this, window, cx| this.press(ix, window, cx)),
             );
         }
         let card = v_flex()
@@ -179,13 +186,12 @@ impl Render for PromptView {
             .shadow_lg()
             .overflow_hidden()
             .text_color(p.text)
-            .child(
-                v_flex()
-                    .p_6()
-                    .gap_3()
-                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(self.title.clone()))
-                    .children(self.message.clone().map(|m| div().text_sm().text_color(p.text_secondary).child(m))),
-            )
+            .child(v_flex().p_6().gap_3().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(self.title.clone())).children(
+                self.message.clone().map(|m| {
+                    // (a node of its own as well, for a screen reader reading the window's text)
+                    div().id("prompt-message").role(Role::Label).aria_value(m.clone()).text_sm().text_color(p.text_secondary).child(m)
+                }),
+            ))
             .child(div().px_6().py_4().bg(p.hover).border_t_1().border_color(p.divider).child(buttons));
         // Fluent's entrance: a short fade with a few pixels of rise (none with animations off)
         let card = if self.animate {
@@ -198,6 +204,9 @@ impl Render for PromptView {
         };
         div()
             .id("prompt-layer")
+            .role(Role::AlertDialog)
+            .aria_label(self.title.clone())
+            .when_some(self.message.clone(), |d, m| d.aria_description(m))
             .absolute()
             .inset_0()
             .flex()

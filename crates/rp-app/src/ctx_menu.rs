@@ -11,6 +11,13 @@
 //! over the window the menu belongs to (`ContextMenu`'s own view) keeps the keyboard and closes
 //! the menu on a click elsewhere, and `layout` places the levels.
 //!
+//! Screen readers see the menu through `a11y_tree`: invisible nodes in the main window, a menu
+//! with its items (name, shortcut, tick, submenu, disabled) where the rows are drawn, made in
+//! both ways of showing it. The main window, not a popup, because it holds the keyboard: only the
+//! focused window's tree reports focus, and the highlighted row is reported as the focused item
+//! (the menu holds the focus, the row is its active descendant), so Narrator and NVDA read the
+//! rows as the arrows move. The rows drawn are not in the tree, so nothing is there twice.
+//!
 //! The editor still handles the right click itself (it moves the cursor there unless the click is
 //! inside the selection, and keeps the selection painted while the menu has the focus); its own
 //! menu is replaced by an empty one, which it does not show, and `open_editor_menu` opens this one.
@@ -81,6 +88,8 @@ const EDGE: f32 = 8.;
 const HOVER_DELAY: Duration = Duration::from_millis(220);
 
 pub struct ContextMenu {
+    /// What screen readers call the menu ("File", "Encoding"); context menus have none.
+    name: Option<SharedString>,
     quick: Vec<Quick>,
     items: Vec<Item>,
     /// Where the pointer was, in the window.
@@ -168,6 +177,7 @@ impl ContextMenu {
             }
         });
         Self {
+            name: None,
             quick,
             items,
             pos,
@@ -188,6 +198,12 @@ impl ContextMenu {
             closed: false,
             _activation: activation,
         }
+    }
+
+    /// The menu's name for screen readers.
+    pub fn named(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = Some(name.into());
+        self
     }
 
     /// Takes the menu's popup windows away (the menu is closing, or another replaces it).
@@ -267,6 +283,12 @@ impl ContextMenu {
         }
     }
 
+    /// Closes the open submenu and goes back to its row (Escape, Left, a screen reader's Collapse).
+    fn collapse(&mut self) {
+        self.hl = self.open.map(|i| (0, i));
+        self.open = None;
+    }
+
     fn hover(&mut self, lv: usize, ix: usize, cx: &mut Context<Self>) {
         if self.hl == Some((lv, ix)) {
             return;
@@ -307,10 +329,7 @@ impl ContextMenu {
         let rtl = crate::i18n::rtl();
         let (into, out) = if rtl { ("left", "right") } else { ("right", "left") };
         match ev.keystroke.key.as_str() {
-            "escape" if self.open.is_some() => {
-                self.hl = self.open.map(|i| (0, i));
-                self.open = None;
-            }
+            "escape" if self.open.is_some() => self.collapse(),
             "escape" => return self.close(window, cx),
             "down" | "up" => {
                 let items = self.level(lv);
@@ -328,10 +347,7 @@ impl ContextMenu {
                     return cx.stop_propagation();
                 }
             }
-            k if k == out && lv == 1 => {
-                self.hl = self.open.map(|i| (0, i));
-                self.open = None;
-            }
+            k if k == out && lv == 1 => self.collapse(),
             k if k == out => {
                 if self.switch_bar(if rtl { 1 } else { -1 }, window, cx) {
                     return cx.stop_propagation();
@@ -545,6 +561,145 @@ impl ContextMenu {
         };
         v_flex().w_full().px(px(PAD)).py(px(PAD)).when(quick, |d| d.child(self.render_quick(me, via, p))).child(list)
     }
+
+    /// The menu for screen readers (see the module's notes), in the main window. Its root holds
+    /// the menu's focus and is the menu's node: it has no size, so that a click never lands on it
+    /// (a focusable element takes a click for itself and prevents the default, so the editor would
+    /// not place its cursor, a button would not act); its node gets the first level's bounds. Each
+    /// row is a node where the row is drawn, also when that is in a popup outside the window, and
+    /// the open submenu is a menu inside its item. The nodes have no mouse listeners, so they
+    /// catch no clicks: the drawn menu keeps the pointer.
+    fn a11y_tree(&self, me: &Entity<Self>, scale: f32) -> AnyElement {
+        let levels = self.layout(self.area);
+        let root = div()
+            .id("cm-a11y")
+            .absolute()
+            .left_0()
+            .top_0()
+            .track_focus(&self.focus)
+            .role(Role::Menu)
+            .when_some(self.name.clone(), |d, name| d.aria_label(name));
+        let Some(&(x0, y0, h0, _)) = levels.first() else { return root.into_any_element() };
+        let bounds = gpui_kit::accesskit::Rect {
+            x0: f64::from(x0 * scale),
+            y0: f64::from(y0 * scale),
+            x1: f64::from((x0 + MENU_W) * scale),
+            y1: f64::from((y0 + h0) * scale),
+        };
+        // the row of buttons on top (as `render_quick` places them: 36 wide, 4 apart, after 4)
+        let rtl = crate::i18n::rtl();
+        let quick: Vec<AnyElement> = self
+            .quick
+            .iter()
+            .enumerate()
+            .map(|(i, q)| {
+                let left = PAD + 4. + i as f32 * 40.;
+                let node = div()
+                    .id(("cm-a11y-quick", i))
+                    .absolute()
+                    .left(px(x0 + if rtl { MENU_W - left - 36. } else { left }))
+                    .top(px(y0 + PAD + (QUICK_H - 33.) / 2.))
+                    .w(px(36.))
+                    .h(px(32.))
+                    .role(Role::Button)
+                    .aria_label(q.tip.clone());
+                if q.enabled {
+                    let run = q.run.clone();
+                    let act = on_menu(me, None, move |m, window, cx| m.run(run.clone(), window, cx));
+                    node.on_a11y_action(AccessibleAction::Click, move |_, window, cx| act(window, cx)).into_any_element()
+                } else {
+                    node.a11y_synthetic_children(|b| b.parent_node().set_disabled()).into_any_element()
+                }
+            })
+            .collect();
+        let sub = levels.get(1).map(|&(x1, y1, h1, _)| (x1, y1, h1));
+        root.a11y_synthetic_children(move |b| b.parent_node().set_bounds(bounds))
+            .children(quick)
+            .children(self.a11y_rows(me, 0, point(x0, y0), sub))
+            .into_any_element()
+    }
+
+    /// The nodes of a level's rows, placed from the level's top-left corner (in its parent's
+    /// coordinates). `sub`: where the open submenu is in the window (left, top, height).
+    fn a11y_rows(&self, me: &Entity<Self>, lv: usize, at: Point<f32>, sub: Option<(f32, f32, f32)>) -> Vec<AnyElement> {
+        let items = self.level(lv);
+        let quick = lv == 0 && !self.quick.is_empty();
+        // (a level that scrolls: the rows move with it)
+        let scrolled = f32::from(self.scroll[lv].offset().y);
+        // "3 of 12": the items, without separators and headings
+        let count = items.iter().filter(|i| matches!(i, Item::Action { .. } | Item::Sub { .. })).count();
+        let mut pos = 0;
+        let mut out = Vec::new();
+        for (ix, item) in items.iter().enumerate() {
+            let (left, top) = (at.x + PAD, at.y + row_top(items, ix, quick) + scrolled);
+            let row = div()
+                .id(("cm-a11y-row", ix))
+                .absolute()
+                .left(px(left))
+                .top(px(top))
+                .w(px(MENU_W - 2. * PAD))
+                .h(px(ROW_H))
+                .when(self.hl == Some((lv, ix)), |d| d.aria_active_descendant());
+            let row = match item {
+                Item::Separator => continue,
+                Item::Label(text) => row.role(Role::Label).aria_label(text.clone()),
+                Item::Action { label, checked, enabled, hint, .. } => {
+                    pos += 1;
+                    let mut row = row.role(Role::MenuItem).aria_label(label.clone()).aria_position_in_set(pos).aria_size_of_set(count);
+                    // (a ticked item can be toggled; the others are invoked)
+                    if *checked {
+                        row = row.aria_toggled(Toggled::True);
+                    }
+                    // (UIA's AcceleratorKey on Windows: vendor/accesskit_windows passes it on)
+                    if let Some(hint) = hint {
+                        row = row.aria_keyshortcuts(hint.clone());
+                    }
+                    if *enabled {
+                        let act = on_menu(me, None, move |m, window, cx| m.activate(lv, ix, window, cx));
+                        row.on_a11y_action(AccessibleAction::Click, move |_, window, cx| act(window, cx))
+                    } else {
+                        row.a11y_synthetic_children(|b| b.parent_node().set_disabled())
+                    }
+                }
+                Item::Sub { label, .. } => {
+                    pos += 1;
+                    let open = lv == 0 && self.open == Some(ix);
+                    let expand = on_menu(me, None, move |m, window, cx| m.activate(0, ix, window, cx));
+                    let click = on_menu(me, None, move |m, window, cx| m.activate(0, ix, window, cx));
+                    let collapse = on_menu(me, None, move |m, _, cx| {
+                        if m.open == Some(ix) {
+                            m.collapse();
+                            cx.notify();
+                        }
+                    });
+                    row.role(Role::MenuItem)
+                        .aria_label(label.clone())
+                        .aria_position_in_set(pos)
+                        .aria_size_of_set(count)
+                        .aria_expanded(open)
+                        .on_a11y_action(AccessibleAction::Expand, move |_, window, cx| expand(window, cx))
+                        .on_a11y_action(AccessibleAction::Collapse, move |_, window, cx| collapse(window, cx))
+                        .on_a11y_action(AccessibleAction::Click, move |_, window, cx| click(window, cx))
+                        .when_some(sub.filter(|_| open), |d, (x1, y1, h1)| {
+                            d.child(
+                                div()
+                                    .id("cm-a11y-sub")
+                                    .absolute()
+                                    .left(px(x1 - left))
+                                    .top(px(y1 - top))
+                                    .w(px(MENU_W))
+                                    .h(px(h1))
+                                    .role(Role::Menu)
+                                    .aria_label(label.clone())
+                                    .children(self.a11y_rows(me, 1, point(0., 0.), None)),
+                            )
+                        })
+                }
+            };
+            out.push(row.into_any_element());
+        }
+        out
+    }
 }
 
 impl Render for ContextMenu {
@@ -596,11 +751,10 @@ impl Render for ContextMenu {
             .id("cm-layer")
             .absolute()
             .inset_0()
-            // The focus is held by an empty child, not by the layer: a focusable element focuses
-            // itself on a click and calls `prevent_default`, which the element under the click
-            // honours (the editor would not place its cursor, a button would not act). The keys
-            // still come here, the layer being on the focus path.
-            .child(div().track_focus(&self.focus))
+            // The focus is held by the menu's node for screen readers, which has no size, not by
+            // the layer (see `a11y_tree`). The keys still come here, the layer being on the focus
+            // path.
+            .child(self.a11y_tree(&me, window.scale_factor()))
             .key_context("ContextMenu")
             .on_key_down(cx.listener(Self::on_key))
             // a click elsewhere closes the menu, and still does what it does there; a click on the

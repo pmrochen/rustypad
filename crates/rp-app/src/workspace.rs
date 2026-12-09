@@ -911,6 +911,8 @@ impl Workspace {
             }
         };
         let go_ok = go.clone();
+        // (also the box's name for screen readers)
+        let prompt: SharedString = crate::i18n::tf("Line number (1 – {count})", &[("count", &lines.to_string())]).into();
         window.open_dialog(cx, move |dialog, window, cx| {
             if first.replace(false) {
                 input.read(cx).focus_handle(cx).focus(window, cx);
@@ -921,18 +923,14 @@ impl Workspace {
                 .title(t!("Go to line"))
                 .w(px(360.))
                 .child(
-                    v_flex()
-                        .gap_2()
-                        .pb(DIALOG_RING_ROOM)
-                        .child(div().text_sm().child(crate::i18n::tf("Line number (1 – {count})", &[("count", &lines.to_string())])))
-                        .child(
-                            div()
-                                .on_action(move |_: &gpui_kit::component::input::Enter, window, cx| {
-                                    go(window, cx);
-                                    window.close_dialog(cx);
-                                })
-                                .child(Input::new(&input)),
-                        ),
+                    v_flex().gap_2().pb(DIALOG_RING_ROOM).child(div().text_sm().child(prompt.clone())).child(
+                        div()
+                            .on_action(move |_: &gpui_kit::component::input::Enter, window, cx| {
+                                go(window, cx);
+                                window.close_dialog(cx);
+                            })
+                            .child(Input::new(&input).aria_label(prompt.clone())),
+                    ),
                 )
                 .on_ok(move |_, window, cx| {
                     go_ok(window, cx);
@@ -1004,6 +1002,8 @@ impl Workspace {
         let menu_closed = self.context_menu.is_none() && !crate::prompt::is_open(window, cx);
         let mut tabs = h_flex()
             .id("tabs")
+            .role(Role::TabList)
+            .aria_label(t!("Tabs"))
             .flex_shrink(1.)
             .min_w_0()
             .h_full()
@@ -1038,8 +1038,17 @@ impl Workspace {
             let active = i == self.active;
             let accent = p.accent;
             let drag = TabDrag { ix: i, title: title.clone().into() };
+            let count = self.tabs.len();
             let el = h_flex()
                 .id(("tab", i))
+                // a tab for screen readers: its name, whether it is the one shown, unsaved changes
+                .role(Role::Tab)
+                .aria_label(title.clone())
+                .aria_selected(active)
+                .aria_position_in_set(i + 1)
+                .aria_size_of_set(count)
+                .when(dirty, |d| d.aria_description(t!("Unsaved changes")))
+                .on_a11y_action(AccessibleAction::Click, a11y_listener(cx, move |this, window, cx| this.activate(i, window, cx)))
                 .group("tab")
                 .flex_shrink_0()
                 .h(px(28.))
@@ -1063,6 +1072,10 @@ impl Workspace {
                     // the close button; a dot while there are unsaved changes (Notepad), the x on hover
                     div()
                         .id(("tab-close", i))
+                        .role(Role::Button)
+                        .aria_label(t!("Close tab"))
+                        .when_some(crate::ctx_menu::hint("CloseTab", cx).filter(|_| active), |d, keys| d.aria_keyshortcuts(keys))
+                        .on_a11y_action(AccessibleAction::Click, a11y_listener(cx, move |this, window, cx| this.close_tab(i, window, cx)))
                         .size(px(22.))
                         .flex_shrink_0()
                         .flex()
@@ -1123,6 +1136,9 @@ impl Workspace {
         }
         let new_tab = div()
             .id("new-tab")
+            .role(Role::Button)
+            .aria_label(t!("New tab"))
+            .when_some(crate::ctx_menu::hint("NewTab", cx), |d, keys| d.aria_keyshortcuts(keys))
             .flex_shrink_0()
             .ml_1()
             .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(format!("{}  (Ctrl+N)", t!("New tab"))).build(w, cx))
@@ -1159,6 +1175,40 @@ impl Workspace {
         )
     }
 }
+
+/// A screen reader's request (an accessibility action, such as Click) handled by a view (the
+/// workspace, a dialog).
+pub fn a11y_listener<T: 'static>(
+    cx: &mut Context<T>,
+    f: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
+) -> impl FnMut(Option<&gpui_kit::accesskit::ActionData>, &mut Window, &mut App) + 'static {
+    let listener = cx.listener(move |this, _: &(), window, cx| f(this, window, cx));
+    move |_, window, cx| listener(&(), window, cx)
+}
+
+/// The number a screen reader sets a spin button to (its SetValue action, from UIA's RangeValue or
+/// Value pattern: "3", "120%"), rounded and kept in range.
+pub fn a11y_number(data: Option<&gpui_kit::accesskit::ActionData>, min: f64, max: f64) -> Option<f64> {
+    let v = match data? {
+        gpui_kit::accesskit::ActionData::NumericValue(v) => *v,
+        gpui_kit::accesskit::ActionData::Value(s) => s.trim().trim_end_matches('%').trim().parse().ok()?,
+        _ => return None,
+    };
+    v.is_finite().then(|| v.round().clamp(min, max))
+}
+
+/// A control pressed with the mouse or by a screen reader (its Click action), both running `f`.
+/// The screen reader's press is handled, not left to GPUI's stand-in click at the node's centre,
+/// which misses a control scrolled out of sight.
+pub trait OnPress: StatefulInteractiveElement {
+    fn on_press<T: 'static>(self, cx: &mut Context<T>, f: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static) -> Self {
+        let f = std::rc::Rc::new(f);
+        let g = f.clone();
+        self.on_click(cx.listener(move |this, _, window, cx| f(this, window, cx)))
+            .on_a11y_action(AccessibleAction::Click, a11y_listener(cx, move |this, window, cx| g(this, window, cx)))
+    }
+}
+impl<E: StatefulInteractiveElement> OnPress for E {}
 
 /// The user's Documents folder (where Save As and printing to a file start).
 pub fn documents_dir() -> Option<PathBuf> {
@@ -1423,7 +1473,9 @@ pub fn dialog_footer(ok: &str) -> impl IntoElement {
     use gpui_kit::component::button::{Button, ButtonVariants as _};
     use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogFooter};
     DialogFooter::new()
-        .child(DialogAction::new().child(Button::new("dialog-ok").primary().label(ok.to_string())))
+        // (the click is the action's around it; the button's own, which does nothing, makes the
+        // button one that screen readers can press: GPUI then clicks it where it is drawn)
+        .child(DialogAction::new().child(Button::new("dialog-ok").primary().label(ok.to_string()).on_click(|_, _, _| {})))
         .child(DialogClose::new().trigger(|b| b.label(t!("Cancel"))))
 }
 
