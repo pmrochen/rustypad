@@ -15,6 +15,7 @@ pub mod session;
 pub mod settings;
 pub mod spell;
 pub mod text_ops;
+pub mod words;
 
 /// The product name, as written everywhere (always lower case, like rustyfiles).
 pub const APP_NAME: &str = "rustypad";

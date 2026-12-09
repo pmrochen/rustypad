@@ -137,6 +137,7 @@ fn apply_settings_change(before: &rp_core::settings::Settings, cx: &mut App) {
         || before.syntax_highlighting != after.syntax_highlighting
         || before.change_markers != after.change_markers
         || before.large_file_mb != after.large_file_mb
+        || before.word_count != after.word_count
         || before.tab_size != after.tab_size
         || before.insert_spaces != after.insert_spaces
         || before.detect_indentation != after.detect_indentation

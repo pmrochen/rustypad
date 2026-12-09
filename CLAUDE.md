@@ -42,7 +42,7 @@ Notepad and like rustyfiles**.
 | rustyfiles companion | same look & settings layout; CLI/single-instance hooks so rustyfiles can use rustypad as its editor; "Open containing folder" opens the folder in rustyfiles when it is installed (`rustyfiles.exe --select <file>`: a new tab, the file selected), else Explorer; same Velopack/update/About setup. No "Match rustyfiles" option: rustypad never reads rustyfiles' settings (removed at the owner's request) |
 | App icon | graphite notepad sheet with orange `</>` brackets, rustyfiles' palette (`#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) |
 | Wordmark | the icon beside the name, made like rustyfiles' (`tools/make_wordmark.py` there): its font (Bricolage Grotesque 96pt SemiBold), sizes and colours, "rusty" in ink and "pad" in ember. At the top of About, on the installer splash (placed as rustyfiles' splash, the logo in 3-D as there; the flat one with `--splash-2d`) and in the README |
-| Defaults | system theme and language; Cascadia Mono; word wrap on; line numbers on; minimap off; Auto Save off; recovery of unsaved text on |
+| Defaults | system theme and language; Cascadia Mono; word wrap on; line numbers on; minimap off; Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only) |
 | Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; code files are checked in comments and strings only. Ports: NSSpellChecker (macOS), Hunspell (Linux) |
 | Versions | below 1.0.0 until the owner decides otherwise (start: 0.1.0) |
 | Platforms | Windows x64 + ARM64 now; macOS and Linux ports planned, so keep code portable |
@@ -55,7 +55,7 @@ removing a feature, changing file formats).
 ```
 crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings, sessions and
                  recovery store, Auto Save rules, command/keymap table, language detection,
-                 line operations, find/replace (regex, whole word), change-marker diff, CLI parsing,
+                 line operations, find/replace (regex, whole word), change-marker diff, CLI parsing, word count,
                  spelling helpers (prose ranges, words to skip), print layout (pages in mm, shared
                  by the preview and the printer: wrapping, header/footer, pages per sheet, ranges)
 crates/rp-win    Windows integration with the same API everywhere (stubs off Windows): tray,

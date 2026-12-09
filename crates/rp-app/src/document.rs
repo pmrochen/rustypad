@@ -21,7 +21,15 @@ pub enum DocEvent {
     Meta,
     /// The editor lost focus (Auto Save "on focus change").
     Blurred,
+    /// A word count finished off the UI thread: only the status bar changes.
+    Words,
 }
+
+/// Texts up to this size are counted at once on the UI thread (well under a millisecond in an
+/// optimized build); larger ones off it, a moment after the last change.
+const WORDS_AT_ONCE: usize = 256 * 1024;
+/// The pause after the last change before a large text is counted again.
+const WORDS_DELAY: Duration = Duration::from_millis(300);
 
 pub struct Document {
     pub id: u64,
@@ -62,6 +70,22 @@ pub struct Document {
     pub indent_width: u8,
     /// Chosen in the status bar for this tab (otherwise detected or from the settings).
     pub indent_forced: bool,
+    /// Words in the text, for the status bar: `None` when the text is not counted (Word count is
+    /// off, not plain text or Markdown, or larger than the Large files setting). While a large text
+    /// is being counted again, this is the count from before the change.
+    pub word_count: Option<usize>,
+    /// The pending count of a large text (a newer one replaces it, which cancels it).
+    word_job: Option<Task<()>>,
+    /// Words in the selection: `None` when nothing is selected or the text is not counted. While a
+    /// large selection is being counted, this is the count of the one before.
+    pub selection_words: Option<usize>,
+    /// The selection and text (`edit_serial`) the selection's count is for, so that it is counted
+    /// once, not on every notification of the editor.
+    selection_counted: Option<(std::ops::Range<usize>, u64)>,
+    /// The pending count of a large selection, and whether one is running (then the next waits for
+    /// a pause, as while a selection is dragged).
+    selection_job: Option<Task<()>>,
+    selection_busy: bool,
     /// Bumped on every edit; the delayed jobs (markers, recovery copy, Auto Save) check it.
     edit_serial: u64,
     backup_written: u64,
@@ -106,11 +130,15 @@ impl Document {
                 .show_whitespaces(s.show_whitespace)
                 .scroll_beyond_last_line(beyond_rows(s.scroll_beyond_last_line))
         });
-        let subs = vec![cx.subscribe_in(&editor, window, |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {
-            InputEvent::Change => this.on_change(window, cx),
-            InputEvent::Blur => cx.emit(DocEvent::Blurred),
-            _ => {}
-        })];
+        let subs = vec![
+            cx.subscribe_in(&editor, window, |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {
+                InputEvent::Change => this.on_change(window, cx),
+                InputEvent::Blur => cx.emit(DocEvent::Blurred),
+                _ => {}
+            }),
+            // (the editor has no event for a selection that changed: it only notifies)
+            cx.observe(&editor, |this: &mut Self, _, cx| this.recount_selection(cx)),
+        ];
         Self {
             id,
             editor,
@@ -136,6 +164,12 @@ impl Document {
             indent_tabs: !s.insert_spaces,
             indent_width: s.tab_size,
             indent_forced: false,
+            word_count: None,
+            word_job: None,
+            selection_words: None,
+            selection_counted: None,
+            selection_job: None,
+            selection_busy: false,
             edit_serial: 0,
             backup_written: 0,
             _subs: subs,
@@ -153,6 +187,8 @@ impl Document {
         self.path = Some(path);
         self.untitled = 0;
         self.conflict = false;
+        // (another text: the old count must not show while the new one is counted)
+        self.word_count = None;
         self.baseline = loaded.text;
         let text = self.baseline.clone();
         self.apply_indentation(&text, window, cx);
@@ -173,6 +209,7 @@ impl Document {
         self.word_wrap = tab.word_wrap;
         self.untitled = tab.untitled;
         self.path = tab.path.as_ref().map(PathBuf::from);
+        self.word_count = None;
         if let Some(f) = file {
             self.baseline = f.text;
             self.lossy = f.lossy;
@@ -232,6 +269,7 @@ impl Document {
         self.schedule_backup(cx);
         self.auto_correct(window, cx);
         self.recheck_spelling(cx);
+        self.recount_words(cx);
         cx.emit(DocEvent::Changed);
     }
 
@@ -265,6 +303,8 @@ impl Document {
         if changed {
             self.recheck_spelling(cx);
         }
+        // (also when the language stays: the text was replaced, or the Large files setting changed)
+        self.recount_words(cx);
         let highlight = crate::settings::get(cx).syntax_highlighting && !self.large;
         let token = if highlight && !self.language.is_empty() { self.language.clone() } else { "text".to_string() };
         self.editor.update(cx, |e, cx| e.set_highlighter(token, cx));
@@ -306,6 +346,95 @@ impl Document {
         self.indent_forced = false;
         let text = self.text(cx);
         self.apply_indentation(&text, window, cx);
+    }
+
+    // ------------------------------------------------------------ word count
+
+    /// Counts the words again for the status bar, in plain text and Markdown below the Large files
+    /// size: at once when the text is small, otherwise off the UI thread after a pause in typing.
+    fn recount_words(&mut self, cx: &mut Context<Self>) {
+        // (the selection's words depend on the same things, and on the text)
+        self.recount_selection(cx);
+        if !self.counts_words(cx) {
+            self.word_job = None;
+            self.word_count = None;
+            return;
+        }
+        let rope = self.editor.read(cx).text();
+        if rope.len() <= WORDS_AT_ONCE {
+            self.word_job = None;
+            self.word_count = Some(rp_core::words::count_pieces(rope.chunks()));
+            return;
+        }
+        // (a rope's clone shares its pieces: nothing is copied)
+        let rope = rope.clone();
+        let delay = if self.word_count.is_some() { WORDS_DELAY } else { Duration::ZERO };
+        self.word_job = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let words = cx
+                .background_executor()
+                .spawn(async move {
+                    let started = std::time::Instant::now();
+                    let words = rp_core::words::count_pieces(rope.chunks());
+                    log::debug!("{words} words in {} bytes counted in {:?}", rope.len(), started.elapsed());
+                    words
+                })
+                .await;
+            // (a newer count would have dropped this task, so this one is still wanted)
+            let _ = this.update(cx, |this, cx| {
+                this.word_count = Some(words);
+                cx.emit(DocEvent::Words);
+            });
+        }));
+    }
+
+    /// Whether the words are counted: Word count is on, the text is plain text or Markdown and
+    /// not larger than the Large files setting.
+    fn counts_words(&self, cx: &App) -> bool {
+        let s = crate::settings::get(cx);
+        s.word_count
+            && rp_core::words::counts_words(&self.language)
+            && self.editor.read(cx).text().len() <= s.large_file_mb as usize * 1024 * 1024
+    }
+
+    /// Counts the selection's words when the selection or the text changed: at once when it is
+    /// small, otherwise off the UI thread (after a pause when a count is already running, so that
+    /// dragging a selection over a large text does not count it on every move).
+    fn recount_selection(&mut self, cx: &mut Context<Self>) {
+        let sel = self.editor.read(cx).selected_range();
+        if sel.is_empty() || !self.counts_words(cx) {
+            self.selection_counted = None;
+            self.selection_words = None;
+            self.selection_job = None;
+            self.selection_busy = false;
+            return;
+        }
+        let key = (sel.clone(), self.edit_serial);
+        if self.selection_counted.as_ref() == Some(&key) {
+            return;
+        }
+        self.selection_counted = Some(key);
+        let rope = self.editor.read(cx).text();
+        let end = rope.floor_char_boundary(sel.end.min(rope.len()));
+        let start = rope.floor_char_boundary(sel.start.min(end));
+        if end - start <= WORDS_AT_ONCE {
+            self.selection_job = None;
+            self.selection_busy = false;
+            self.selection_words = Some(rp_core::words::count_pieces(rope.slice(start..end).chunks()));
+            return;
+        }
+        let rope = rope.clone();
+        let delay = if self.selection_busy { WORDS_DELAY } else { Duration::ZERO };
+        self.selection_busy = true;
+        self.selection_job = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let words = cx.background_executor().spawn(async move { rp_core::words::count_pieces(rope.slice(start..end).chunks()) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.selection_busy = false;
+                this.selection_words = Some(words);
+                cx.emit(DocEvent::Words);
+            });
+        }));
     }
 
     // ------------------------------------------------------------ spelling

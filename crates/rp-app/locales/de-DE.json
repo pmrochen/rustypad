@@ -1,6 +1,7 @@
 {
  "1 character": "1 Zeichen",
  "1 sheet of paper": "1 Blatt Papier",
+ "1 word": "1 Wort",
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "Eine Spalte mit Zeilennummern links. Mit Zeilenumbruch wird nur die erste Bildschirmzeile einer Zeile nummeriert.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "Ein dezentes Band hinter der Zeile mit dem Cursor, auch wenn der Editor nicht fokussiert ist.",
  "A fast text editor with syntax highlighting": "Ein schneller Texteditor mit Syntaxhervorhebung",
@@ -105,7 +106,7 @@
  "File": "Datei",
  "File, Edit and View under the tabs, as in Notepad.": "Datei, Bearbeiten und Ansicht unter den Tabs, wie im Editor von Windows.",
  "Files and saving": "Dateien und Speichern",
- "Files larger than this open without highlighting, minimap and change markers, so they stay fast.": "Größere Dateien werden ohne Hervorhebung, Minimap und Änderungsmarkierungen geöffnet, damit sie schnell bleiben.",
+ "Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.": "Größere Dateien werden ohne Hervorhebung, Minimap, Änderungsmarkierungen und Wortanzahl geöffnet, damit sie schnell bleiben.",
  "Files opened from other programs": "Aus anderen Programmen geöffnete Dateien",
  "Find": "Suchen",
  "Find next": "Weitersuchen",
@@ -305,6 +306,7 @@
  "The document is too large to preview.": "Das Dokument ist zu groß für die Vorschau.",
  "The fast file manager rustypad is made to go with.": "Der schnelle Dateimanager, zu dem rustypad passt.",
  "The height of a line, in percent of the font size. Printing uses it too.": "Die Höhe einer Zeile in Prozent der Schriftgröße. Gilt auch beim Drucken.",
+ "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "Die Statusleiste zeigt die Anzahl der Wörter im Text und in der Auswahl. Funktioniert nur bei Nur-Text- und Markdown-Dateien.",
  "The tab strip gets thinner. Icons and text stay the same size.": "Die Tableiste wird schmaler. Symbole und Text behalten ihre Größe.",
  "Theme": "Design",
  "Third-party libraries": "Bibliotheken von Drittanbietern",
@@ -355,6 +357,7 @@
  "Windows": "Windows",
  "Windows starts rustypad whenever something opens Notepad. Needs administrator rights: Windows asks for them.": "Windows startet rustypad immer, wenn etwas den Editor von Windows öffnet. Erfordert Administratorrechte: Windows fragt danach.",
  "Windows' color": "Farbe von Windows",
+ "Word count": "Wortanzahl",
  "Word wrap": "Zeilenumbruch",
  "Works out tabs or spaces, and the indent width, from each file.": "Ermittelt Tabs oder Leerzeichen und die Einrückungsbreite aus jeder Datei.",
  "Write the color as #RRGGBB, for example #F7630C.": "Farbe als #RRGGBB eingeben, zum Beispiel #F7630C.",
@@ -365,10 +368,12 @@
  "{characters} ({count} selected)": "{characters} ({count} ausgewählt)",
  "{count} characters": "{count} Zeichen",
  "{count} sheets of paper": "{count} Blatt Papier",
+ "{count} words": "{count} Wörter",
  "{current} of {total}": "{current} von {total}",
  "{name} (default)": "{name} (Standard)",
  "{name} default": "{name}-Standard",
  "{name} was changed by another program.": "{name} wurde von einem anderen Programm geändert.",
  "{page} of {count}": "{page} von {count}",
- "{total} results": "{total} Ergebnisse"
+ "{total} results": "{total} Ergebnisse",
+ "{words} ({count} selected)": "{words} ({count} ausgewählt)"
 }

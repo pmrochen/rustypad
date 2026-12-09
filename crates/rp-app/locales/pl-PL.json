@@ -1,6 +1,7 @@
 {
  "1 character": "1 znak",
  "1 sheet of paper": "1 arkusz papieru",
+ "1 word": "1 słowo",
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "Kolumna z numerami wierszy po lewej. Przy zawijaniu numerowany jest tylko pierwszy wiersz ekranowy linii.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "Delikatny pasek za wierszem z kursorem, także gdy edytor nie ma fokusu.",
  "A fast text editor with syntax highlighting": "Szybki edytor tekstu z podświetlaniem składni",
@@ -105,7 +106,7 @@
  "File": "Plik",
  "File, Edit and View under the tabs, as in Notepad.": "Plik, Edycja i Widok pod kartami, jak w Notatniku.",
  "Files and saving": "Pliki i zapisywanie",
- "Files larger than this open without highlighting, minimap and change markers, so they stay fast.": "Pliki większe niż ten rozmiar otwierają się bez podświetlania, minimapy i znaczników zmian, aby działały szybko.",
+ "Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.": "Pliki większe niż ten rozmiar otwierają się bez podświetlania, minimapy, znaczników zmian i liczenia słów, aby działały szybko.",
  "Files opened from other programs": "Pliki otwierane z innych programów",
  "Find": "Znajdź",
  "Find next": "Znajdź następny",
@@ -305,6 +306,7 @@
  "The document is too large to preview.": "Dokument jest za duży na podgląd.",
  "The fast file manager rustypad is made to go with.": "Szybki menedżer plików, do którego pasuje rustypad.",
  "The height of a line, in percent of the font size. Printing uses it too.": "Wysokość wiersza w procentach rozmiaru czcionki. Używana także przy drukowaniu.",
+ "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "Pasek stanu pokazuje liczbę słów w tekście i w zaznaczeniu. Działa tylko w plikach zwykłego tekstu i Markdown.",
  "The tab strip gets thinner. Icons and text stay the same size.": "Pasek kart staje się węższy. Ikony i tekst zachowują rozmiar.",
  "Theme": "Motyw",
  "Third-party libraries": "Biblioteki zewnętrzne",
@@ -355,6 +357,7 @@
  "Windows": "Windows",
  "Windows starts rustypad whenever something opens Notepad. Needs administrator rights: Windows asks for them.": "Windows uruchamia rustypad zawsze, gdy coś otwiera Notatnik. Wymaga uprawnień administratora: Windows o nie zapyta.",
  "Windows' color": "Kolor Windows",
+ "Word count": "Liczba słów",
  "Word wrap": "Zawijanie wierszy",
  "Works out tabs or spaces, and the indent width, from each file.": "Ustala tabulatory lub spacje i szerokość wcięcia na podstawie każdego pliku.",
  "Write the color as #RRGGBB, for example #F7630C.": "Wpisz kolor jako #RRGGBB, na przykład #F7630C.",
@@ -365,10 +368,12 @@
  "{characters} ({count} selected)": "{characters} (zaznaczono {count})",
  "{count} characters": "Znaki: {count}",
  "{count} sheets of paper": "Arkusze papieru: {count}",
+ "{count} words": "Słowa: {count}",
  "{current} of {total}": "{current} z {total}",
  "{name} (default)": "{name} (domyślna)",
  "{name} default": "Jak w {name}",
  "{name} was changed by another program.": "{name} został zmieniony przez inny program.",
  "{page} of {count}": "{page} z {count}",
- "{total} results": "Wyniki: {total}"
+ "{total} results": "Wyniki: {total}",
+ "{words} ({count} selected)": "{words} (zaznaczono {count})"
 }

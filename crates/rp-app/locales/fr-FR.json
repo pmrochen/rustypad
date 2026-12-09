@@ -1,6 +1,7 @@
 {
  "1 character": "1 caractère",
  "1 sheet of paper": "1 feuille de papier",
+ "1 word": "1 mot",
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "Une colonne de numéros de ligne à gauche. Avec le retour automatique, seule la première rangée d’une ligne est numérotée.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "Une bande discrète derrière la ligne du curseur, même quand l’éditeur n’a pas le focus.",
  "A fast text editor with syntax highlighting": "Un éditeur de texte rapide avec coloration syntaxique",
@@ -105,7 +106,7 @@
  "File": "Fichier",
  "File, Edit and View under the tabs, as in Notepad.": "Fichier, Modifier et Affichage sous les onglets, comme dans le Bloc-notes.",
  "Files and saving": "Fichiers et enregistrement",
- "Files larger than this open without highlighting, minimap and change markers, so they stay fast.": "Les fichiers plus grands s’ouvrent sans coloration, minicarte ni marqueurs de modification, pour rester rapides.",
+ "Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.": "Les fichiers plus grands s’ouvrent sans coloration, minicarte, marqueurs de modification ni nombre de mots, pour rester rapides.",
  "Files opened from other programs": "Fichiers ouverts depuis d’autres programmes",
  "Find": "Rechercher",
  "Find next": "Rechercher le suivant",
@@ -305,6 +306,7 @@
  "The document is too large to preview.": "Le document est trop volumineux pour l’aperçu.",
  "The fast file manager rustypad is made to go with.": "Le gestionnaire de fichiers rapide avec lequel rustypad est fait pour aller.",
  "The height of a line, in percent of the font size. Printing uses it too.": "La hauteur d’une ligne, en pourcentage de la taille de police. S’applique aussi à l’impression.",
+ "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "La barre d’état affiche le nombre de mots du texte et de la sélection. Fonctionne uniquement avec les fichiers texte brut et Markdown.",
  "The tab strip gets thinner. Icons and text stay the same size.": "La barre d’onglets s’affine. Les icônes et le texte gardent leur taille.",
  "Theme": "Thème",
  "Third-party libraries": "Bibliothèques tierces",
@@ -355,6 +357,7 @@
  "Windows": "Windows",
  "Windows starts rustypad whenever something opens Notepad. Needs administrator rights: Windows asks for them.": "Windows lance rustypad chaque fois que quelque chose ouvre le Bloc-notes. Nécessite des droits d’administrateur : Windows les demande.",
  "Windows' color": "Couleur de Windows",
+ "Word count": "Nombre de mots",
  "Word wrap": "Retour automatique à la ligne",
  "Works out tabs or spaces, and the indent width, from each file.": "Détermine tabulations ou espaces et la largeur du retrait d’après chaque fichier.",
  "Write the color as #RRGGBB, for example #F7630C.": "Saisissez la couleur au format #RRGGBB, par exemple #F7630C.",
@@ -365,10 +368,12 @@
  "{characters} ({count} selected)": "{characters} ({count} sélectionnés)",
  "{count} characters": "{count} caractères",
  "{count} sheets of paper": "{count} feuilles de papier",
+ "{count} words": "{count} mots",
  "{current} of {total}": "{current} sur {total}",
  "{name} (default)": "{name} (par défaut)",
  "{name} default": "Par défaut ({name})",
  "{name} was changed by another program.": "{name} a été modifié par un autre programme.",
  "{page} of {count}": "{page} sur {count}",
- "{total} results": "{total} résultats"
+ "{total} results": "{total} résultats",
+ "{words} ({count} selected)": "{words} ({count} sélectionnés)"
 }

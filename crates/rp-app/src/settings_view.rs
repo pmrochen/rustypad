@@ -1002,6 +1002,15 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
             Some(t!("Spaces and tabs are drawn as faint dots and arrows.")),
             sw("ws", p, s.show_whitespace, |s, v| s.show_whitespace = v),
         ),
+        card!(
+            p,
+            L::WholeWord,
+            t!("Word count"),
+            Some(t!(
+                "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only."
+            )),
+            sw("word-count", p, s.word_count, |s, v| s.word_count = v),
+        ),
         section(p, t!("Code")),
         card!(
             p,
@@ -1142,7 +1151,7 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
             p,
             L::Gauge,
             t!("Large files"),
-            Some(t!("Files larger than this open without highlighting, minimap and change markers, so they stay fast.")),
+            Some(t!("Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.")),
             number("large", p, s.large_file_mb, 8, 1, 1024, " MB", |s, v| s.large_file_mb = v),
         ),
     ]

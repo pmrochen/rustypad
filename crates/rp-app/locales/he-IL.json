@@ -1,6 +1,7 @@
 {
  "1 character": "תו אחד",
  "1 sheet of paper": "גיליון נייר אחד",
+ "1 word": "מילה אחת",
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "עמודה של מספרי שורות בצד. בגלישת שורות, רק השורה הראשונה המוצגת של כל שורה ממוספרת.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "פס עדין מאחורי השורה שבה נמצא הסמן, גם כשהעורך אינו במוקד.",
  "A fast text editor with syntax highlighting": "עורך טקסט מהיר עם הדגשת תחביר",
@@ -105,7 +106,7 @@
  "File": "קובץ",
  "File, Edit and View under the tabs, as in Notepad.": "קובץ, עריכה ותצוגה מתחת לכרטיסיות, כמו בפנקס הרשימות.",
  "Files and saving": "קבצים ושמירה",
- "Files larger than this open without highlighting, minimap and change markers, so they stay fast.": "קבצים גדולים מזה נפתחים ללא הדגשה, מפה מוקטנת וסימוני שינויים, כדי שיישארו מהירים.",
+ "Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.": "קבצים גדולים מזה נפתחים ללא הדגשה, מפה מוקטנת, סימוני שינויים וספירת מילים, כדי שיישארו מהירים.",
  "Files opened from other programs": "קבצים שנפתחו מתוכניות אחרות",
  "Find": "חיפוש",
  "Find next": "חיפוש הבא",
@@ -305,6 +306,7 @@
  "The document is too large to preview.": "המסמך גדול מדי לתצוגה מקדימה.",
  "The fast file manager rustypad is made to go with.": "מנהל הקבצים המהיר ש-rustypad נועד ללוות.",
  "The height of a line, in percent of the font size. Printing uses it too.": "גובה שורה, באחוזים מגודל הגופן. משמש גם בהדפסה.",
+ "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "שורת המצב מציגה את מספר המילים בטקסט ובבחירה. פועל רק בקובצי טקסט פשוט ו-Markdown.",
  "The tab strip gets thinner. Icons and text stay the same size.": "פס הכרטיסיות נעשה דק יותר. הסמלים והטקסט שומרים על גודלם.",
  "Theme": "ערכת נושא",
  "Third-party libraries": "ספריות צד שלישי",
@@ -355,6 +357,7 @@
  "Windows": "Windows",
  "Windows starts rustypad whenever something opens Notepad. Needs administrator rights: Windows asks for them.": "Windows מפעיל את rustypad בכל פעם שמשהו פותח את פנקס הרשימות. נדרשות הרשאות מנהל: Windows יבקש אותן.",
  "Windows' color": "הצבע של Windows",
+ "Word count": "ספירת מילים",
  "Word wrap": "גלישת שורות",
  "Works out tabs or spaces, and the indent width, from each file.": "קובע טאבים או רווחים ואת רוחב הכניסה לפי כל קובץ.",
  "Write the color as #RRGGBB, for example #F7630C.": "כתבו את הצבע בתבנית #RRGGBB, לדוגמה #F7630C.",
@@ -365,10 +368,12 @@
  "{characters} ({count} selected)": "{characters} ({count} נבחרו)",
  "{count} characters": "{count} תווים",
  "{count} sheets of paper": "{count} גיליונות נייר",
+ "{count} words": "{count} מילים",
  "{current} of {total}": "{current} מתוך {total}",
  "{name} (default)": "{name} (ברירת מחדל)",
  "{name} default": "ברירת המחדל של {name}",
  "{name} was changed by another program.": "{name} שונה על ידי תוכנית אחרת.",
  "{page} of {count}": "{page} מתוך {count}",
- "{total} results": "{total} תוצאות"
+ "{total} results": "{total} תוצאות",
+ "{words} ({count} selected)": "{words} ({count} נבחרו)"
 }

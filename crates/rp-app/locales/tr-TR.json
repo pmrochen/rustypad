@@ -1,6 +1,7 @@
 {
  "1 character": "1 karakter",
  "1 sheet of paper": "1 yaprak kâğıt",
+ "1 word": "1 kelime",
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "Solda satır numaraları sütunu. Sözcük kaydırmada bir satırın yalnızca ilk görünen satırı numaralanır.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "İmlecin bulunduğu satırın arkasında hafif bir şerit; düzenleyici odakta değilken de görünür.",
  "A fast text editor with syntax highlighting": "Söz dizimi vurgulamalı hızlı bir metin düzenleyici",
@@ -105,7 +106,7 @@
  "File": "Dosya",
  "File, Edit and View under the tabs, as in Notepad.": "Not Defteri'ndeki gibi sekmelerin altında Dosya, Düzen ve Görünüm.",
  "Files and saving": "Dosyalar ve kaydetme",
- "Files larger than this open without highlighting, minimap and change markers, so they stay fast.": "Bundan büyük dosyalar vurgulama, mini harita ve değişiklik işaretleri olmadan açılır; böylece hızlı kalır.",
+ "Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.": "Bundan büyük dosyalar vurgulama, mini harita, değişiklik işaretleri ve kelime sayısı olmadan açılır; böylece hızlı kalır.",
  "Files opened from other programs": "Diğer programlardan açılan dosyalar",
  "Find": "Bul",
  "Find next": "Sonrakini bul",
@@ -305,6 +306,7 @@
  "The document is too large to preview.": "Belge önizleme için fazla büyük.",
  "The fast file manager rustypad is made to go with.": "rustypad'in birlikte kullanılmak üzere yapıldığı hızlı dosya yöneticisi.",
  "The height of a line, in percent of the font size. Printing uses it too.": "Bir satırın yüksekliği, yazı tipi boyutunun yüzdesi olarak. Yazdırmada da kullanılır.",
+ "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "Durum çubuğu metindeki ve seçimdeki kelime sayısını gösterir. Yalnızca düz metin ve Markdown dosyalarında çalışır.",
  "The tab strip gets thinner. Icons and text stay the same size.": "Sekme şeridi incelir. Simgeler ve yazılar aynı boyda kalır.",
  "Theme": "Tema",
  "Third-party libraries": "Üçüncü taraf kütüphaneler",
@@ -355,6 +357,7 @@
  "Windows": "Windows",
  "Windows starts rustypad whenever something opens Notepad. Needs administrator rights: Windows asks for them.": "Bir şey Not Defteri'ni açtığında Windows rustypad'i başlatır. Yönetici hakları gerekir: Windows bunları sorar.",
  "Windows' color": "Windows'un rengi",
+ "Word count": "Kelime sayısı",
  "Word wrap": "Sözcük kaydırma",
  "Works out tabs or spaces, and the indent width, from each file.": "Her dosyadan sekme mi boşluk mu kullanıldığını ve girinti genişliğini çıkarır.",
  "Write the color as #RRGGBB, for example #F7630C.": "Rengi #RRGGBB biçiminde yazın, örneğin #F7630C.",
@@ -365,10 +368,12 @@
  "{characters} ({count} selected)": "{characters} ({count} seçili)",
  "{count} characters": "{count} karakter",
  "{count} sheets of paper": "{count} yaprak kâğıt",
+ "{count} words": "{count} kelime",
  "{current} of {total}": "{current} / {total}",
  "{name} (default)": "{name} (varsayılan)",
  "{name} default": "{name} varsayılanı",
  "{name} was changed by another program.": "{name} başka bir program tarafından değiştirildi.",
  "{page} of {count}": "{page} / {count}",
- "{total} results": "{total} sonuç"
+ "{total} results": "{total} sonuç",
+ "{words} ({count} selected)": "{words} ({count} seçili)"
 }
