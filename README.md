@@ -1,4 +1,9 @@
-<p align="center"><img src="crates/rp-app/assets/rustypad.png" width="128" alt="rustypad"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="crates/rp-app/assets/rustypad-wordmark.svg">
+    <img src="crates/rp-app/assets/rustypad-wordmark-on-light.svg" height="96" alt="rustypad">
+  </picture>
+</p>
 
 # rustypad
 

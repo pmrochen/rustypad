@@ -1622,6 +1622,26 @@ fn import_settings(cx: &mut App) {
     .detach();
 }
 
+/// The About page's top: the logo beside the name (the wordmark, as rustyfiles' About page has
+/// its own), in the theme's ink. Screen readers hear it as a picture named rustypad.
+fn about_wordmark(p: &Palette) -> Row {
+    use crate::assets::{WORDMARK, WORDMARK_HEIGHT, WORDMARK_ON_LIGHT, wordmark_aspect};
+    Row {
+        title: "rustypad".into(),
+        desc: None,
+        el: div()
+            .id("about-wordmark")
+            .role(Role::Image)
+            .aria_label("rustypad")
+            .px_1()
+            .pt_2()
+            .pb_3()
+            .child(img(if p.dark { WORDMARK } else { WORDMARK_ON_LIGHT }).h(px(WORDMARK_HEIGHT)).w(px(WORDMARK_HEIGHT * wordmark_aspect())))
+            .into_any_element(),
+        section: false,
+    }
+}
+
 fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
     let ver = crate::installer::version_full();
     let version = format!("{} {ver}", t!("Version:"));
@@ -1638,6 +1658,7 @@ fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
         ("windows-rs", "MIT / Apache-2.0"),
         ("Lucide icons", "ISC"),
         ("Cascadia Mono", "SIL OFL 1.1"),
+        ("Bricolage Grotesque", "SIL OFL 1.1"),
         ("serde, toml, similar, csv, interprocess", "MIT / Apache-2.0"),
     ]
     .iter()
@@ -1645,6 +1666,7 @@ fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
     .map(|(i, (n, l))| (n.to_string(), Some(l.to_string()), named(n, Some(l), || words(("lib", i)))))
     .collect();
     let mut v = vec![
+        about_wordmark(p),
         Row {
             title: "rustypad".into(),
             desc: Some(version.clone()),
@@ -1655,7 +1677,7 @@ fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
                         .py_3()
                         .gap_4()
                         .items_center()
-                        .child(img(crate::assets::APP_ICON).size(px(40.)))
+                        .child(Icon::new(L::FileCode).size(px(18.)).flex_shrink_0().text_color(p.text))
                         .child(
                             v_flex()
                                 .flex_1()

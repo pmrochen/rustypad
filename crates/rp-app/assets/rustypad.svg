@@ -1,5 +1,5 @@
 <!-- rustypad logo: a graphite notepad sheet with a folded corner and orange code brackets, in rustyfiles' colours
-     (body #4a4a4f→#1c1c1f / #2c2c31→#050506, accent #ffd2a6→#ff6a1a with the same glow). Source of tools/make_icon.py -->
+     (body #4a4a4f→#1c1c1f / #2c2c31→#050506, accent #ffd2a6→#ff6a1a with the same glow). Source of tools/make-icon -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <defs>
     <linearGradient id="back" x1="0" y1="0" x2="0" y2="1">

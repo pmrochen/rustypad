@@ -4135,6 +4135,7 @@ version = "0.1.0"
 dependencies = [
  "image",
  "resvg 0.46.0",
+ "rustybuzz",
 ]
 
 [[package]]
