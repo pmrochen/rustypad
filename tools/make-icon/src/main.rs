@@ -1,13 +1,43 @@
 //! `cargo run -p make-icon` — renders `crates/rp-app/assets/rustypad.svg` (and the simplified
 //! `rustypad-small.svg` for 32 px and below) into:
 //! * `rustypad.ico` (16–256 px, PNG frames), the exe's and installer's icon;
-//! * `rustypad.png` (256 px) for the README;
-//! * `splash.png`, the Velopack installer's splash (the logo on a graphite card).
+//! * `rustypad.png` (256 px), the logo alone;
+//! * `rustypad-wordmark.svg` and `rustypad-wordmark-on-light.svg`, the wordmark: the logo beside
+//!   the name, "rusty" in ink and "pad" in ember, as rustyfiles' (its `tools/make_wordmark.py`:
+//!   the same font, colours, sizes and spacing). The letters are outlines from Bricolage Grotesque
+//!   96pt SemiBold (`fonts/`, SIL OFL 1.1), so the files need no font to show. The first has the
+//!   ink for dark backgrounds (`#f2f0ec`), the second for light ones (`#1b1a1f`, rustyfiles' About
+//!   page on a light theme). The About page and the README show them;
+//! * `splash.png`, the Velopack installer's splash: the logo and the name placed as on
+//!   rustyfiles' splash (520 × 300, its dot grid, ember glow and ribbon), drawn still.
 
+use std::fmt::Write as _;
 use std::path::Path;
 
 use image::codecs::ico::{IcoEncoder, IcoFrame};
 use image::{ExtendedColorType, RgbaImage};
+use rustybuzz::ttf_parser;
+
+/// The name's ink on a dark background, and on a light one; "pad" is always ember.
+const INK: &str = "#f2f0ec";
+const INK_ON_LIGHT: &str = "#1b1a1f";
+const EMBER: &str = "#ff6a1a";
+
+/// The wordmark's measures, rustyfiles' own: the logo in a square this big, the name's size in the
+/// same units, the gap between them and the letter spacing (in ems: set a little tight).
+const LOGO_SIZE: f32 = 1000.0;
+const TEXT_SIZE: f32 = 640.0;
+const GAP: f32 = 120.0;
+const TRACKING: f32 = -0.03;
+
+/// Where the `</>` is in the logo's 1024 square: its middle is the name's x-height's middle.
+const CODE_CENTRE_Y: f32 = 568.0 / 1024.0;
+
+/// The sheets' left edge and width in the logo's 1024 square. rustyfiles' folder fills its square
+/// from side to side; the sheets leave a margin on each side, which the wordmark leaves out so that
+/// the name is as far from the logo as in rustyfiles'.
+const SHEET_X: f32 = 100.0;
+const SHEET_W: f32 = 800.0;
 
 fn render(svg: &str, size: u32) -> RgbaImage {
     let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).expect("parse svg");
@@ -21,6 +51,150 @@ fn render(svg: &str, size: u32) -> RgbaImage {
         img.as_mut()[i * 4..i * 4 + 4].copy_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
     }
     img
+}
+
+/// A glyph's outline as SVG path commands, from font units (y up) to the picture's (y down).
+struct PathPen {
+    d: String,
+    x: f32,
+    baseline: f32,
+    scale: f32,
+}
+
+impl PathPen {
+    fn pt(&self, x: f32, y: f32) -> (f32, f32) {
+        (self.x + x * self.scale, self.baseline - y * self.scale)
+    }
+}
+
+impl ttf_parser::OutlineBuilder for PathPen {
+    fn move_to(&mut self, x: f32, y: f32) {
+        let (x, y) = self.pt(x, y);
+        let _ = write!(self.d, "M{x:.1} {y:.1}");
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        let (x, y) = self.pt(x, y);
+        let _ = write!(self.d, "L{x:.1} {y:.1}");
+    }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        let ((x1, y1), (x, y)) = (self.pt(x1, y1), self.pt(x, y));
+        let _ = write!(self.d, "Q{x1:.1} {y1:.1} {x:.1} {y:.1}");
+    }
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        let ((x1, y1), (x2, y2), (x, y)) = (self.pt(x1, y1), self.pt(x2, y2), self.pt(x, y));
+        let _ = write!(self.d, "C{x1:.1} {y1:.1} {x2:.1} {y2:.1} {x:.1} {y:.1}");
+    }
+    fn close(&mut self) {
+        self.d.push('Z');
+    }
+}
+
+/// Bricolage Grotesque 96pt SemiBold, the font of rustyfiles' wordmark.
+struct Font<'a> {
+    face: rustybuzz::Face<'a>,
+}
+
+impl Font<'_> {
+    /// The x-height for this font size.
+    fn x_height(&self, size: f32) -> f32 {
+        self.face.x_height().unwrap_or(500) as f32 * size / self.face.units_per_em() as f32
+    }
+
+    /// `text` shaped (with kerning) at `size`, starting at `x` on `baseline`, `tracking` ems apart:
+    /// the path's commands and the pen's place after the last letter (tracking included).
+    fn shape(&self, text: &str, size: f32, x: f32, baseline: f32, tracking: f32) -> (String, f32) {
+        let mut buf = rustybuzz::UnicodeBuffer::new();
+        buf.push_str(text);
+        buf.guess_segment_properties();
+        let shaped = rustybuzz::shape(&self.face, &[], buf);
+        let scale = size / self.face.units_per_em() as f32;
+        let mut pen = PathPen { d: String::new(), x, baseline, scale };
+        let mut x = x;
+        for (info, pos) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
+            pen.x = x + pos.x_offset as f32 * scale;
+            pen.baseline = baseline - pos.y_offset as f32 * scale;
+            self.face.outline_glyph(ttf_parser::GlyphId(info.glyph_id as u16), &mut pen);
+            x += pos.x_advance as f32 * scale + tracking * size;
+        }
+        (pen.d, x)
+    }
+
+    /// The name, "rusty" in `ink` and "pad" in ember, as two `<path>`s; and its right edge.
+    fn name(&self, size: f32, x: f32, baseline: f32, tracking: f32, ink: &str) -> (String, f32) {
+        let (rusty, x) = self.shape("rusty", size, x, baseline, tracking);
+        let (pad, x) = self.shape("pad", size, x, baseline, tracking);
+        (format!("<path fill=\"{ink}\" d=\"{rusty}\"/>\n<path fill=\"{EMBER}\" d=\"{pad}\"/>"), x - tracking * size)
+    }
+}
+
+/// The logo's insides (from `<defs>` to the end) and its view box, to nest it in another picture.
+fn logo_body(svg: &str) -> (&str, &str) {
+    let open = svg.find("<svg").expect("<svg");
+    let view = svg[open..].split_once("viewBox=\"").and_then(|(_, r)| r.split_once('"')).map(|(v, _)| v).expect("viewBox");
+    let start = open + svg[open..].find('>').expect("<svg …>") + 1;
+    let end = svg.rfind("</svg>").expect("</svg>");
+    (svg[start..end].trim(), view)
+}
+
+/// The wordmark: the logo `LOGO_SIZE` tall (without its side margins), the name beside it.
+fn wordmark(font: &Font, logo: &str, ink: &str) -> String {
+    let (body, view) = logo_body(logo);
+    assert_eq!(view, "0 0 1024 1024", "SHEET_X and SHEET_W are in this square");
+    let logo_w = LOGO_SIZE * SHEET_W / 1024.0;
+    // the name's x-height is centred on the `</>`, as rustyfiles' is on the folder's body
+    let baseline = LOGO_SIZE * CODE_CENTRE_Y + font.x_height(TEXT_SIZE) / 2.0;
+    let (name, right) = font.name(TEXT_SIZE, logo_w + GAP, baseline, TRACKING, ink);
+    format!(
+        "<!-- rustypad wordmark: the logo and the name, letters as outlines (Bricolage Grotesque, SIL OFL 1.1, see \
+         tools/make-icon/fonts/OFL.txt). Made by tools/make-icon. -->\n\
+         <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {right:.1} {LOGO_SIZE:.0}\">\n\
+         <svg x=\"0\" y=\"0\" width=\"{logo_w:.1}\" height=\"{LOGO_SIZE:.0}\" viewBox=\"{SHEET_X} 0 {SHEET_W} 1024\">\n{body}\n</svg>\n{name}\n</svg>\n"
+    )
+}
+
+/// The installer's splash, laid out as rustyfiles' (`tools/splash/scene.html`): 520 × 300 on black
+/// with a faint dot grid, the logo 172 px tall centred at (150, 146) with an ember glow, an ember
+/// ribbon sweeping behind it, and the name at x 268 in 50 px Bricolage, on a dark halo where it
+/// crosses the ribbon.
+fn splash(font: &Font, logo: &str) -> String {
+    const W: f32 = 520.0;
+    const H: f32 = 300.0;
+    const LOGO_X: f32 = 150.0;
+    const LOGO_Y: f32 = 146.0;
+    const LOGO_PX: f32 = 172.0;
+    const NAME_X: f32 = 268.0;
+    const NAME_PX: f32 = 50.0;
+    let (body, view) = logo_body(logo);
+    let (top, left) = (LOGO_Y - LOGO_PX / 2.0, LOGO_X - LOGO_PX / 2.0);
+    // rustyfiles' splash sets the name 1 px tight; its baseline follows the wordmark's rule
+    let baseline = (top + LOGO_PX * CODE_CENTRE_Y + font.x_height(NAME_PX) / 2.0).round();
+    let (name, _) = font.name(NAME_PX, NAME_X, baseline, -1.0 / NAME_PX, INK);
+    let (halo, _) = font.name(NAME_PX, NAME_X, baseline, -1.0 / NAME_PX, "#000");
+    let halo = halo.replace(&format!("fill=\"{EMBER}\""), "fill=\"#000\"");
+    let mut dots = String::new();
+    for y in (0..).map(|i| 6.0 + i as f32 * 18.0).take_while(|y| *y < H) {
+        for x in (0..).map(|i| 8.0 + i as f32 * 18.0).take_while(|x| *x < W) {
+            let _ = write!(dots, "<circle cx=\"{x}\" cy=\"{y}\" r=\"0.8\"/>");
+        }
+    }
+    let ribbon = "M-10 241C60 233 120 222 170 196S260 150 320 128S440 82 530 66";
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}">
+  <defs>
+    <radialGradient id="sp-glow" cx="{LOGO_X}" cy="{LOGO_Y}" r="150" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="{EMBER}" stop-opacity="0.26"/><stop offset="1" stop-color="{EMBER}" stop-opacity="0"/></radialGradient>
+    <filter id="sp-soft" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>
+    <filter id="sp-halo" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="8"/></filter>
+  </defs>
+  <rect width="{W}" height="{H}" fill="#000"/>
+  <g fill="#2a2a2e">{dots}</g>
+  <rect width="{W}" height="{H}" fill="url(#sp-glow)"/>
+  <path d="{ribbon}" fill="none" stroke="{EMBER}" stroke-width="6" stroke-opacity="0.55" filter="url(#sp-soft)"/>
+  <path d="{ribbon}" fill="none" stroke="#ffb070" stroke-width="1.6"/>
+  <svg x="{left}" y="{top}" width="{LOGO_PX}" height="{LOGO_PX}" viewBox="{view}">{body}</svg>
+  <g filter="url(#sp-halo)" opacity="0.95">{halo}{halo}{halo}</g>
+  {name}
+</svg>"##
+    )
 }
 
 fn main() {
@@ -39,21 +213,16 @@ fn main() {
     IcoEncoder::new(ico).encode_images(&frames).expect("write ico");
     render(&big, 256).save(dir.join("rustypad.png")).expect("png");
 
-    // the installer's splash: the logo on a rounded graphite card, rustyfiles' splash colours
-    let (w, h) = (480u32, 300u32);
-    let logo = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}">
-  <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c2c31"/><stop offset="1" stop-color="#0d0d0f"/></linearGradient>
-  <radialGradient id="glow" cx="240" cy="150" r="170" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ff6a1a" stop-opacity="0.22"/><stop offset="1" stop-color="#ff6a1a" stop-opacity="0"/></radialGradient></defs>
-  <rect width="{w}" height="{h}" rx="18" fill="url(#bg)"/><rect width="{w}" height="{h}" rx="18" fill="url(#glow)"/>
-  <g transform="translate(160 70) scale(0.15625)">{inner}</g>
-</svg>"##,
-        inner =
-            big.split_once("<defs>").map(|(_, rest)| format!("<defs>{}", rest.trim_end().trim_end_matches("</svg>"))).unwrap_or_default()
-    );
-    let tree = resvg::usvg::Tree::from_str(&logo, &resvg::usvg::Options::default()).expect("splash svg");
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h).expect("pixmap");
+    let font_data = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts/BricolageGrotesque96pt-SemiBold.otf")).expect("font");
+    let font = Font { face: rustybuzz::Face::from_slice(&font_data, 0).expect("parse font") };
+    std::fs::write(dir.join("rustypad-wordmark.svg"), wordmark(&font, &big, INK)).expect("wordmark");
+    std::fs::write(dir.join("rustypad-wordmark-on-light.svg"), wordmark(&font, &big, INK_ON_LIGHT)).expect("wordmark");
+
+    let splash = splash(&font, &big);
+    let tree = resvg::usvg::Tree::from_str(&splash, &resvg::usvg::Options::default()).expect("splash svg");
+    let size = tree.size().to_int_size();
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(size.width(), size.height()).expect("pixmap");
     resvg::render(&tree, resvg::tiny_skia::Transform::identity(), &mut pixmap.as_mut());
     pixmap.save_png(dir.join("splash.png")).expect("splash");
-    println!("wrote rustypad.ico, rustypad.png and splash.png in {}", dir.display());
+    println!("wrote rustypad.ico, rustypad.png, rustypad-wordmark(-on-light).svg and splash.png in {}", dir.display());
 }

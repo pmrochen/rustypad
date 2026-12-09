@@ -1,6 +1,6 @@
 [package]
 name = "make-icon"
-description = "Renders rustypad's logo SVGs into the app icon (.ico), PNGs and the installer splash"
+description = "Renders rustypad's logo SVGs into the app icon (.ico), PNGs, the wordmark and the installer splash"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
@@ -9,3 +9,5 @@ publish = false
 [dependencies]
 resvg = { version = "0.46", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "ico"] }
+# the wordmark's letters: shaping (kerning) and the glyphs' outlines, from fonts/ (the same version the app's tree has)
+rustybuzz = "0.20"

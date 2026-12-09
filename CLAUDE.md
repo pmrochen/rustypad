@@ -41,6 +41,7 @@ Notepad and like rustyfiles**.
 | Replacing Notepad | opt-in, both ways: per-user file associations (HKCU) **and** an IFEO `notepad.exe` redirect (elevated helper); both off by default |
 | rustyfiles companion | same look & settings layout; CLI/single-instance hooks so rustyfiles can use rustypad as its editor; "Open containing folder" opens the folder in rustyfiles when it is installed (`rustyfiles.exe --select <file>`: a new tab, the file selected), else Explorer; same Velopack/update/About setup. No "Match rustyfiles" option: rustypad never reads rustyfiles' settings (removed at the owner's request) |
 | App icon | graphite notepad sheet with orange `</>` brackets, rustyfiles' palette (`#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) |
+| Wordmark | the icon beside the name, made like rustyfiles' (`tools/make_wordmark.py` there): its font (Bricolage Grotesque 96pt SemiBold), sizes and colours, "rusty" in ink and "pad" in ember. At the top of About, on the installer splash (placed as rustyfiles' splash) and in the README |
 | Defaults | system theme and language; Cascadia Mono; word wrap on; line numbers on; minimap off; Auto Save off; recovery of unsaved text on |
 | Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; code files are checked in comments and strings only. Ports: NSSpellChecker (macOS), Hunspell (Linux) |
 | Versions | below 1.0.0 until the owner decides otherwise (start: 0.1.0) |
@@ -91,10 +92,13 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/installer.rs    Velopack: hooks, periodic checks, restart to update (same model as rustyfiles)
   src/single_instance.rs, background.rs, actions.rs, assets.rs
   locales/            <code>.json ({"English": "translation"}), _source.json (all keys)
-  assets/             rustypad.svg (+ -small.svg), generated .ico/.png/splash.png
+  assets/             rustypad.svg (+ -small.svg), generated .ico/.png/splash.png and the wordmark
+                      (rustypad-wordmark.svg for dark backgrounds, -on-light.svg; About and the README)
 vendor/          temporary patched copies of crates.io crates (velopack, accesskit_windows), see each
                  VENDORED.md and "Vendored crates" below
-tools/make-icon  renders the SVGs into rustypad.ico, rustypad.png and splash.png
+tools/make-icon  renders the SVGs into rustypad.ico, rustypad.png and splash.png, and writes the wordmark
+                 (the logo beside the name, as rustyfiles': Bricolage Grotesque 96pt SemiBold as outlines,
+                 "rusty" #f2f0ec / #1b1a1f, "pad" #ff6a1a; the font is in tools/make-icon/fonts, OFL)
 scripts/         i18n_source.py, i18n_check.py, i18n_merge.py
 ```
 
