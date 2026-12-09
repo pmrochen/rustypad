@@ -106,7 +106,7 @@
  "File": "File",
  "File, Edit and View under the tabs, as in Notepad.": "File, Modifica e Visualizza sotto le schede, come nel Blocco note.",
  "Files and saving": "File e salvataggio",
- "Files larger than this open without highlighting, minimap and change markers, so they stay fast.": "I file più grandi si aprono senza evidenziazione, minimappa e indicatori delle modifiche, per restare veloci.",
+ "Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.": "I file più grandi si aprono senza evidenziazione, minimappa, indicatori delle modifiche e conteggio parole, per restare veloci.",
  "Files opened from other programs": "File aperti da altri programmi",
  "Find": "Trova",
  "Find next": "Trova successivo",
@@ -306,6 +306,7 @@
  "The document is too large to preview.": "Il documento è troppo grande per l’anteprima.",
  "The fast file manager rustypad is made to go with.": "Il gestore di file veloce con cui rustypad è fatto per andare.",
  "The height of a line, in percent of the font size. Printing uses it too.": "L’altezza di una riga, in percentuale della dimensione del carattere. Vale anche per la stampa.",
+ "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "La barra di stato mostra il numero di parole del testo e della selezione. Funziona solo con file di testo normale e Markdown.",
  "The tab strip gets thinner. Icons and text stay the same size.": "La barra delle schede diventa più sottile. Icone e testo mantengono le dimensioni.",
  "Theme": "Tema",
  "Third-party libraries": "Librerie di terze parti",
@@ -356,6 +357,7 @@
  "Windows": "Windows",
  "Windows starts rustypad whenever something opens Notepad. Needs administrator rights: Windows asks for them.": "Windows avvia rustypad ogni volta che qualcosa apre il Blocco note. Servono i diritti di amministratore: Windows li chiederà.",
  "Windows' color": "Colore di Windows",
+ "Word count": "Conteggio parole",
  "Word wrap": "A capo automatico",
  "Works out tabs or spaces, and the indent width, from each file.": "Determina tabulazioni o spazi e la larghezza del rientro da ogni file.",
  "Write the color as #RRGGBB, for example #F7630C.": "Scrivi il colore come #RRGGBB, ad esempio #F7630C.",
@@ -372,5 +374,6 @@
  "{name} default": "Predefinito di {name}",
  "{name} was changed by another program.": "{name} è stato modificato da un altro programma.",
  "{page} of {count}": "{page} di {count}",
- "{total} results": "{total} risultati"
+ "{total} results": "{total} risultati",
+ "{words} ({count} selected)": "{words} ({count} selezionate)"
 }

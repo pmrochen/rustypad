@@ -222,8 +222,11 @@ pub struct Settings {
     pub auto_correct: bool,
     /// The dictionary's language tag ("pl-PL"); empty: the UI language when the system has it.
     pub spell_language: String,
-    /// Documents larger than this (MB) open without highlighting, minimap and markers.
+    /// Documents larger than this (MB) open without highlighting, minimap, markers and word count.
     pub large_file_mb: u32,
+    /// Words in the status bar (the whole text and the selection), for plain text and Markdown
+    /// only. Off by default: counting a large text costs time, even off the UI thread.
+    pub word_count: bool,
 
     // ---------------------------------------------------------------- Files
     pub default_encoding: TextEncoding,
@@ -306,6 +309,7 @@ impl Default for Settings {
             smart_indent: true,
             scroll_beyond_last_line: false,
             large_file_mb: 32,
+            word_count: false,
             spell_check: false,
             auto_correct: false,
             spell_language: String::new(),

@@ -106,7 +106,7 @@
  "File": "파일",
  "File, Edit and View under the tabs, as in Notepad.": "메모장처럼 탭 아래에 파일, 편집, 보기를 표시합니다.",
  "Files and saving": "파일 및 저장",
- "Files larger than this open without highlighting, minimap and change markers, so they stay fast.": "이보다 큰 파일은 빠르게 유지되도록 강조, 미니맵, 변경 표시 없이 엽니다.",
+ "Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.": "이보다 큰 파일은 빠르게 유지되도록 강조, 미니맵, 변경 표시, 단어 수 없이 엽니다.",
  "Files opened from other programs": "다른 프로그램에서 연 파일",
  "Find": "찾기",
  "Find next": "다음 찾기",
@@ -306,6 +306,7 @@
  "The document is too large to preview.": "문서가 너무 커서 미리 볼 수 없습니다.",
  "The fast file manager rustypad is made to go with.": "rustypad와 함께 쓰도록 만든 빠른 파일 관리자.",
  "The height of a line, in percent of the font size. Printing uses it too.": "글꼴 크기에 대한 백분율로 나타낸 줄 높이입니다. 인쇄에도 적용됩니다.",
+ "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "상태 표시줄에 텍스트와 선택 영역의 단어 수를 표시합니다. 일반 텍스트와 Markdown 파일에서만 작동합니다.",
  "The tab strip gets thinner. Icons and text stay the same size.": "탭 줄이 얇아집니다. 아이콘과 글자 크기는 그대로입니다.",
  "Theme": "테마",
  "Third-party libraries": "타사 라이브러리",
@@ -356,6 +357,7 @@
  "Windows": "Windows",
  "Windows starts rustypad whenever something opens Notepad. Needs administrator rights: Windows asks for them.": "무언가가 메모장을 열 때마다 Windows가 rustypad를 시작합니다. 관리자 권한이 필요하며 Windows가 권한을 요청합니다.",
  "Windows' color": "Windows 색",
+ "Word count": "단어 수",
  "Word wrap": "자동 줄 바꿈",
  "Works out tabs or spaces, and the indent width, from each file.": "각 파일에서 탭인지 공백인지, 그리고 들여쓰기 너비를 알아냅니다.",
  "Write the color as #RRGGBB, for example #F7630C.": "색을 #RRGGBB 형식으로 입력하세요(예: #F7630C).",
@@ -372,5 +374,6 @@
  "{name} default": "{name} 기본값",
  "{name} was changed by another program.": "다른 프로그램이 {name}을(를) 변경했습니다.",
  "{page} of {count}": "{page} / {count}",
- "{total} results": "결과 {total}개"
+ "{total} results": "결과 {total}개",
+ "{words} ({count} selected)": "{words}({count}단어 선택됨)"
 }

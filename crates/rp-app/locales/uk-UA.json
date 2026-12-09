@@ -106,7 +106,7 @@
  "File": "Файл",
  "File, Edit and View under the tabs, as in Notepad.": "Файл, Редагування та Вигляд під вкладками, як у Блокноті.",
  "Files and saving": "Файли й збереження",
- "Files larger than this open without highlighting, minimap and change markers, so they stay fast.": "Файли, більші за цей розмір, відкриваються без підсвічування, мінікарти й маркерів змін, щоб працювати швидко.",
+ "Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.": "Файли, більші за цей розмір, відкриваються без підсвічування, мінікарти, маркерів змін і підрахунку слів, щоб працювати швидко.",
  "Files opened from other programs": "Файли, відкриті з інших програм",
  "Find": "Знайти",
  "Find next": "Знайти далі",
@@ -306,6 +306,7 @@
  "The document is too large to preview.": "Документ завеликий для попереднього перегляду.",
  "The fast file manager rustypad is made to go with.": "Швидкий файловий менеджер, разом із яким задумано rustypad.",
  "The height of a line, in percent of the font size. Printing uses it too.": "Висота рядка у відсотках від розміру шрифту. Використовується й під час друку.",
+ "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "Рядок стану показує кількість слів у тексті та у виділенні. Працює лише з файлами звичайного тексту й Markdown.",
  "The tab strip gets thinner. Icons and text stay the same size.": "Смуга вкладок стає тоншою. Значки й текст зберігають розмір.",
  "Theme": "Тема",
  "Third-party libraries": "Сторонні бібліотеки",
@@ -356,6 +357,7 @@
  "Windows": "Windows",
  "Windows starts rustypad whenever something opens Notepad. Needs administrator rights: Windows asks for them.": "Windows запускає rustypad щоразу, коли щось відкриває Блокнот. Потрібні права адміністратора: Windows їх запитає.",
  "Windows' color": "Колір Windows",
+ "Word count": "Кількість слів",
  "Word wrap": "Перенесення за словами",
  "Works out tabs or spaces, and the indent width, from each file.": "Визначає табуляції чи пробіли та ширину відступу за кожним файлом.",
  "Write the color as #RRGGBB, for example #F7630C.": "Укажіть колір як #RRGGBB, наприклад #F7630C.",
@@ -372,5 +374,6 @@
  "{name} default": "Як у {name}",
  "{name} was changed by another program.": "{name} змінено іншою програмою.",
  "{page} of {count}": "{page} з {count}",
- "{total} results": "Результатів: {total}"
+ "{total} results": "Результатів: {total}",
+ "{words} ({count} selected)": "{words} (вибрано: {count})"
 }

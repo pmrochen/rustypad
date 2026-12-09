@@ -106,7 +106,7 @@
  "File": "Файл",
  "File, Edit and View under the tabs, as in Notepad.": "Файл, Правка и Вид под вкладками, как в Блокноте.",
  "Files and saving": "Файлы и сохранение",
- "Files larger than this open without highlighting, minimap and change markers, so they stay fast.": "Файлы больше этого размера открываются без подсветки, миникарты и маркеров изменений, чтобы работать быстро.",
+ "Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.": "Файлы больше этого размера открываются без подсветки, миникарты, маркеров изменений и подсчёта слов, чтобы работать быстро.",
  "Files opened from other programs": "Файлы, открытые из других программ",
  "Find": "Найти",
  "Find next": "Найти далее",
@@ -306,6 +306,7 @@
  "The document is too large to preview.": "Документ слишком велик для предпросмотра.",
  "The fast file manager rustypad is made to go with.": "Быстрый файловый менеджер, вместе с которым задуман rustypad.",
  "The height of a line, in percent of the font size. Printing uses it too.": "Высота строки в процентах от размера шрифта. Используется и при печати.",
+ "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "Строка состояния показывает число слов в тексте и в выделении. Работает только с файлами обычного текста и Markdown.",
  "The tab strip gets thinner. Icons and text stay the same size.": "Полоса вкладок становится тоньше. Значки и текст сохраняют размер.",
  "Theme": "Тема",
  "Third-party libraries": "Сторонние библиотеки",
@@ -356,6 +357,7 @@
  "Windows": "Windows",
  "Windows starts rustypad whenever something opens Notepad. Needs administrator rights: Windows asks for them.": "Windows запускает rustypad всякий раз, когда что-то открывает Блокнот. Нужны права администратора: Windows их запросит.",
  "Windows' color": "Цвет Windows",
+ "Word count": "Число слов",
  "Word wrap": "Перенос по словам",
  "Works out tabs or spaces, and the indent width, from each file.": "Определяет табуляции или пробелы и ширину отступа по каждому файлу.",
  "Write the color as #RRGGBB, for example #F7630C.": "Укажите цвет как #RRGGBB, например #F7630C.",
@@ -372,5 +374,6 @@
  "{name} default": "Как в {name}",
  "{name} was changed by another program.": "{name} изменён другой программой.",
  "{page} of {count}": "{page} из {count}",
- "{total} results": "Результатов: {total}"
+ "{total} results": "Результатов: {total}",
+ "{words} ({count} selected)": "{words} (выделено: {count})"
 }

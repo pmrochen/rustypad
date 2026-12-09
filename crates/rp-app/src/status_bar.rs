@@ -34,9 +34,13 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
     let zoom = crate::settings::get(cx).zoom;
     let (eol, enc, lang, lossy, conflict) = (d.eol, d.encoding, d.language.clone(), d.lossy, d.conflict);
     // (counted by the document when the text changes, not here on every frame)
-    let words = d
-        .word_count
-        .map(|n| if n == 1 { t!("1 word").to_string() } else { crate::i18n::tf("{count} words", &[("count", &n.to_string())]) });
+    let words = d.word_count.map(|n| {
+        let words = if n == 1 { t!("1 word").to_string() } else { crate::i18n::tf("{count} words", &[("count", &n.to_string())]) };
+        match d.selection_words {
+            Some(selected) => crate::i18n::tf("{words} ({count} selected)", &[("words", &words), ("count", &selected.to_string())]),
+            None => words,
+        }
+    });
     let indent = if d.indent_tabs {
         crate::i18n::tf("Tab size: {size}", &[("size", &d.indent_width.to_string())])
     } else {

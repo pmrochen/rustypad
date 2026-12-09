@@ -106,7 +106,7 @@
  "File": "檔案",
  "File, Edit and View under the tabs, as in Notepad.": "像記事本一樣，在索引標籤下方顯示檔案、編輯和檢視。",
  "Files and saving": "檔案與儲存",
- "Files larger than this open without highlighting, minimap and change markers, so they stay fast.": "大於此大小的檔案開啟時不使用醒目提示、迷你地圖與變更標記，以維持快速。",
+ "Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.": "大於此大小的檔案開啟時不使用醒目提示、迷你地圖、變更標記與字數統計，以維持快速。",
  "Files opened from other programs": "從其他程式開啟的檔案",
  "Find": "尋找",
  "Find next": "找下一個",
@@ -306,6 +306,7 @@
  "The document is too large to preview.": "文件太大，無法預覽。",
  "The fast file manager rustypad is made to go with.": "與 rustypad 搭配使用的快速檔案管理員。",
  "The height of a line, in percent of the font size. Printing uses it too.": "行的高度，以字型大小的百分比表示。列印時也會使用。",
+ "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "狀態列會顯示文字與選取範圍中的字數。僅適用於純文字和 Markdown 檔案。",
  "The tab strip gets thinner. Icons and text stay the same size.": "索引標籤列會變窄。圖示和文字大小不變。",
  "Theme": "佈景主題",
  "Third-party libraries": "第三方程式庫",
@@ -356,6 +357,7 @@
  "Windows": "Windows",
  "Windows starts rustypad whenever something opens Notepad. Needs administrator rights: Windows asks for them.": "每當有程式開啟記事本時，Windows 都會啟動 rustypad。需要系統管理員權限：Windows 會要求權限。",
  "Windows' color": "Windows 色彩",
+ "Word count": "字數統計",
  "Word wrap": "自動換行",
  "Works out tabs or spaces, and the indent width, from each file.": "依每個檔案判斷使用定位字元或空格，以及縮排寬度。",
  "Write the color as #RRGGBB, for example #F7630C.": "請以 #RRGGBB 格式輸入色彩，例如 #F7630C。",
@@ -372,5 +374,6 @@
  "{name} default": "{name} 預設值",
  "{name} was changed by another program.": "{name} 已被其他程式變更。",
  "{page} of {count}": "{page} / {count}",
- "{total} results": "{total} 個結果"
+ "{total} results": "{total} 個結果",
+ "{words} ({count} selected)": "{words} (已選取 {count} 個)"
 }

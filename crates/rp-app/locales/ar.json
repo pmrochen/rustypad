@@ -106,7 +106,7 @@
  "File": "ملف",
  "File, Edit and View under the tabs, as in Notepad.": "ملف وتحرير وعرض أسفل علامات التبويب، كما في المفكرة.",
  "Files and saving": "الملفات والحفظ",
- "Files larger than this open without highlighting, minimap and change markers, so they stay fast.": "تُفتح الملفات الأكبر من هذا الحجم دون تمييز وخريطة مصغّرة وعلامات تغيير، لتبقى سريعة.",
+ "Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.": "تُفتح الملفات الأكبر من هذا الحجم دون تمييز وخريطة مصغّرة وعلامات تغيير وعدّ للكلمات، لتبقى سريعة.",
  "Files opened from other programs": "الملفات المفتوحة من برامج أخرى",
  "Find": "بحث",
  "Find next": "البحث عن التالي",
@@ -306,6 +306,7 @@
  "The document is too large to preview.": "المستند أكبر من أن تتم معاينته.",
  "The fast file manager rustypad is made to go with.": "مدير الملفات السريع الذي صُمّم rustypad ليرافقه.",
  "The height of a line, in percent of the font size. Printing uses it too.": "ارتفاع السطر كنسبة مئوية من حجم الخط. يُستخدم أيضًا عند الطباعة.",
+ "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "يعرض شريط الحالة عدد الكلمات في النص وفي التحديد. يعمل مع ملفات النص العادي وMarkdown فقط.",
  "The tab strip gets thinner. Icons and text stay the same size.": "يصبح شريط علامات التبويب أرفع. تبقى الأيقونات والنص بالحجم نفسه.",
  "Theme": "السمة",
  "Third-party libraries": "مكتبات الجهات الخارجية",
@@ -356,6 +357,7 @@
  "Windows": "Windows",
  "Windows starts rustypad whenever something opens Notepad. Needs administrator rights: Windows asks for them.": "يشغّل Windows برنامج rustypad كلما فتح شيء ما المفكرة. يتطلب صلاحيات المسؤول: سيطلبها Windows.",
  "Windows' color": "لون Windows",
+ "Word count": "عدد الكلمات",
  "Word wrap": "التفاف الأسطر",
  "Works out tabs or spaces, and the indent width, from each file.": "يحدد استخدام علامات الجدولة أو المسافات وعرض المسافة البادئة من كل ملف.",
  "Write the color as #RRGGBB, for example #F7630C.": "اكتب اللون بصيغة #RRGGBB، مثل #F7630C.",
@@ -372,5 +374,6 @@
  "{name} default": "افتراضي {name}",
  "{name} was changed by another program.": "غيّر برنامج آخر {name}.",
  "{page} of {count}": "{page} من {count}",
- "{total} results": "{total} من النتائج"
+ "{total} results": "{total} من النتائج",
+ "{words} ({count} selected)": "{words} (تم تحديد {count})"
 }

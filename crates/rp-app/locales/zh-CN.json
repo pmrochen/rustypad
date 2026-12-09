@@ -106,7 +106,7 @@
  "File": "文件",
  "File, Edit and View under the tabs, as in Notepad.": "像记事本一样，在标签页下方显示文件、编辑和查看。",
  "Files and saving": "文件和保存",
- "Files larger than this open without highlighting, minimap and change markers, so they stay fast.": "大于此大小的文件打开时不使用高亮、小地图和更改标记，以保持快速。",
+ "Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.": "大于此大小的文件打开时不使用高亮、小地图、更改标记和字数统计，以保持快速。",
  "Files opened from other programs": "从其他程序打开的文件",
  "Find": "查找",
  "Find next": "查找下一个",
@@ -306,6 +306,7 @@
  "The document is too large to preview.": "文档太大，无法预览。",
  "The fast file manager rustypad is made to go with.": "与 rustypad 搭配使用的快速文件管理器。",
  "The height of a line, in percent of the font size. Printing uses it too.": "行的高度，以字号的百分比表示。打印时也会使用。",
+ "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "状态栏显示文本和所选内容中的字数。仅适用于纯文本和 Markdown 文件。",
  "The tab strip gets thinner. Icons and text stay the same size.": "标签栏变窄。图标和文字大小不变。",
  "Theme": "主题",
  "Third-party libraries": "第三方库",
@@ -356,6 +357,7 @@
  "Windows": "Windows",
  "Windows starts rustypad whenever something opens Notepad. Needs administrator rights: Windows asks for them.": "每当有程序打开记事本时，Windows 都会启动 rustypad。需要管理员权限：Windows 会请求权限。",
  "Windows' color": "Windows 颜色",
+ "Word count": "字数统计",
  "Word wrap": "自动换行",
  "Works out tabs or spaces, and the indent width, from each file.": "根据每个文件判断使用制表符还是空格，以及缩进宽度。",
  "Write the color as #RRGGBB, for example #F7630C.": "请按 #RRGGBB 格式输入颜色，例如 #F7630C。",
@@ -372,5 +374,6 @@
  "{name} default": "{name} 默认值",
  "{name} was changed by another program.": "{name} 已被其他程序更改。",
  "{page} of {count}": "{page} / {count}",
- "{total} results": "{total} 个结果"
+ "{total} results": "{total} 个结果",
+ "{words} ({count} selected)": "{words}（已选择 {count} 个）"
 }

@@ -106,7 +106,7 @@
  "File": "Arquivo",
  "File, Edit and View under the tabs, as in Notepad.": "Arquivo, Editar e Exibir abaixo das guias, como no Bloco de Notas.",
  "Files and saving": "Arquivos e salvamento",
- "Files larger than this open without highlighting, minimap and change markers, so they stay fast.": "Arquivos maiores que isso abrem sem realce, minimapa e marcadores de alteração, para continuarem rápidos.",
+ "Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.": "Arquivos maiores que isso abrem sem realce, minimapa, marcadores de alteração e contagem de palavras, para continuarem rápidos.",
  "Files opened from other programs": "Arquivos abertos por outros programas",
  "Find": "Localizar",
  "Find next": "Localizar próxima",
@@ -306,6 +306,7 @@
  "The document is too large to preview.": "O documento é grande demais para visualizar.",
  "The fast file manager rustypad is made to go with.": "O gerenciador de arquivos rápido com o qual o rustypad foi feito para combinar.",
  "The height of a line, in percent of the font size. Printing uses it too.": "A altura de uma linha, em porcentagem do tamanho da fonte. Também vale para a impressão.",
+ "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "A barra de status mostra o número de palavras do texto e da seleção. Funciona apenas em arquivos de texto simples e Markdown.",
  "The tab strip gets thinner. Icons and text stay the same size.": "A faixa de guias fica mais fina. Ícones e texto mantêm o tamanho.",
  "Theme": "Tema",
  "Third-party libraries": "Bibliotecas de terceiros",
@@ -356,6 +357,7 @@
  "Windows": "Windows",
  "Windows starts rustypad whenever something opens Notepad. Needs administrator rights: Windows asks for them.": "O Windows inicia o rustypad sempre que algo abre o Bloco de Notas. Requer direitos de administrador: o Windows vai pedi-los.",
  "Windows' color": "Cor do Windows",
+ "Word count": "Contagem de palavras",
  "Word wrap": "Quebra automática de linha",
  "Works out tabs or spaces, and the indent width, from each file.": "Descobre tabulações ou espaços, e a largura do recuo, a partir de cada arquivo.",
  "Write the color as #RRGGBB, for example #F7630C.": "Digite a cor como #RRGGBB, por exemplo #F7630C.",
@@ -372,5 +374,6 @@
  "{name} default": "Padrão do {name}",
  "{name} was changed by another program.": "{name} foi alterado por outro programa.",
  "{page} of {count}": "{page} de {count}",
- "{total} results": "{total} resultados"
+ "{total} results": "{total} resultados",
+ "{words} ({count} selected)": "{words} ({count} selecionadas)"
 }

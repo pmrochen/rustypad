@@ -106,7 +106,7 @@
  "File": "ファイル",
  "File, Edit and View under the tabs, as in Notepad.": "メモ帳のように、タブの下に [ファイル]、[編集]、[表示] を表示します。",
  "Files and saving": "ファイルと保存",
- "Files larger than this open without highlighting, minimap and change markers, so they stay fast.": "これより大きいファイルは、速さを保つためにハイライト、ミニマップ、変更マーカーなしで開きます。",
+ "Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.": "これより大きいファイルは、速さを保つためにハイライト、ミニマップ、変更マーカー、単語数なしで開きます。",
  "Files opened from other programs": "他のプログラムから開いたファイル",
  "Find": "検索",
  "Find next": "次を検索",
@@ -306,6 +306,7 @@
  "The document is too large to preview.": "ドキュメントが大きすぎてプレビューできません。",
  "The fast file manager rustypad is made to go with.": "rustypad と組み合わせて使う高速ファイル マネージャー。",
  "The height of a line, in percent of the font size. Printing uses it too.": "1 行の高さ (フォント サイズに対するパーセント)。印刷にも使われます。",
+ "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "ステータス バーに、テキスト全体と選択範囲の単語数を表示します。プレーン テキストと Markdown のファイルでのみ機能します。",
  "The tab strip gets thinner. Icons and text stay the same size.": "タブ バーが細くなります。アイコンと文字の大きさは変わりません。",
  "Theme": "テーマ",
  "Third-party libraries": "サードパーティ ライブラリ",
@@ -356,6 +357,7 @@
  "Windows": "Windows",
  "Windows starts rustypad whenever something opens Notepad. Needs administrator rights: Windows asks for them.": "何かがメモ帳を開くと、Windows が代わりに rustypad を起動します。管理者権限が必要です: Windows が確認します。",
  "Windows' color": "Windows の色",
+ "Word count": "単語数",
  "Word wrap": "右端で折り返す",
  "Works out tabs or spaces, and the indent width, from each file.": "各ファイルからタブかスペースか、そしてインデント幅を判断します。",
  "Write the color as #RRGGBB, for example #F7630C.": "色を #RRGGBB の形式で入力してください (例: #F7630C)。",
@@ -372,5 +374,6 @@
  "{name} default": "{name} の既定値",
  "{name} was changed by another program.": "{name} は別のプログラムによって変更されました。",
  "{page} of {count}": "{page} / {count}",
- "{total} results": "{total} 件"
+ "{total} results": "{total} 件",
+ "{words} ({count} selected)": "{words} ({count} 語選択)"
 }

@@ -106,7 +106,7 @@
  "File",
  "File, Edit and View under the tabs, as in Notepad.",
  "Files and saving",
- "Files larger than this open without highlighting, minimap and change markers, so they stay fast.",
+ "Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.",
  "Files opened from other programs",
  "Find",
  "Find next",
@@ -306,6 +306,7 @@
  "The document is too large to preview.",
  "The fast file manager rustypad is made to go with.",
  "The height of a line, in percent of the font size. Printing uses it too.",
+ "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.",
  "The tab strip gets thinner. Icons and text stay the same size.",
  "Theme",
  "Third-party libraries",
@@ -356,6 +357,7 @@
  "Windows",
  "Windows starts rustypad whenever something opens Notepad. Needs administrator rights: Windows asks for them.",
  "Windows' color",
+ "Word count",
  "Word wrap",
  "Works out tabs or spaces, and the indent width, from each file.",
  "Write the color as #RRGGBB, for example #F7630C.",
@@ -372,5 +374,6 @@
  "{name} default",
  "{name} was changed by another program.",
  "{page} of {count}",
- "{total} results"
+ "{total} results",
+ "{words} ({count} selected)"
 ]
