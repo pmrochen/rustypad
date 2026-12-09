@@ -9,7 +9,8 @@
 //!   ink for dark backgrounds (`#f2f0ec`), the second for light ones (`#1b1a1f`, rustyfiles' About
 //!   page on a light theme). The About page and the README show them;
 //! * `splash.png`, the Velopack installer's splash: the logo and the name placed as on
-//!   rustyfiles' splash (520 × 300, its dot grid, ember glow and ribbon), drawn still.
+//!   rustyfiles' splash (520 × 300, its dot grid, ember glow and ribbon, the name in one colour),
+//!   drawn still.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -119,11 +120,12 @@ impl Font<'_> {
         (pen.d, x)
     }
 
-    /// The name, "rusty" in `ink` and "pad" in ember, as two `<path>`s; and its right edge.
-    fn name(&self, size: f32, x: f32, baseline: f32, tracking: f32, ink: &str) -> (String, f32) {
+    /// The name, "rusty" in `ink` and "pad" in `pad` (ember in the wordmark), as two `<path>`s; and
+    /// its right edge.
+    fn name(&self, size: f32, x: f32, baseline: f32, tracking: f32, ink: &str, pad: &str) -> (String, f32) {
         let (rusty, x) = self.shape("rusty", size, x, baseline, tracking);
-        let (pad, x) = self.shape("pad", size, x, baseline, tracking);
-        (format!("<path fill=\"{ink}\" d=\"{rusty}\"/>\n<path fill=\"{EMBER}\" d=\"{pad}\"/>"), x - tracking * size)
+        let (pad_d, x) = self.shape("pad", size, x, baseline, tracking);
+        (format!("<path fill=\"{ink}\" d=\"{rusty}\"/>\n<path fill=\"{pad}\" d=\"{pad_d}\"/>"), x - tracking * size)
     }
 }
 
@@ -143,7 +145,7 @@ fn wordmark(font: &Font, logo: &str, ink: &str) -> String {
     let logo_w = LOGO_SIZE * SHEET_W / 1024.0;
     // the name's x-height is centred on the `</>`, as rustyfiles' is on the folder's body
     let baseline = LOGO_SIZE * CODE_CENTRE_Y + font.x_height(TEXT_SIZE) / 2.0;
-    let (name, right) = font.name(TEXT_SIZE, logo_w + GAP, baseline, TRACKING, ink);
+    let (name, right) = font.name(TEXT_SIZE, logo_w + GAP, baseline, TRACKING, ink, EMBER);
     format!(
         "<!-- rustypad wordmark: the logo and the name, letters as outlines (Bricolage Grotesque, SIL OFL 1.1, see \
          tools/make-icon/fonts/OFL.txt). Made by tools/make-icon. -->\n\
@@ -154,8 +156,8 @@ fn wordmark(font: &Font, logo: &str, ink: &str) -> String {
 
 /// The installer's splash, laid out as rustyfiles' (`tools/splash/scene.html`): 520 × 300 on black
 /// with a faint dot grid, the logo 172 px tall centred at (150, 146) with an ember glow, an ember
-/// ribbon sweeping behind it, and the name at x 268 in 50 px Bricolage, on a dark halo where it
-/// crosses the ribbon.
+/// ribbon sweeping behind it, and the name at x 268 in 50 px Bricolage, all of it in the ink as on
+/// rustyfiles' splash, on a dark halo where it crosses the ribbon.
 fn splash(font: &Font, logo: &str) -> String {
     const W: f32 = 520.0;
     const H: f32 = 300.0;
@@ -168,9 +170,8 @@ fn splash(font: &Font, logo: &str) -> String {
     let (top, left) = (LOGO_Y - LOGO_PX / 2.0, LOGO_X - LOGO_PX / 2.0);
     // rustyfiles' splash sets the name 1 px tight; its baseline follows the wordmark's rule
     let baseline = (top + LOGO_PX * CODE_CENTRE_Y + font.x_height(NAME_PX) / 2.0).round();
-    let (name, _) = font.name(NAME_PX, NAME_X, baseline, -1.0 / NAME_PX, INK);
-    let (halo, _) = font.name(NAME_PX, NAME_X, baseline, -1.0 / NAME_PX, "#000");
-    let halo = halo.replace(&format!("fill=\"{EMBER}\""), "fill=\"#000\"");
+    let (name, _) = font.name(NAME_PX, NAME_X, baseline, -1.0 / NAME_PX, INK, INK);
+    let (halo, _) = font.name(NAME_PX, NAME_X, baseline, -1.0 / NAME_PX, "#000", "#000");
     let mut dots = String::new();
     for y in (0..).map(|i| 6.0 + i as f32 * 18.0).take_while(|y| *y < H) {
         for x in (0..).map(|i| 8.0 + i as f32 * 18.0).take_while(|x| *x < W) {
