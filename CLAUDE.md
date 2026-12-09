@@ -55,7 +55,7 @@ removing a feature, changing file formats).
 ```
 crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings, sessions and
                  recovery store, Auto Save rules, command/keymap table, language detection,
-                 line operations, find/replace (regex, whole word), change-marker diff, CLI parsing,
+                 line operations, find/replace (regex, whole word), change-marker diff, CLI parsing, word count,
                  spelling helpers (prose ranges, words to skip), print layout (pages in mm, shared
                  by the preview and the printer: wrapping, header/footer, pages per sheet, ranges)
 crates/rp-win    Windows integration with the same API everywhere (stubs off Windows): tray,

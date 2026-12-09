@@ -1,6 +1,7 @@
 {
  "1 character": "حرف واحد",
  "1 sheet of paper": "ورقة واحدة",
+ "1 word": "كلمة واحدة",
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "عمود لأرقام الأسطر على الجانب. مع التفاف النص، يُرقَّم الصف الأول فقط من كل سطر.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "شريط خفيف خلف السطر الذي فيه المؤشر، حتى عندما لا يكون المحرر في التركيز.",
  "A fast text editor with syntax highlighting": "محرر نصوص سريع مع تمييز بناء الجملة",
@@ -365,6 +366,7 @@
  "{characters} ({count} selected)": "{characters} (تم تحديد {count})",
  "{count} characters": "{count} حرف",
  "{count} sheets of paper": "عدد الأوراق: {count}",
+ "{count} words": "{count} كلمة",
  "{current} of {total}": "{current} من {total}",
  "{name} (default)": "{name} (افتراضية)",
  "{name} default": "افتراضي {name}",

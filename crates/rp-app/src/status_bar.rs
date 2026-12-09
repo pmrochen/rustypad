@@ -1,5 +1,5 @@
-//! Notepad's status bar: position, characters, zoom, line ending, encoding, plus the language.
-//! Each part is a button: position opens Go to line, zoom shows a slider, the others open their
+//! Notepad's status bar: position, words (plain text and Markdown), characters, zoom, line ending,
+//! encoding, plus the language. Each part is a button: position opens Go to line, zoom shows a slider, the others open their
 //! lists, drawn like the app's other menus (`ctx_menu`) and rising from the part.
 
 use gpui_kit::component::Sizable as _;
@@ -33,6 +33,10 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
     let selected = if sel.is_empty() { 0 } else { text.slice(sel.start.min(text.len())..sel.end.min(text.len())).chars().count() };
     let zoom = crate::settings::get(cx).zoom;
     let (eol, enc, lang, lossy, conflict) = (d.eol, d.encoding, d.language.clone(), d.lossy, d.conflict);
+    // (counted by the document when the text changes, not here on every frame)
+    let words = d
+        .word_count
+        .map(|n| if n == 1 { t!("1 word").to_string() } else { crate::i18n::tf("{count} words", &[("count", &n.to_string())]) });
     let indent = if d.indent_tabs {
         crate::i18n::tf("Tab size: {size}", &[("size", &d.indent_width.to_string())])
     } else {
@@ -91,6 +95,9 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
         .when(lossy, |el| el.child(warning("st-lossy", t!("Some characters could not be read")).text_color(p.modified)))
         .child(part("st-pos", pos).on_click(cx.listener(|this, _, window, cx| this.go_to_line_dialog(window, cx))))
         .child(sep())
+        .when_some(words, |el, words| {
+            el.child(div().id("st-words").role(Role::Label).aria_value(words.clone()).px_2().child(words)).child(sep())
+        })
         .child(div().id("st-count").role(Role::Label).aria_value(count.clone()).px_2().child(count))
         .child(div().flex_1())
         .child(list(0, "st-indent", indent, cx))

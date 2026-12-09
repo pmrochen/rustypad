@@ -586,6 +586,11 @@ impl Workspace {
                 crate::app::session_dirty(cx);
             }
             DocEvent::Meta => crate::app::session_dirty(cx),
+            // (only the status bar shows it)
+            DocEvent::Words => {
+                cx.notify();
+                return;
+            }
             DocEvent::Blurred => {
                 // (a blur that moves the focus to another window is handled by the activation observer)
                 if window.is_window_active() {

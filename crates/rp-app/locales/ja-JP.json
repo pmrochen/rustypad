@@ -1,6 +1,7 @@
 {
  "1 character": "1 文字",
  "1 sheet of paper": "用紙 1 枚",
+ "1 word": "1 語",
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "左側の行番号の列。折り返し時は、行の最初の表示行だけに番号が付きます。",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "カーソルのある行の背景に表示される薄い帯。エディターにフォーカスがないときも表示されます。",
  "A fast text editor with syntax highlighting": "構文ハイライト付きの高速テキスト エディター",
@@ -365,6 +366,7 @@
  "{characters} ({count} selected)": "{characters} ({count} 文字選択)",
  "{count} characters": "{count} 文字",
  "{count} sheets of paper": "用紙 {count} 枚",
+ "{count} words": "{count} 語",
  "{current} of {total}": "{current}/{total} 件",
  "{name} (default)": "{name} (既定)",
  "{name} default": "{name} の既定値",

@@ -1,6 +1,7 @@
 {
  "1 character": "1 символ",
  "1 sheet of paper": "1 лист бумаги",
+ "1 word": "1 слово",
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "Столбец с номерами строк слева. При переносе нумеруется только первая экранная строка.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "Неяркая полоса за строкой с курсором, даже когда редактор не в фокусе.",
  "A fast text editor with syntax highlighting": "Быстрый текстовый редактор с подсветкой синтаксиса",
@@ -365,6 +366,7 @@
  "{characters} ({count} selected)": "{characters} (выделено: {count})",
  "{count} characters": "Символов: {count}",
  "{count} sheets of paper": "Листов бумаги: {count}",
+ "{count} words": "Слов: {count}",
  "{current} of {total}": "{current} из {total}",
  "{name} (default)": "{name} (по умолчанию)",
  "{name} default": "Как в {name}",

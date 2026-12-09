@@ -1,6 +1,7 @@
 {
  "1 character": "1 символ",
  "1 sheet of paper": "1 аркуш паперу",
+ "1 word": "1 слово",
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "Стовпець із номерами рядків ліворуч. Під час перенесення нумерується лише перший екранний рядок.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "Неяскрава смуга за рядком із курсором, навіть коли редактор не у фокусі.",
  "A fast text editor with syntax highlighting": "Швидкий текстовий редактор із підсвічуванням синтаксису",
@@ -365,6 +366,7 @@
  "{characters} ({count} selected)": "{characters} (вибрано: {count})",
  "{count} characters": "Символів: {count}",
  "{count} sheets of paper": "Аркушів паперу: {count}",
+ "{count} words": "Слів: {count}",
  "{current} of {total}": "{current} з {total}",
  "{name} (default)": "{name} (за замовчуванням)",
  "{name} default": "Як у {name}",

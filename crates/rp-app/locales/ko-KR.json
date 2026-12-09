@@ -1,6 +1,7 @@
 {
  "1 character": "1자",
  "1 sheet of paper": "용지 1장",
+ "1 word": "1단어",
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "왼쪽에 줄 번호 열을 표시합니다. 자동 줄 바꿈 시 각 줄의 첫 화면 줄에만 번호가 붙습니다.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "커서가 있는 줄 뒤의 은은한 띠. 편집기에 포커스가 없을 때도 표시됩니다.",
  "A fast text editor with syntax highlighting": "구문 강조를 지원하는 빠른 텍스트 편집기",
@@ -365,6 +366,7 @@
  "{characters} ({count} selected)": "{characters}({count}자 선택됨)",
  "{count} characters": "{count}자",
  "{count} sheets of paper": "용지 {count}장",
+ "{count} words": "{count}단어",
  "{current} of {total}": "{current}/{total}",
  "{name} (default)": "{name}(기본값)",
  "{name} default": "{name} 기본값",

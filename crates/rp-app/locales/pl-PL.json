@@ -1,6 +1,7 @@
 {
  "1 character": "1 znak",
  "1 sheet of paper": "1 arkusz papieru",
+ "1 word": "1 słowo",
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "Kolumna z numerami wierszy po lewej. Przy zawijaniu numerowany jest tylko pierwszy wiersz ekranowy linii.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "Delikatny pasek za wierszem z kursorem, także gdy edytor nie ma fokusu.",
  "A fast text editor with syntax highlighting": "Szybki edytor tekstu z podświetlaniem składni",
@@ -365,6 +366,7 @@
  "{characters} ({count} selected)": "{characters} (zaznaczono {count})",
  "{count} characters": "Znaki: {count}",
  "{count} sheets of paper": "Arkusze papieru: {count}",
+ "{count} words": "Słowa: {count}",
  "{current} of {total}": "{current} z {total}",
  "{name} (default)": "{name} (domyślna)",
  "{name} default": "Jak w {name}",

@@ -1,6 +1,7 @@
 {
  "1 character": "1 Zeichen",
  "1 sheet of paper": "1 Blatt Papier",
+ "1 word": "1 Wort",
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "Eine Spalte mit Zeilennummern links. Mit Zeilenumbruch wird nur die erste Bildschirmzeile einer Zeile nummeriert.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "Ein dezentes Band hinter der Zeile mit dem Cursor, auch wenn der Editor nicht fokussiert ist.",
  "A fast text editor with syntax highlighting": "Ein schneller Texteditor mit Syntaxhervorhebung",
@@ -365,6 +366,7 @@
  "{characters} ({count} selected)": "{characters} ({count} ausgewählt)",
  "{count} characters": "{count} Zeichen",
  "{count} sheets of paper": "{count} Blatt Papier",
+ "{count} words": "{count} Wörter",
  "{current} of {total}": "{current} von {total}",
  "{name} (default)": "{name} (Standard)",
  "{name} default": "{name}-Standard",

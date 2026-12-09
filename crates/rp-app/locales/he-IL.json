@@ -1,6 +1,7 @@
 {
  "1 character": "תו אחד",
  "1 sheet of paper": "גיליון נייר אחד",
+ "1 word": "מילה אחת",
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "עמודה של מספרי שורות בצד. בגלישת שורות, רק השורה הראשונה המוצגת של כל שורה ממוספרת.",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "פס עדין מאחורי השורה שבה נמצא הסמן, גם כשהעורך אינו במוקד.",
  "A fast text editor with syntax highlighting": "עורך טקסט מהיר עם הדגשת תחביר",
@@ -365,6 +366,7 @@
  "{characters} ({count} selected)": "{characters} ({count} נבחרו)",
  "{count} characters": "{count} תווים",
  "{count} sheets of paper": "{count} גיליונות נייר",
+ "{count} words": "{count} מילים",
  "{current} of {total}": "{current} מתוך {total}",
  "{name} (default)": "{name} (ברירת מחדל)",
  "{name} default": "ברירת המחדל של {name}",

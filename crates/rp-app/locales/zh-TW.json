@@ -1,6 +1,7 @@
 {
  "1 character": "1 個字元",
  "1 sheet of paper": "1 張紙",
+ "1 word": "1 個字詞",
  "A column of line numbers on the left. With word wrap, only the first row of a line is numbered.": "左側的行號欄。自動換行時，只為每行的第一個顯示列編號。",
  "A faint band behind the line the cursor is on, also when the editor is not focused.": "游標所在行背後的淡色帶，編輯器沒有焦點時也會顯示。",
  "A fast text editor with syntax highlighting": "具語法醒目提示的快速文字編輯器",
@@ -365,6 +366,7 @@
  "{characters} ({count} selected)": "{characters} (已選取 {count} 個)",
  "{count} characters": "{count} 個字元",
  "{count} sheets of paper": "{count} 張紙",
+ "{count} words": "{count} 個字詞",
  "{current} of {total}": "第 {current} 項，共 {total} 項",
  "{name} (default)": "{name} (預設)",
  "{name} default": "{name} 預設值",
