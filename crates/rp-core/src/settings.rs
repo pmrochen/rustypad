@@ -289,7 +289,7 @@ impl Default for Settings {
             word_wrap: true,
             line_numbers: true,
             line_number_highlight: LineNumberHighlight::Bold,
-            highlight_current_line: true,
+            highlight_current_line: false,
             change_markers: true,
             syntax_highlighting: true,
             indent_guides: true,
