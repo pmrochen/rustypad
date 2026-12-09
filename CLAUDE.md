@@ -98,7 +98,8 @@ vendor/          temporary patched copies of crates.io crates (velopack, accessk
                  VENDORED.md and "Vendored crates" below
 tools/make-icon  renders the SVGs into rustypad.ico, rustypad.png and splash.png, and writes the wordmark
                  (the logo beside the name, as rustyfiles': Bricolage Grotesque 96pt SemiBold as outlines,
-                 "rusty" #f2f0ec / #1b1a1f, "pad" #ff6a1a; the font is in tools/make-icon/fonts, OFL)
+                 "rusty" #f2f0ec / #1b1a1f, "pad" #ff6a1a; the splash's name in Bold and one colour, its
+                 `</>` glowing as rustyfiles' bolt; the fonts are in tools/make-icon/fonts, OFL)
 scripts/         i18n_source.py, i18n_check.py, i18n_merge.py
 ```
 

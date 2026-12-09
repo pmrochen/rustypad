@@ -9,8 +9,8 @@
 //!   ink for dark backgrounds (`#f2f0ec`), the second for light ones (`#1b1a1f`, rustyfiles' About
 //!   page on a light theme). The About page and the README show them;
 //! * `splash.png`, the Velopack installer's splash: the logo and the name placed as on
-//!   rustyfiles' splash (520 × 300, its dot grid, ember glow and ribbon, the name in one colour),
-//!   drawn still.
+//!   rustyfiles' splash (520 × 300, its dot grid, ember glow and ribbon, the name in one colour
+//!   and in Bold, the `</>` glowing as its bolt), drawn still.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -90,7 +90,7 @@ impl ttf_parser::OutlineBuilder for PathPen {
     }
 }
 
-/// Bricolage Grotesque 96pt SemiBold, the font of rustyfiles' wordmark.
+/// Bricolage Grotesque at its 96pt optical size: SemiBold (rustyfiles' wordmark) or Bold.
 struct Font<'a> {
     face: rustybuzz::Face<'a>,
 }
@@ -154,11 +154,22 @@ fn wordmark(font: &Font, logo: &str, ink: &str) -> String {
     )
 }
 
+/// The `</>` group of the logo (its three strokes, in `url(#code)`).
+fn code_group(body: &str) -> &str {
+    let start = body.find("<g fill=\"none\" stroke=\"url(#code)\"").expect("the </> group");
+    let end = start + body[start..].find("</g>").expect("</g>") + 4;
+    &body[start..end]
+}
+
 /// The installer's splash, laid out as rustyfiles' (`tools/splash/scene.html`): 520 × 300 on black
 /// with a faint dot grid, the logo 172 px tall centred at (150, 146) with an ember glow, an ember
-/// ribbon sweeping behind it, and the name at x 268 in 50 px Bricolage, all of it in the ink as on
-/// rustyfiles' splash, on a dark halo where it crosses the ribbon.
-fn splash(font: &Font, logo: &str) -> String {
+/// ribbon sweeping behind it, and the name at x 268 in 50 px Bricolage Bold (its weight 700), all of
+/// it in the ink as on rustyfiles' splash, on a dark halo where it crosses the ribbon.
+///
+/// The `</>` glows as rustyfiles' bolt does (an emissive shape under bloom): a hot core near white,
+/// orange halos of growing width spilling past the strokes and over the sheet's edge, and the
+/// sheet's face lit around them.
+fn splash(font: &Font, bold: &Font, logo: &str) -> String {
     const W: f32 = 520.0;
     const H: f32 = 300.0;
     const LOGO_X: f32 = 150.0;
@@ -168,10 +179,11 @@ fn splash(font: &Font, logo: &str) -> String {
     const NAME_PX: f32 = 50.0;
     let (body, view) = logo_body(logo);
     let (top, left) = (LOGO_Y - LOGO_PX / 2.0, LOGO_X - LOGO_PX / 2.0);
-    // rustyfiles' splash sets the name 1 px tight; its baseline follows the wordmark's rule
+    // rustyfiles' splash sets the name 1 px tight; its baseline follows the wordmark's rule (the
+    // x-height of the wordmark's font, so that the name sits where it did in SemiBold)
     let baseline = (top + LOGO_PX * CODE_CENTRE_Y + font.x_height(NAME_PX) / 2.0).round();
-    let (name, _) = font.name(NAME_PX, NAME_X, baseline, -1.0 / NAME_PX, INK, INK);
-    let (halo, _) = font.name(NAME_PX, NAME_X, baseline, -1.0 / NAME_PX, "#000", "#000");
+    let (name, _) = bold.name(NAME_PX, NAME_X, baseline, -1.0 / NAME_PX, INK, INK);
+    let (halo, _) = bold.name(NAME_PX, NAME_X, baseline, -1.0 / NAME_PX, "#000", "#000");
     let mut dots = String::new();
     for y in (0..).map(|i| 6.0 + i as f32 * 18.0).take_while(|y| *y < H) {
         for x in (0..).map(|i| 8.0 + i as f32 * 18.0).take_while(|x| *x < W) {
@@ -179,10 +191,40 @@ fn splash(font: &Font, logo: &str) -> String {
         }
     }
     let ribbon = "M-10 241C60 233 120 222 170 196S260 150 320 128S440 82 530 66";
+
+    // the glowing `</>`, in the logo's 1024 square: halos from the widest and faintest to the core
+    let code = code_group(body);
+    let layer = |stroke: &str, width: f32, opacity: f32, filter: &str| {
+        let filter = if filter.is_empty() { String::new() } else { format!(" filter=\"url(#{filter})\"") };
+        code.replacen(
+            "stroke=\"url(#code)\" stroke-width=\"64\"",
+            &format!("stroke=\"{stroke}\" stroke-width=\"{width}\" stroke-opacity=\"{opacity}\"{filter}"),
+            1,
+        )
+    };
+    let glow = [
+        layer(EMBER, 170.0, 0.9, "sp-bloom-wide"),
+        layer("#ff7a24", 110.0, 0.9, "sp-bloom-mid"),
+        layer("#ffb070", 80.0, 0.95, "sp-bloom-near"),
+        layer("url(#sp-hot)", 60.0, 1.0, ""),
+    ]
+    .concat();
+    let lit = format!(
+        r##"{body}
+  <defs>
+    <radialGradient id="sp-face" cx="468" cy="568" r="600" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="{EMBER}" stop-opacity="0.6"/><stop offset="0.45" stop-color="#e0501a" stop-opacity="0.32"/><stop offset="1" stop-color="#c8401a" stop-opacity="0.12"/></radialGradient>
+    <linearGradient id="sp-hot" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#fff8ee"/><stop offset="0.55" stop-color="#ffe0bc"/><stop offset="1" stop-color="#ffa868"/></linearGradient>
+    <filter id="sp-bloom-wide" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="72"/></filter>
+    <filter id="sp-bloom-mid" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="30"/></filter>
+    <filter id="sp-bloom-near" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="12"/></filter>
+  </defs>
+  <rect x="104" y="64" width="728" height="896" fill="url(#sp-face)" clip-path="url(#sheet)"/>
+  {glow}"##
+    );
     format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}">
   <defs>
-    <radialGradient id="sp-glow" cx="{LOGO_X}" cy="{LOGO_Y}" r="150" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="{EMBER}" stop-opacity="0.26"/><stop offset="1" stop-color="{EMBER}" stop-opacity="0"/></radialGradient>
+    <radialGradient id="sp-glow" cx="{LOGO_X}" cy="{LOGO_Y}" r="150" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="{EMBER}" stop-opacity="0.3"/><stop offset="1" stop-color="{EMBER}" stop-opacity="0"/></radialGradient>
     <filter id="sp-soft" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>
     <filter id="sp-halo" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="8"/></filter>
   </defs>
@@ -191,7 +233,7 @@ fn splash(font: &Font, logo: &str) -> String {
   <rect width="{W}" height="{H}" fill="url(#sp-glow)"/>
   <path d="{ribbon}" fill="none" stroke="{EMBER}" stroke-width="6" stroke-opacity="0.55" filter="url(#sp-soft)"/>
   <path d="{ribbon}" fill="none" stroke="#ffb070" stroke-width="1.6"/>
-  <svg x="{left}" y="{top}" width="{LOGO_PX}" height="{LOGO_PX}" viewBox="{view}">{body}</svg>
+  <svg x="{left}" y="{top}" width="{LOGO_PX}" height="{LOGO_PX}" viewBox="{view}" overflow="visible">{lit}</svg>
   <g filter="url(#sp-halo)" opacity="0.95">{halo}{halo}{halo}</g>
   {name}
 </svg>"##
@@ -219,7 +261,9 @@ fn main() {
     std::fs::write(dir.join("rustypad-wordmark.svg"), wordmark(&font, &big, INK)).expect("wordmark");
     std::fs::write(dir.join("rustypad-wordmark-on-light.svg"), wordmark(&font, &big, INK_ON_LIGHT)).expect("wordmark");
 
-    let splash = splash(&font, &big);
+    let bold_data = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts/BricolageGrotesque96pt-Bold.otf")).expect("font");
+    let bold = Font { face: rustybuzz::Face::from_slice(&bold_data, 0).expect("parse font") };
+    let splash = splash(&font, &bold, &big);
     let tree = resvg::usvg::Tree::from_str(&splash, &resvg::usvg::Options::default()).expect("splash svg");
     let size = tree.size().to_int_size();
     let mut pixmap = resvg::tiny_skia::Pixmap::new(size.width(), size.height()).expect("pixmap");
