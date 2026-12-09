@@ -192,6 +192,8 @@ pub struct Settings {
     // ---------------------------------------------------------------- Editor
     pub font_family: String,
     pub font_size: f32,
+    /// The distance between lines, in multiples of the font size (1.5 = 150 %); the editor and printing.
+    pub line_spacing: f32,
     pub font_weight: u16,
     pub word_wrap: bool,
     pub line_numbers: bool,
@@ -282,6 +284,7 @@ impl Default for Settings {
 
             font_family: DEFAULT_FONT.into(),
             font_size: 14.0,
+            line_spacing: LINE_SPACING_DEFAULT,
             font_weight: 400,
             word_wrap: true,
             line_numbers: true,
@@ -340,6 +343,13 @@ pub const DEFAULT_FONT: &str = "Cascadia Mono";
 /// The buttons beside the menu, in their order: Settings > Appearance > Toolbar buttons turns each on or off.
 pub const TOOLBAR_BUTTONS: [&str; 5] = ["cut", "copy", "paste", "undo", "redo"];
 
+/// rustypad's line spacing: gpui-component's code editor rows (its `EDITOR_LINE_HEIGHT`).
+pub const LINE_SPACING_DEFAULT: f32 = 1.5;
+/// Windows Notepad's line spacing.
+pub const LINE_SPACING_NOTEPAD: f32 = 1.3;
+pub const LINE_SPACING_MIN: f32 = 1.0;
+pub const LINE_SPACING_MAX: f32 = 3.0;
+
 pub const ZOOM_MIN: u16 = 10;
 pub const ZOOM_MAX: u16 = 500;
 
@@ -377,6 +387,8 @@ impl Settings {
     /// Clamps numbers to what the UI can show.
     pub fn sanitized(mut self) -> Self {
         self.font_size = self.font_size.clamp(6.0, 72.0);
+        self.line_spacing =
+            if self.line_spacing.is_finite() { self.line_spacing.clamp(LINE_SPACING_MIN, LINE_SPACING_MAX) } else { LINE_SPACING_DEFAULT };
         self.tab_size = self.tab_size.clamp(1, 16);
         self.zoom = self.zoom.clamp(ZOOM_MIN, ZOOM_MAX);
         self.autosave_delay_ms = self.autosave_delay_ms.clamp(100, 600_000);
@@ -469,6 +481,10 @@ mod tests {
     fn numbers_are_clamped() {
         let s = Settings::parse_lenient("font_size = 900.0\ntab_size = 0\nzoom = 3\n");
         assert_eq!((s.font_size, s.tab_size, s.zoom), (72.0, 1, ZOOM_MIN));
+        assert_eq!(Settings::default().line_spacing, LINE_SPACING_DEFAULT);
+        assert_eq!(Settings::parse_lenient("line_spacing = 0.2").line_spacing, LINE_SPACING_MIN);
+        assert_eq!(Settings::parse_lenient("line_spacing = 9.0").line_spacing, LINE_SPACING_MAX);
+        assert_eq!(Settings::parse_lenient("line_spacing = 1.3").line_spacing, LINE_SPACING_NOTEPAD);
     }
 
     #[test]

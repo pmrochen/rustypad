@@ -42,8 +42,6 @@ const OUTER: f32 = 24.;
 const LIVE: gpui_kit::accesskit::Live = gpui_kit::accesskit::Live::Polite;
 /// The page buttons' bar under the preview.
 const NAV_H: f32 = 56.;
-/// Notepad's distance between printed lines, in ems of the font.
-const LINE_SPACING: f32 = 1.3;
 
 pub struct PrintDialog {
     ws: WeakEntity<Workspace>,
@@ -136,9 +134,9 @@ impl PrintDialog {
         let ascent = f32::from(ts.ascent(id, reference)) / 100.;
         let descent = f32::from(ts.descent(id, reference)).abs() / 100.;
         let measure = Measure::new(move |c| f32::from(ts.layout_width(id, reference, c)) / 100.);
-        // Notepad's line spacing (1.3 of the font's size) unless the font's own lines are taller; the
-        // extra room is shared above and below the text
-        let line_height = (ascent + descent).max(LINE_SPACING);
+        // the editor's line spacing (Settings › Editor, in ems of the font) unless the font's own lines
+        // are taller; the extra room is shared above and below the text
+        let line_height = (ascent + descent).max(s.line_spacing);
         // the editor's size in points (its pixels are 1/96 inch)
         let font_size_mm = s.font_size * 0.75 * layout::MM_PER_PT;
 

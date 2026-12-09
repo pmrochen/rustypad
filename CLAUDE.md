@@ -210,7 +210,8 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
 - Printing (`print_dialog.rs`) was checked on Windows (December 2026) with Microsoft Print to PDF,
   a Brother colour laser (IPP class driver) and "Print using the system dialog…", which Windows 11
   shows as its modern print dialog. Text prints at the editor's font size (pixels × 0.75 pt) with
-  Notepad's 1.3 line spacing (the editor's rows are 1.5, gpui-component's `EDITOR_LINE_HEIGHT`).
+  the editor's Line spacing setting (Settings › Editor, in percent: 150 % by default, gpui-component's
+  `EDITOR_LINE_HEIGHT`; a button sets Notepad's 130 %), or the font's own line height if taller.
   "Fit to page width" (the default, as in Firefox) shrinks the text so the longest line fits, down
   to half size, then wraps; "Scale" keeps the size and wraps. The header and footer keep the
   editor's size × 0.85 whatever the scale. Two-sided printing on paper is not checked yet. Off

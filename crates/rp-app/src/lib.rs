@@ -1,4 +1,4 @@
-//! rustypad: a fast Notepad replacement with syntax highlighting, the companion of rustyfiles.
+//! rustypad: a fast Notepad replacement with syntax highlighting.
 //!
 //! Start-up order matters for speed and for the installer: Velopack's hooks first (they may exit),
 //! then the elevated helper commands, then the single-instance check (a second launch hands its
