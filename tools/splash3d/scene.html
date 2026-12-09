@@ -130,7 +130,7 @@ fold.position.z = FACE - 6;
 // the faint text lines, barely raised
 const lines = new THREE.Mesh(
   extrude(LINES.flatMap(pointsOf).map((p) => strokeOutline(p, LINE_R)), 2, 2, 2),
-  new THREE.MeshStandardMaterial({ color: 0x34343a, roughness: 0.6, metalness: 0.2 }),
+  new THREE.MeshStandardMaterial({ color: 0x2a2a2f, roughness: 0.6, metalness: 0.2 }),
 );
 lines.position.z = FACE - 2;
 // the `</>`, glowing in its slots: light at the top left, ember at the bottom right (the SVG's gradient)
@@ -150,12 +150,20 @@ const bb = codeGeo.boundingBox;
 }
 const codeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, emissive: 0xff5a10, emissiveIntensity: 2.0, roughness: 0.3, metalness: 0.05 });
 const code = new THREE.Mesh(codeGeo, codeMat);
-code.position.z = -2;
+// (rustyfiles' bolt lies 57 deep in its slot; the strokes are narrow, so at that depth the slot's
+// walls would hide them: they lie 15 deep)
+code.position.z = 40;
 logo.add(back, front, fold, lines, code);
 // SVG y runs down; the square's centre at the origin
 logo.scale.y = -1;
 logo.position.set(-512, 512, -10);
 const codeCentre = new THREE.Vector3((bb.min.x + bb.max.x) / 2 - 512, 512 - (bb.min.y + bb.max.y) / 2, 60);
+// the middle of each stroke, where its slot is lit from
+const strokeCentres = codeLines.map((pts) => {
+  const b = new THREE.Box2().setFromPoints(pts);
+  const c = b.getCenter(new THREE.Vector2());
+  return new THREE.Vector3(c.x - 512, 512 - c.y, 90);
+});
 
 const pivot = new THREE.Group();
 pivot.add(logo);
@@ -171,8 +179,13 @@ pivot.rotation.x = 0.1;
 scene.add(new THREE.AmbientLight(0xffffff, 0.22));
 const key = new THREE.DirectionalLight(0xfff2e6, 2.2); key.position.set(-900, 1200, 1600); scene.add(key);
 const rim = new THREE.DirectionalLight(0xff7a2e, 3.4); rim.position.set(1200, -400, -900); scene.add(rim);
-const slot = new THREE.PointLight(0xff7a2a, 5, 150, 2); slot.position.copy(codeCentre); pivot.add(slot);
-const spill = new THREE.PointLight(0xff6a1a, 1.4, 520, 2); spill.position.set(codeCentre.x, codeCentre.y, 220); pivot.add(spill);
+// rustyfiles lights its bolt's slot from one point; the `</>` is wider, so each stroke's slot has its own
+for (const c of strokeCentres) {
+  const slot = new THREE.PointLight(0xff7a2a, 5, 220, 2);
+  slot.position.copy(c);
+  pivot.add(slot);
+}
+const spill = new THREE.PointLight(0xff6a1a, 2.4, 620, 2); spill.position.set(codeCentre.x, codeCentre.y, 220); pivot.add(spill);
 
 const target = new THREE.WebGLRenderTarget(W * SCALE, H * SCALE, { type: THREE.HalfFloatType, samples: 4 });
 const composer = new EffectComposer(renderer, target);
