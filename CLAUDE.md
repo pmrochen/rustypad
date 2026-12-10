@@ -330,7 +330,10 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
     vendored copy (`vendor/markdown`) looks the place up in a `BTreeMap`: `to_mdast` alone takes
     0.47 s at 1 MB and 0.94 s at 2 MB instead of 3–5 s and 21 s, with the same syntax trees.
     Upstream: markdown-rs issue 113 (open), the same fix in PR 197 (open, not reviewed; alternatives
-    PR 217, PR 233, issue 227); main still scans (December 2026). gpui-base finishes a parse it has started even when a newer text comes, then
+    PR 217, PR 233, issue 227); main still scans (December 2026). In the app with the vendored copy:
+    first parse 0.1 s (200 KB), 0.2 s (500 KB), 0.5 s (1 MB), 1.3 s (2 MB) instead of 0.1–0.6 s,
+    3.8 s and 24.6 s; a burst's last edit shows after 0.8 s, 1.7 s, 2.9 s and 10.5 s (5.8 s and 33 s
+    before at 1 and 2 MB), now mostly the refresh delay. gpui-base finishes a parse it has started even when a newer text comes, then
     throws the result away; so a newer text waits until the running parse lands (`MdView::parsed`),
     which shows that result instead of nothing (editing 1 MB in bursts with 3 s pauses: 4 updates
     instead of 3, the last 6.4 s after the last edit instead of 7.5 s).
