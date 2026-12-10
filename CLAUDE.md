@@ -75,7 +75,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       a file (PDF, XPS) get the app's own save prompt, then print in the background
   src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu)
   src/ctx_menu.rs     the app's menus, like rustyfiles' modern menu (its sizes): the editor's right-click
-                      menu (quick icon row), the menu bar's File/Edit/View, the status bar's lists and
+                      menu (a row of icon buttons with their names; Undo and Redo side by side on one row when both
+                      names fit, else one above the other), the menu bar's File/Edit/View, the status bar's lists and
                       the tab's right-click menu (icon rows, submenus, ticks, scrolling, keys). On
                       Windows each level is a popup window (`MenuLevel`, material from Popup menu
                       material via rp_win::popup); elsewhere drawn in the window. RUSTYPAD_POPUP_MENUS=0/1
