@@ -1,11 +1,12 @@
-//! The live preview beside the editor (Notepad Pro's Preview): Markdown rendered, CSV and TSV as
-//! a table, JSON as a tree that opens and closes. It follows the text as you type.
+//! The live preview beside the editor (Notepad Pro's Preview): Markdown rendered (with GitHub's
+//! alerts), CSV and TSV as a table, JSON as a tree that opens and closes. It follows the text as you type.
 
 use std::collections::HashSet;
+use std::sync::LazyLock;
 
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::input::EditorState;
-use gpui_kit::component::text::TextView;
+use gpui_kit::component::text::{MarkdownExtensions, TextView};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -34,7 +35,8 @@ pub fn render(doc_id: u64, kind: PreviewKind, editor: &Entity<EditorState>, p: &
         let s = text.to_string();
         match kind {
             PreviewKind::Markdown => {
-                div().p_4().text_sm().child(TextView::markdown(("md-preview", doc_id), s).selectable(true)).into_any_element()
+                let view = TextView::markdown(("md-preview", doc_id), s).selectable(true).markdown_extensions(ALERTS.clone());
+                div().p_4().text_sm().child(view).into_any_element()
             }
             PreviewKind::Csv => table(&s, b',', p),
             PreviewKind::Tsv => table(&s, b'\t', p),
@@ -50,6 +52,62 @@ pub fn render(doc_id: u64, kind: PreviewKind, editor: &Entity<EditorState>, p: &
         .font_family(crate::workspace::ui_font())
         .child(body)
         .into_any_element()
+}
+
+/// GitHub's alerts: a quote that opens with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or
+/// `[!CAUTION]` alone on its first line, drawn as GitHub draws it (a coloured bar, the kind's icon and
+/// title), with Obsidian's `[!INFO]` as a note titled Info. The marker matches in any case. As on
+/// GitHub, only a quote at the top level is an alert, and one with text after the marker stays a
+/// quote. The quote's blocks stay the document's text (selection and copy go through them); the
+/// title is the app's, so it follows the UI language.
+///
+/// rustyfiles rewrites the marker into a bold title in a plain quote (its viewer's toolkit has no
+/// such hook); gpui-base 0.11 draws such quotes in a container of our own (`block_surface`). Built
+/// once: equal registrations keep the parsed document between frames.
+static ALERTS: LazyLock<MarkdownExtensions> = LazyLock::new(|| {
+    ALERT_KINDS
+        .iter()
+        .fold(MarkdownExtensions::default(), |ext, &kind| ext.block_surface(kind.0, move |window, cx| alert(kind, window, cx)))
+});
+
+/// (marker, icon, GitHub's colour on light and on dark backgrounds)
+type AlertKind = (&'static str, L, u32, u32);
+
+const ALERT_KINDS: [AlertKind; 6] = [
+    ("note", L::Info, 0x0969DA, 0x4493F8),
+    ("info", L::Info, 0x0969DA, 0x4493F8),
+    ("tip", L::Lightbulb, 0x1A7F37, 0x3FB950),
+    ("important", L::MessageSquareWarning, 0x8250DF, 0xAB7DF8),
+    ("warning", L::TriangleAlert, 0x9A6700, 0xD29922),
+    ("caution", L::OctagonAlert, 0xD1242F, 0xF85149),
+];
+
+/// The container of one alert: the text view adds the quote's blocks after the title.
+fn alert((marker, icon, light, dark): AlertKind, window: &mut Window, cx: &mut App) -> Div {
+    let p = Palette::for_window(window, cx);
+    let color: Hsla = rgb(if p.dark { dark } else { light }).into();
+    let title = match marker {
+        "note" => t!("Note"),
+        "info" => t!("Info"),
+        "tip" => t!("Tip"),
+        "important" => t!("Important"),
+        "warning" => t!("Warning"),
+        _ => t!("Caution"),
+    };
+    div().border_l_2().border_color(color).pl_3().py_1().child(
+        h_flex()
+            // (the title is not document text: a screen reader hears it from this label)
+            .id("md-alert-title")
+            .role(Role::Label)
+            .aria_value(title)
+            .mb_2()
+            .gap_2()
+            .items_center()
+            .text_color(color)
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(Icon::new(icon).size(px(16.)))
+            .child(title),
+    )
 }
 
 fn note(p: &Palette, text: &str) -> AnyElement {

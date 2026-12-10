@@ -161,7 +161,12 @@ gpui_kit::assets::icon_assets!(
         ChevronsRight,
         Check,
         Minus,
-        X
+        X,
+        // the Markdown preview's alerts
+        Lightbulb,
+        MessageSquareWarning,
+        TriangleAlert,
+        OctagonAlert
     ]
 );
 

@@ -1,4 +1,4 @@
-//! Notepad's menu under the tabs (File, Edit, View, with the settings gear on the right) and the
+//! Notepad's menu under the tabs (File, Edit, View, with Preview and the settings gear on the right) and the
 //! tab's right-click menu. Menu items carry their actions, so their shortcuts (the user's own,
 //! from Settings > Actions) are shown beside them.
 
@@ -15,7 +15,7 @@ use crate::actions::*;
 use crate::ctx_menu::{Anchor, ContextMenu, Item, Run};
 use crate::t;
 use crate::theme::Palette;
-use crate::workspace::{Workspace, a11y_listener};
+use crate::workspace::{OnPress as _, Workspace, a11y_listener};
 
 fn a(action: impl Action) -> Box<dyn Action> {
     Box::new(action)
@@ -24,11 +24,13 @@ fn a(action: impl Action) -> Box<dyn Action> {
 pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     let s = crate::settings::get(cx);
     let hidden = s.toolbar_hidden.clone();
+    let preview_on = s.preview;
     // rustyfiles' command bar: 44 high, 38 in the compact window
     let bar_h = if s.compact_window { 38. } else { 44. };
     let editor = ws.active_doc().map(|d| d.read(cx).editor.clone());
     let has_selection = editor.as_ref().is_some_and(|e| !e.read(cx).selected_range().is_empty());
     let on_doc = editor.is_some();
+    let markdown = ws.active_doc().is_some_and(|d| d.read(cx).language == "md");
     let open = ws.menu_open;
     let anchors = ws.menu_anchors.clone();
     let menu = |ix: usize, id: &'static str, label: &'static str, cx: &mut Context<Workspace>| {
@@ -121,6 +123,7 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
                 .child(crate::i18n::row().id("toolbar").role(Role::Toolbar).gap_0p5().items_center().children(tools))
         })
         .child(div().flex_1())
+        .when(!hidden.iter().any(|h| h == "preview"), |d| d.child(preview_button(p, markdown, preview_on, cx)))
         .child(
             // (rustyfiles' Settings button: 32 × 32, as its command buttons are high)
             bar_button(p, "menu-settings", L::Settings, true)
@@ -132,6 +135,20 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
                 })
                 .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx))),
         )
+        .into_any_element()
+}
+
+/// The Preview switch beside Settings: pressed while the preview is shown, usable only on a
+/// Markdown document (the setting itself stays as it is on other documents).
+fn preview_button(p: &Palette, markdown: bool, on: bool, cx: &mut Context<Workspace>) -> AnyElement {
+    let shown = markdown && on;
+    bar_button(p, "tool-preview", L::Eye, markdown)
+        .aria_label(t!("Preview"))
+        .aria_toggled(if shown { Toggled::True } else { Toggled::False })
+        .when_some(crate::ctx_menu::hint("TogglePreview", cx), |d, keys| d.aria_keyshortcuts(keys))
+        .when(shown, |d| d.bg(p.pressed))
+        .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Preview")).action(&TogglePreview, None).build(window, cx))
+        .when(markdown, |d| d.on_press(cx, |_, _, cx| crate::settings::update(cx, |s| s.preview = !s.preview)))
         .into_any_element()
 }
 
