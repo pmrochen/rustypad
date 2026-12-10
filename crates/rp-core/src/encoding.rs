@@ -110,6 +110,90 @@ impl TextEncoding {
     }
 }
 
+/// The sections of the encoding lists, in the order they are shown, each under a heading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Region {
+    Unicode,
+    European,
+    Cyrillic,
+    MiddleEastern,
+    EastAsian,
+    SoutheastAsian,
+}
+
+/// The script or language an encoding is for, shown beside its name where the section's heading
+/// does not say it ("windows-1253  Greek").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Script {
+    WesternEuropean,
+    CentralEuropean,
+    Baltic,
+    Greek,
+    Turkish,
+    Russian,
+    Ukrainian,
+    Dos,
+    Hebrew,
+    Arabic,
+    Japanese,
+    SimplifiedChinese,
+    TraditionalChinese,
+    Korean,
+    Thai,
+    Vietnamese,
+}
+
+/// A section of the encoding lists: its encodings, each with the script it is for.
+pub type Section = (Region, Vec<(TextEncoding, Option<Script>)>);
+
+/// The encodings of [`TextEncoding::choices`] in their sections.
+pub fn sections() -> Vec<Section> {
+    use Script::*;
+    let legacy = |list: &[(&'static Encoding, Option<Script>)]| list.iter().map(|&(e, s)| (TextEncoding::Legacy(e), s)).collect();
+    vec![
+        (
+            Region::Unicode,
+            vec![(TextEncoding::Utf8, None), (TextEncoding::Utf8Bom, None), (TextEncoding::Utf16Le, None), (TextEncoding::Utf16Be, None)],
+        ),
+        (
+            Region::European,
+            legacy(&[
+                (encoding_rs::WINDOWS_1252, Some(WesternEuropean)),
+                (encoding_rs::ISO_8859_15, Some(WesternEuropean)),
+                (encoding_rs::WINDOWS_1250, Some(CentralEuropean)),
+                (encoding_rs::ISO_8859_2, Some(CentralEuropean)),
+                (encoding_rs::WINDOWS_1257, Some(Baltic)),
+                (encoding_rs::WINDOWS_1253, Some(Greek)),
+                (encoding_rs::WINDOWS_1254, Some(Turkish)),
+            ]),
+        ),
+        (
+            Region::Cyrillic,
+            legacy(&[
+                (encoding_rs::WINDOWS_1251, None),
+                (encoding_rs::ISO_8859_5, None),
+                (encoding_rs::KOI8_R, Some(Russian)),
+                (encoding_rs::KOI8_U, Some(Ukrainian)),
+                (encoding_rs::IBM866, Some(Dos)),
+            ]),
+        ),
+        (Region::MiddleEastern, legacy(&[(encoding_rs::WINDOWS_1255, Some(Hebrew)), (encoding_rs::WINDOWS_1256, Some(Arabic))])),
+        (
+            Region::EastAsian,
+            legacy(&[
+                (encoding_rs::SHIFT_JIS, Some(Japanese)),
+                (encoding_rs::EUC_JP, Some(Japanese)),
+                (encoding_rs::ISO_2022_JP, Some(Japanese)),
+                (encoding_rs::GBK, Some(SimplifiedChinese)),
+                (encoding_rs::GB18030, Some(SimplifiedChinese)),
+                (encoding_rs::BIG5, Some(TraditionalChinese)),
+                (encoding_rs::EUC_KR, Some(Korean)),
+            ]),
+        ),
+        (Region::SoutheastAsian, legacy(&[(encoding_rs::WINDOWS_874, Some(Thai)), (encoding_rs::WINDOWS_1258, Some(Vietnamese))])),
+    ]
+}
+
 impl fmt::Display for TextEncoding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.display_name())
@@ -343,6 +427,14 @@ pub fn encode(text: &str, encoding: TextEncoding, eol: Eol) -> (Vec<u8>, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sections_hold_every_choice_once() {
+        let listed: Vec<TextEncoding> = sections().into_iter().flat_map(|(_, list)| list.into_iter().map(|(e, _)| e)).collect();
+        let choices = TextEncoding::choices();
+        assert_eq!(listed.len(), choices.len());
+        assert!(choices.iter().all(|c| listed.contains(c)));
+    }
 
     #[test]
     fn utf8_with_and_without_bom() {

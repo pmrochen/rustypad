@@ -46,15 +46,19 @@ pub enum Item {
         checked: bool,
         enabled: bool,
         hint: Option<SharedString>,
+        /// A word or two after the label, where shortcuts are shown ("Greek" beside "windows-1253").
+        note: Option<SharedString>,
         run: Run,
     },
     Sub {
         label: SharedString,
         icon: Option<L>,
+        /// Grayed out, and does not open, when nothing in it would do anything now.
+        enabled: bool,
         items: Vec<Item>,
     },
     Separator,
-    /// A small heading over the rows that follow ("Tab size").
+    /// A small heading over the rows that follow ("Tab size", the sections of Language and Encoding).
     Label(SharedString),
 }
 
@@ -80,6 +84,8 @@ pub struct Quick {
 const MENU_W: f32 = 300.;
 const ROW_H: f32 = 32.;
 const SEP_H: f32 = 9.;
+/// A heading is lower than a row: it only names the rows under it.
+const LABEL_H: f32 = 26.;
 const PAD: f32 = 4.;
 const QUICK_H: f32 = 45.;
 /// How close to the window's edge a menu may come.
@@ -272,7 +278,7 @@ impl ContextMenu {
                 let run = run.clone();
                 self.run(run, window, cx);
             }
-            Some(Item::Sub { items, .. }) if lv == 0 => {
+            Some(Item::Sub { items, enabled: true, .. }) if lv == 0 => {
                 let first = first_enabled(items);
                 self.open = Some(ix);
                 self.hl = first.map(|i| (1, i));
@@ -298,7 +304,7 @@ impl ContextMenu {
             // pointing at a submenu's row opens it; at another row of the first level closes it.
             // With a submenu open that waits a moment (rustyfiles' 220 ms), so that moving the
             // pointer across other rows on the way into the submenu does not close it.
-            let open = matches!(self.items.get(ix), Some(Item::Sub { .. })).then_some(ix);
+            let open = matches!(self.items.get(ix), Some(Item::Sub { enabled: true, .. })).then_some(ix);
             self.hover_gen += 1;
             if self.open.is_none() {
                 self.open = open;
@@ -338,7 +344,7 @@ impl ContextMenu {
                 self.reveal();
             }
             k if k == into => {
-                let on_sub = matches!(self.hl, Some((0, ix)) if matches!(self.items.get(ix), Some(Item::Sub { .. })));
+                let on_sub = matches!(self.hl, Some((0, ix)) if matches!(self.items.get(ix), Some(Item::Sub { enabled: true, .. })));
                 if on_sub {
                     if let Some((0, ix)) = self.hl {
                         self.activate(0, ix, window, cx);
@@ -462,7 +468,7 @@ impl ContextMenu {
     }
 
     fn render_row(&self, me: &Entity<Self>, via: Option<AnyWindowHandle>, lv: usize, ix: usize, item: &Item, p: &Palette) -> AnyElement {
-        let (label, icon, checked, enabled, hint, sub) = match item {
+        let (label, icon, checked, enabled, hint, note, sub) = match item {
             Item::Separator => {
                 return div()
                     .h(px(SEP_H))
@@ -473,21 +479,25 @@ impl ContextMenu {
                     .into_any_element();
             }
             Item::Label(text) => {
-                // (in line with the rows' labels)
+                // (in line with the rows' labels, on the rows under it)
                 return crate::i18n::row()
-                    .h(px(ROW_H))
+                    .h(px(LABEL_H))
                     .flex_shrink_0()
                     .px_3()
+                    .pt(px(4.))
                     .gap_3()
                     .items_center()
                     .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text_secondary)
                     .child(div().w(px(16.)).flex_shrink_0())
                     .child(text.clone())
                     .into_any_element();
             }
-            Item::Action { label, icon, checked, enabled, hint, .. } => (label.clone(), *icon, *checked, *enabled, hint.clone(), false),
-            Item::Sub { label, icon, .. } => (label.clone(), *icon, false, true, None, true),
+            Item::Action { label, icon, checked, enabled, hint, note, .. } => {
+                (label.clone(), *icon, *checked, *enabled, hint.clone(), note.clone(), false)
+            }
+            Item::Sub { label, icon, enabled, .. } => (label.clone(), *icon, false, *enabled, None, None, true),
         };
         let highlighted = self.hl == Some((lv, ix)) || (lv == 0 && self.open == Some(ix));
         let (hover, pressed) = (p.hover, p.pressed);
@@ -531,7 +541,7 @@ impl ContextMenu {
                             .children(if checked { Some(L::Check) } else { icon }.map(|i| Icon::new(i).size(px(16.)))),
                     )
                     .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
-                    .children(hint.map(|h| div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(h)))
+                    .children(hint.or(note).map(|h| div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(h)))
                     .when(sub, |d| d.child(Icon::new(chevron).size(px(12.)).text_color(p.text_secondary))),
             )
             .into_any_element()
@@ -629,6 +639,8 @@ impl ContextMenu {
         // "3 of 12": the items, without separators and headings
         let count = items.iter().filter(|i| matches!(i, Item::Action { .. } | Item::Sub { .. })).count();
         let mut pos = 0;
+        // (a heading is not reached with the arrows: the first item under it says it)
+        let mut heading: Option<SharedString> = None;
         let mut out = Vec::new();
         for (ix, item) in items.iter().enumerate() {
             let (left, top) = (at.x + PAD, at.y + row_top(items, ix, quick) + scrolled);
@@ -642,10 +654,20 @@ impl ContextMenu {
                 .when(self.hl == Some((lv, ix)), |d| d.aria_active_descendant());
             let row = match item {
                 Item::Separator => continue,
-                Item::Label(text) => row.role(Role::Label).aria_label(text.clone()),
-                Item::Action { label, checked, enabled, hint, .. } => {
+                Item::Label(text) => {
+                    heading = Some(text.clone());
+                    row.role(Role::Label).aria_label(text.clone())
+                }
+                Item::Action { label, checked, enabled, hint, note, .. } => {
                     pos += 1;
                     let mut row = row.role(Role::MenuItem).aria_label(label.clone()).aria_position_in_set(pos).aria_size_of_set(count);
+                    let description = match (heading.take(), note) {
+                        (Some(h), Some(n)) => Some(SharedString::from(format!("{n}, {h}"))),
+                        (h, n) => h.or(n.clone()),
+                    };
+                    if let Some(d) = description {
+                        row = row.aria_description(d);
+                    }
                     // (a ticked item can be toggled; the others are invoked)
                     if *checked {
                         row = row.aria_toggled(Toggled::True);
@@ -660,6 +682,15 @@ impl ContextMenu {
                     } else {
                         row.a11y_synthetic_children(|b| b.parent_node().set_disabled())
                     }
+                }
+                Item::Sub { label, enabled: false, .. } => {
+                    pos += 1;
+                    row.role(Role::MenuItem)
+                        .aria_label(label.clone())
+                        .aria_position_in_set(pos)
+                        .aria_size_of_set(count)
+                        .aria_expanded(false)
+                        .a11y_synthetic_children(|b| b.parent_node().set_disabled())
                 }
                 Item::Sub { label, .. } => {
                     pos += 1;
@@ -923,7 +954,11 @@ fn level_h(items: &[Item], quick: bool) -> f32 {
 }
 
 fn item_h(item: &Item) -> f32 {
-    if matches!(item, Item::Separator) { SEP_H } else { ROW_H }
+    match item {
+        Item::Separator => SEP_H,
+        Item::Label(_) => LABEL_H,
+        _ => ROW_H,
+    }
 }
 
 /// The top of row `ix` from the panel's top.
@@ -932,7 +967,7 @@ fn row_top(items: &[Item], ix: usize, quick: bool) -> f32 {
 }
 
 fn selectable(item: &Item) -> bool {
-    matches!(item, Item::Action { enabled: true, .. } | Item::Sub { .. })
+    matches!(item, Item::Action { enabled: true, .. } | Item::Sub { enabled: true, .. })
 }
 
 fn first_enabled(items: &[Item]) -> Option<usize> {
@@ -964,10 +999,12 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
     let (Some(doc), Some(ws)) = (doc.upgrade(), ws.upgrade()) else { return };
     let pos = window.mouse_position();
     let s = crate::settings::get(cx).clone();
+    // (what would do nothing is grayed out, as in the menu bar's menus)
+    let st = crate::menus::DocState::read(ws.read(cx), cx);
     let d = doc.read(cx);
     let editor = d.editor.read(cx);
     let focus = editor.focus_handle(cx);
-    let has_selection = !editor.selected_range().is_empty();
+    let has_selection = st.selection;
     // what a row or button does: the editor gets the focus back, then the action as from its keys
     let dispatch = |action: Box<dyn Action>| -> Run {
         let focus = focus.clone();
@@ -986,8 +1023,8 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
     let quick = vec![
         quick_button(L::Scissors, t!("Cut"), Box::new(ed::Cut), has_selection),
         quick_button(L::Copy, t!("Copy"), Box::new(ed::Copy), has_selection),
-        quick_button(L::ClipboardPaste, t!("Paste"), Box::new(ed::Paste), true),
-        quick_button(L::SquareDashedMousePointer, t!("Select all"), Box::new(ed::SelectAll), true),
+        quick_button(L::ClipboardPaste, t!("Paste"), Box::new(ed::Paste), st.paste),
+        quick_button(L::SquareDashedMousePointer, t!("Select all"), Box::new(ed::SelectAll), st.text && !st.all_selected),
         quick_button(L::Trash, t!("Delete"), Box::new(ed::Delete), has_selection),
         quick_button(L::Undo2, t!("Undo"), Box::new(ed::Undo), true),
         quick_button(L::Redo2, t!("Redo"), Box::new(ed::Redo), true),
@@ -998,6 +1035,7 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
         checked: false,
         enabled,
         hint: hint(command, cx),
+        note: None,
         run: dispatch(a),
     };
     let mut items = Vec::new();
@@ -1013,6 +1051,7 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
                 checked: false,
                 enabled: false,
                 hint: None,
+                note: None,
                 run: Rc::new(|_, _| {}),
             });
         }
@@ -1027,7 +1066,7 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
     }
     // the selection on the web, with the engine chosen in Settings
     let search = crate::i18n::tf("Search with {engine}", &[("engine", s.web_search.name())]);
-    items.push(action(&search, Some(L::Globe), "SearchWeb", Box::new(crate::actions::SearchWeb), has_selection));
+    items.push(action(&search, Some(L::Globe), "SearchWeb", Box::new(crate::actions::SearchWeb), st.word));
     // syntax highlighting and spelling switched on and off without going to Settings
     items.push(Item::Separator);
     let toggle = |label: &str, icon: L, on: bool, set: fn(&mut rp_core::settings::Settings, bool)| Item::Action {
@@ -1036,12 +1075,14 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
         checked: on,
         enabled: true,
         hint: None,
+        note: None,
         run: Rc::new(move |_, cx| crate::settings::update(cx, |s| set(s, !on))),
     };
     items.push(toggle(t!("Syntax highlighting"), L::Highlighter, s.syntax_highlighting, |s, v| s.syntax_highlighting = v));
     items.push(Item::Sub {
         label: t!("Spelling").into(),
         icon: Some(L::SpellCheck),
+        enabled: true,
         items: vec![
             toggle(t!("Spell checking"), L::SpellCheck, s.spell_check, |s, v| s.spell_check = v),
             toggle(t!("Autocorrect"), L::WandSparkles, s.auto_correct, |s, v| s.auto_correct = v),
