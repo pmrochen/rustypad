@@ -347,7 +347,7 @@ impl Default for Settings {
 /// setting holds a single family or such a stack; a family that is not installed falls back to
 /// this list.
 pub const DEFAULT_FONT: &str = "ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', \
-                                'Ubuntu Monospace', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', 'Courier New', monospace";
+                                'Ubuntu Mono', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', Consolas, 'Courier New', monospace";
 
 /// The families of a font stack (`DEFAULT_FONT`, or the font setting), in order, without quotes.
 /// A single family name is a stack of one.
@@ -457,11 +457,12 @@ mod tests {
     #[test]
     fn font_stacks() {
         let fonts = font_stack(DEFAULT_FONT);
-        assert_eq!(fonts.len(), 13);
+        assert_eq!(fonts.len(), 14);
         assert_eq!(fonts[0], "ui-monospace");
         assert_eq!(fonts[3], "Cascadia Mono");
-        assert_eq!(fonts[7], "Ubuntu Monospace");
-        assert_eq!(fonts[12], "monospace");
+        assert_eq!(fonts[7], "Ubuntu Mono");
+        assert_eq!(fonts[11], "Consolas");
+        assert_eq!(fonts[13], "monospace");
         assert_eq!(font_stack("Cascadia Mono"), ["Cascadia Mono"]);
         assert_eq!(font_stack(" \"Fira Code\" ,, monospace "), ["Fira Code", "monospace"]);
         assert!(font_stack(" , ").is_empty());

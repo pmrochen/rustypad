@@ -219,8 +219,6 @@ pub fn editor_font(window: &Window, chosen: &str) -> String {
                 }
             }
             "monospace" => system_monospace(&installed),
-            // Ubuntu's font is called Ubuntu Mono (Ubuntu Sans Mono since 23.10)
-            "ubuntu monospace" => installed(family).or_else(|| installed("Ubuntu Mono")),
             _ => installed(family),
         })
         .unwrap_or_else(|| stack.first().cloned().unwrap_or_default())

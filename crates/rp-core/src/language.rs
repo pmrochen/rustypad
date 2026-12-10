@@ -255,6 +255,47 @@ pub fn display_name(id: &str) -> String {
     }
 }
 
+/// The sections of the Language menu, in the order they are shown, each under a heading. Plain
+/// text stands alone above them; inside a section the languages keep the order of [`LANGUAGES`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Category {
+    Data,
+    Web,
+    Scripting,
+    Systems,
+    Applications,
+    Functional,
+    Tools,
+}
+
+impl Category {
+    pub const ALL: [Category; 7] = [
+        Category::Data,
+        Category::Web,
+        Category::Scripting,
+        Category::Systems,
+        Category::Applications,
+        Category::Functional,
+        Category::Tools,
+    ];
+}
+
+/// The section of the Language menu a language is in (`None` for plain text and for languages
+/// that are not in the menu).
+pub fn category(id: &str) -> Option<Category> {
+    use Category::*;
+    Some(match id {
+        "csv" | "ini" | "json" | "tex" | "md" | "proto" | "sql" | "toml" | "xml" | "yaml" => Data,
+        "css" | "graphql" | "html" | "js" | "less" | "php" | "scss" | "svelte" | "ts" | "vue" => Web,
+        "jl" | "lua" | "pl" | "py" | "r" | "rb" | "tcl" => Scripting,
+        "asm" | "c" | "cpp" | "d" | "f90" | "go" | "nim" | "m" | "pas" | "rs" | "swift" | "zig" => Systems,
+        "cs" | "dart" | "groovy" | "java" | "kt" | "scala" | "vb" => Applications,
+        "clj" | "ex" | "erl" | "fs" | "hs" | "lisp" | "ml" => Functional,
+        "bat" | "cmake" | "diff" | "dockerfile" | "gitignore" | "make" | "nix" | "ps1" | "sh" => Tools,
+        _ => return None,
+    })
+}
+
 /// Languages the preview pane can render.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreviewKind {
@@ -313,6 +354,14 @@ mod tests {
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), LANGUAGES.len());
+    }
+
+    #[test]
+    fn every_language_of_the_menu_has_a_section() {
+        assert_eq!(category(""), None);
+        for l in &LANGUAGES[1..] {
+            assert!(category(l.id).is_some(), "{} has no section", l.name);
+        }
     }
 
     #[test]

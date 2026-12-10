@@ -42,7 +42,7 @@ Notepad and like rustyfiles**.
 | rustyfiles companion | same look & settings layout; CLI/single-instance hooks so rustyfiles can use rustypad as its editor; "Open containing folder" opens the folder in rustyfiles when it is installed (`rustyfiles.exe --select <file>`: a new tab, the file selected), else Explorer; same Velopack/update/About setup. No "Match rustyfiles" option: rustypad never reads rustyfiles' settings (removed at the owner's request) |
 | App icon | graphite notepad sheet with orange `</>` brackets, rustyfiles' palette (`#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) |
 | Wordmark | the icon beside the name, made like rustyfiles' (`tools/make_wordmark.py` there): its font (Bricolage Grotesque 96pt SemiBold), sizes and colours, "rusty" in ink and "pad" in ember. At the top of About, on the installer splash (placed as rustyfiles' splash, the logo in 3-D as there; the flat one with `--splash-2d`) and in the README |
-| Defaults | system theme and language; the editor font is the first installed of `ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', 'Ubuntu Monospace', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', 'Courier New', monospace` (the universal list, as a reference across systems); word wrap on; line numbers on; minimap off; Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only) |
+| Defaults | system theme and language; the editor font is the first installed of `ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', 'Ubuntu Mono', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', Consolas, 'Courier New', monospace` (the universal list, as a reference across systems); word wrap on; line numbers on; minimap off; Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only) |
 | Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; code files are checked in comments and strings only. Ports: NSSpellChecker (macOS), Hunspell (Linux) |
 | Versions | below 1.0.0 until the owner decides otherwise (start: 0.1.0) |
 | Platforms | Windows x64 + ARM64; Linux x64 + ARM64 in progress (December 2026): an AppImage through Velopack (channels `linux-x64`, `linux-arm64`) and a tar.gz, built on Ubuntu 22.04 as the oldest base; what is not ported yet is hidden on Linux, not shown disabled. macOS port planned, so keep code portable |
@@ -85,7 +85,9 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       the main window (which keeps the focus), the highlighted row as the focused item
   src/menus.rs        Notepad menu bar (menus open on hover once one is open) and the items of its menus,
                       rustyfiles-style toolbar buttons, the lists shared with the status bar, tab context
-                      menu; status_bar.rs; palette.rs (Ctrl+Shift+P)
+                      menu; status_bar.rs; palette.rs (Ctrl+Shift+P). An item that would do nothing now is
+                      grayed out (`DocState`, read when a menu opens); long lists (Language, Encoding) have
+                      section headings (`Item::Label`, sections from rp_core::language / encoding)
   src/settings_view.rs  the Settings page (cards, rustyfiles style) incl. keyboard shortcut editor
   src/settings.rs     settings global: get / update (saves + applies) / update_quiet
   src/theme.rs        Palette (rustyfiles' Fluent values), backdrop, gpui-component theme sync
@@ -304,6 +306,8 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   (`org.freedesktop.FileManager1`; now `xdg-open` on the folder), tray / keep running in the
   background, start with the desktop. Phase 3: release and CI jobs.
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
+- Undo and Redo are never grayed out, and Unfold all only when nothing can fold: gpui-base 0.11 keeps
+  its undo history and the folded ranges private (`undo_manager`, `display_map`).
 - Checked on Windows by the owner (December 2026): spell checking (including the underlines of a
   recovered unsaved file after a restart), Autocorrect (with an entry added to the system's
   `default.acl`), and Velopack updates (0.1.0 → 0.2.0, and ARM64 0.3.0 → 0.4.0 with the vendored
