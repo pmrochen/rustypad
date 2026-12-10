@@ -310,9 +310,16 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
     larger delay means fewer parses while editing, at the cost of a later last update: after a burst
     of typing, the last edit shows after 0.9 s at 200 KB (0.5 s with the earlier fixed 300 ms),
     2.0 s at 500 KB (0.9 s), 5.8 s at 1 MB (6.0 s), 33 s at 2 MB (36 s).
-  - Markdown parsing is gpui-base's and grows faster than the text: first parse 0.1–0.6 s up to
-    500 KB, 3–4 s at 1 MB, 21–25 s at 2 MB (with or without code blocks; `rp_core::markdown::prepare`
-    adds 14 ms at 2 MB). gpui-base finishes a parse it has started even when a newer text comes, then
+  - Markdown parsing grows faster than the text: first parse 0.1–0.6 s up to 500 KB, 3–4 s at 1 MB,
+    21–25 s at 2 MB (with or without code blocks; `rp_core::markdown::prepare` adds 14 ms at 2 MB).
+    Nearly all of it is the `markdown` crate's (markdown-rs 1.0.0) `to_mdast`, not gpui-base's own
+    work, and only with GitHub tables on: each table cell adds edits to one `EditMap` for the whole
+    document, and `EditMap::add` (`src/util/edit_map.rs`, `add_impl`) scans all earlier edits for
+    one at the same place, so the time grows with the square of the number of table cells. Looking
+    the place up in a `BTreeMap` instead makes it linear (2 MB: 1.0 s instead of 21 s, the same
+    syntax trees). Upstream: markdown-rs issue 113 (open), the same fix in PR 197 (open, not
+    reviewed; alternatives PR 217, PR 233, issue 227); main still scans. A vendored copy with the
+    fix is planned once markdown-rs' own tests pass on it (see `vendor/`). gpui-base finishes a parse it has started even when a newer text comes, then
     throws the result away; so a newer text waits until the running parse lands (`MdView::parsed`),
     which shows that result instead of nothing (editing 1 MB in bursts with 3 s pauses: 4 updates
     instead of 3, the last 6.4 s after the last edit instead of 7.5 s).
@@ -323,6 +330,14 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
 - Markdown preview details: Obsidian's fold sign (`[!tip]-`) is accepted but the alert is always shown
   open; a link to another file's `#heading` opens the file without scrolling to the heading; copying a
   selection from the preview copies the rendered text (footnote numbers, the front matter table).
+- **To do (must-have, owner's decision, December 2026): print the rendered preview.** Printing sends
+  the document's text for every kind (`print_dialog.rs` hands `Document::text` to `rp_core::print`,
+  which lays out lines in the editor font; no syntax colours): a Markdown file prints its source, a
+  CSV its comma-separated lines, a JSON file its text. When the preview is available (Markdown,
+  CSV/TSV, JSON), printing should be able to print what the preview shows: rendered Markdown
+  (headings, lists, tables, code blocks, alerts, pictures), the CSV table, the JSON tree. That needs
+  a page layout of the rendered blocks for the print preview and for `rp_win::print`, and a choice
+  in the Print dialog (the text or the preview).
 - **Possible future enhancements** (not done; ask the owner first):
   - Task-list checkboxes in the Markdown preview that tick `[ ]` / `[x]` in the source (gpui-base's
     `on_task_toggle`), as an edit of the document that Undo can take back.
