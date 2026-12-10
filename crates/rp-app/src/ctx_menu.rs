@@ -1,6 +1,6 @@
 //! The app's own menus, drawn like rustyfiles' modern (Fluent) menu: the editor's right-click menu
 //! (a row of icon buttons with their names on top: cut, copy, paste, select all, delete; then
-//! Undo and Redo side by side on one row), the menu
+//! Undo and Redo side by side on one row; `NAMED_BUTTONS` brings back the icon-only row), the menu
 //! bar's File, Edit and View, and the status bar's lists. Rows of icon, label and shortcut, with cascading submenus; an item
 //! that is on shows a tick in place of its icon; a level taller than the window scrolls.
 //!
@@ -91,13 +91,23 @@ const SEP_H: f32 = 9.;
 /// A heading is lower than a row: it only names the rows under it.
 const LABEL_H: f32 = 26.;
 const PAD: f32 = 4.;
-/// The row of buttons on top: an icon with its name under it, as rustyfiles' menu. Under it a
-/// line, then the room a separator leaves above its line, so the first row sits as after one.
-const QUICK_ROW_H: f32 = 61.;
-const QUICK_BELOW: f32 = (SEP_H - 1.) / 2.;
+/// Which look the editor's menu has. `true` (December 2026): the buttons on top show their names
+/// under their icons and share the menu's width, and Undo and Redo are a row of their own under
+/// them (side by side when both fit, see `pair_fits`). `false`: the look before, small icon-only
+/// buttons with Undo and Redo among them. Everything that differs follows from this switch.
+const NAMED_BUTTONS: bool = true;
+/// The row of buttons on top (an icon with its name under it, as rustyfiles' menu, or an icon
+/// alone). Under it a line, then (named buttons) the room a separator leaves above its line, so
+/// the first row sits as after one.
+const QUICK_ROW_H: f32 = if NAMED_BUTTONS { 61. } else { 44. };
+const QUICK_BELOW: f32 = if NAMED_BUTTONS { (SEP_H - 1.) / 2. } else { 0. };
 const QUICK_H: f32 = QUICK_ROW_H + 1. + QUICK_BELOW;
-const QUICK_BUTTON_H: f32 = 54.;
-const QUICK_GAP: f32 = 2.;
+const QUICK_BUTTON_H: f32 = if NAMED_BUTTONS { 54. } else { 32. };
+/// Between the buttons, and from the panel's padding to the first one.
+const QUICK_GAP: f32 = if NAMED_BUTTONS { 2. } else { 4. };
+const QUICK_INSET: f32 = if NAMED_BUTTONS { 0. } else { 4. };
+/// Between the halves of an `Item::Pair`.
+const PAIR_GAP: f32 = 2.;
 /// How close to the window's edge a menu may come.
 const EDGE: f32 = 8.;
 /// How long the pointer rests on another row before an open submenu gives way (rustyfiles').
@@ -482,7 +492,7 @@ impl ContextMenu {
 
     fn render_quick(&self, me: &Entity<Self>, via: Option<AnyWindowHandle>, p: &Palette) -> AnyElement {
         let w = quick_w(self.quick.len());
-        let mut row = crate::i18n::row().h(px(QUICK_ROW_H)).gap(px(QUICK_GAP)).items_center();
+        let mut row = crate::i18n::row().h(px(QUICK_ROW_H)).px(px(QUICK_INSET)).gap(px(QUICK_GAP)).items_center();
         for (i, q) in self.quick.iter().enumerate() {
             let tip = q.tip.clone();
             let action = q.action.boxed_clone();
@@ -510,8 +520,10 @@ impl ContextMenu {
                         })
                     })
                     .child(Icon::new(q.icon).size(px(16.)))
-                    // (a long translation is cut short; the tooltip has it whole)
-                    .child(div().max_w_full().px(px(2.)).text_xs().line_height(px(16.)).truncate().child(q.tip.clone())),
+                    // (a long translation is cut short, as in Notepad; the tooltip has it whole)
+                    .when(NAMED_BUTTONS, |d| {
+                        d.child(div().max_w_full().px(px(2.)).text_xs().line_height(px(16.)).truncate().child(q.tip.clone()))
+                    }),
             );
         }
         // (the line under the buttons runs to the panel's edges)
@@ -613,7 +625,7 @@ impl ContextMenu {
         p: &Palette,
     ) -> AnyElement {
         let (hover, pressed) = (p.hover, p.pressed);
-        let mut row = crate::i18n::row().h(px(ROW_H)).flex_shrink_0().gap(px(QUICK_GAP));
+        let mut row = crate::i18n::row().h(px(ROW_H)).flex_shrink_0().gap(px(PAIR_GAP));
         for (h, item) in pair.iter().enumerate() {
             let Item::Action { label, icon, enabled, hint, .. } = item else { continue };
             let enabled = *enabled;
@@ -714,7 +726,7 @@ impl ContextMenu {
             x1: f64::from((x0 + MENU_W) * scale),
             y1: f64::from((y0 + h0) * scale),
         };
-        // the row of buttons on top (as `render_quick` places them: side by side, `QUICK_GAP` apart)
+        // the row of buttons on top (as `render_quick` places them: `QUICK_INSET` in, `QUICK_GAP` apart)
         let rtl = crate::i18n::rtl();
         let w = quick_w(self.quick.len());
         let quick: Vec<AnyElement> = self
@@ -722,7 +734,7 @@ impl ContextMenu {
             .iter()
             .enumerate()
             .map(|(i, q)| {
-                let left = PAD + i as f32 * (w + QUICK_GAP);
+                let left = PAD + QUICK_INSET + i as f32 * (w + QUICK_GAP);
                 let node = div()
                     .id(("cm-a11y-quick", i))
                     .absolute()
@@ -783,11 +795,11 @@ impl ContextMenu {
                 Item::Pair(pair) => {
                     // two items, each where its half is drawn
                     let rtl = crate::i18n::rtl();
-                    let w = (MENU_W - 2. * PAD - QUICK_GAP) / 2.;
+                    let w = (MENU_W - 2. * PAD - PAIR_GAP) / 2.;
                     for (h, half) in pair.iter().enumerate() {
                         let Item::Action { label, enabled, hint, .. } = half else { continue };
                         pos += 1;
-                        let x = if (h == 1) != rtl { left + w + QUICK_GAP } else { left };
+                        let x = if (h == 1) != rtl { left + w + PAIR_GAP } else { left };
                         let node = div()
                             .id(("cm-a11y-pair", ix * 2 + h))
                             .absolute()
@@ -1109,8 +1121,12 @@ fn native_popup(window: &Window, backdrop: rp_win::popup::Backdrop, dark: bool) 
     }
 }
 
-/// The width of each of `n` buttons in the row on top: they share the panel's width.
+/// The width of each of `n` buttons in the row on top: they share the panel's width (named
+/// buttons), or are small squares.
 fn quick_w(n: usize) -> f32 {
+    if !NAMED_BUTTONS {
+        return 36.;
+    }
     let n = n.max(1) as f32;
     (MENU_W - 2. * PAD - (n - 1.) * QUICK_GAP) / n
 }
@@ -1152,7 +1168,7 @@ fn pair_fits(item: &Item, window: &Window) -> bool {
         f32::from(window.text_system().layout_line(text, px_size, &[style.to_run(text.len())], None).width)
     };
     // (as `render_pair` draws a half: padding 12 each side, the icon 16, 12 between the parts)
-    let half = (MENU_W - 2. * PAD - QUICK_GAP) / 2.;
+    let half = (MENU_W - 2. * PAD - PAIR_GAP) / 2.;
     let hint_w = hint.as_ref().map_or(0., |h| 12. + measure(h, rems(0.75)));
     let room = half - 2. * 12. - 16. - 12. - hint_w;
     // (a pixel to spare against rounding)
@@ -1217,13 +1233,17 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
         enabled,
         run: dispatch(action),
     };
-    let quick = vec![
+    let mut quick = vec![
         quick_button(L::Scissors, t!("Cut"), Box::new(ed::Cut), has_selection),
         quick_button(L::Copy, t!("Copy"), Box::new(ed::Copy), has_selection),
         quick_button(L::ClipboardPaste, t!("Paste"), Box::new(ed::Paste), st.paste),
         quick_button(L::SquareDashedMousePointer, t!("Select all"), Box::new(ed::SelectAll), st.text && !st.all_selected),
         quick_button(L::Trash, t!("Delete"), Box::new(ed::Delete), st.delete),
     ];
+    if !NAMED_BUTTONS {
+        quick.push(quick_button(L::Undo2, t!("Undo"), Box::new(ed::Undo), true));
+        quick.push(quick_button(L::Redo2, t!("Redo"), Box::new(ed::Redo), true));
+    }
     let action = |label: &str, icon: Option<L>, command: &str, a: Box<dyn Action>, enabled: bool| Item::Action {
         label: label.to_string().into(),
         icon,
@@ -1261,17 +1281,20 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
     }
     // (never grayed out: gpui-base keeps its undo history private)
     // side by side on one row, or one above the other when either name would be cut short
-    let (undo, redo) = (
-        action(t!("Undo"), Some(L::Undo2), "Undo", Box::new(ed::Undo), true),
-        action(t!("Redo"), Some(L::Redo2), "Redo", Box::new(ed::Redo), true),
-    );
-    if pair_fits(&undo, window) && pair_fits(&redo, window) {
-        items.push(Item::Pair(Box::new([undo, redo])));
-    } else {
-        items.push(undo);
-        items.push(redo);
+    // (with icon-only buttons they are among the buttons)
+    if NAMED_BUTTONS {
+        let (undo, redo) = (
+            action(t!("Undo"), Some(L::Undo2), "Undo", Box::new(ed::Undo), true),
+            action(t!("Redo"), Some(L::Redo2), "Redo", Box::new(ed::Redo), true),
+        );
+        if pair_fits(&undo, window) && pair_fits(&redo, window) {
+            items.push(Item::Pair(Box::new([undo, redo])));
+        } else {
+            items.push(undo);
+            items.push(redo);
+        }
+        items.push(Item::Separator);
     }
-    items.push(Item::Separator);
     // the selection on the web, with the engine chosen in Settings
     let search = crate::i18n::tf("Search with {engine}", &[("engine", s.web_search.name())]);
     items.push(action(&search, Some(L::Globe), "SearchWeb", Box::new(crate::actions::SearchWeb), st.word));
