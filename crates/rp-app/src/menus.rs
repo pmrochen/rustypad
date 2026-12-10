@@ -30,7 +30,10 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
     let editor = ws.active_doc().map(|d| d.read(cx).editor.clone());
     let has_selection = editor.as_ref().is_some_and(|e| !e.read(cx).selected_range().is_empty());
     let on_doc = editor.is_some();
-    let markdown = ws.active_doc().is_some_and(|d| d.read(cx).language == "md");
+    let previewable = ws.active_doc().is_some_and(|d| {
+        let d = d.read(cx);
+        rp_core::language::preview_kind(&d.language, d.path.as_ref().and_then(|p| p.file_name()).and_then(|n| n.to_str())).is_some()
+    });
     let open = ws.menu_open;
     let anchors = ws.menu_anchors.clone();
     let menu = |ix: usize, id: &'static str, label: &'static str, cx: &mut Context<Workspace>| {
@@ -123,7 +126,7 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
                 .child(crate::i18n::row().id("toolbar").role(Role::Toolbar).gap_0p5().items_center().children(tools))
         })
         .child(div().flex_1())
-        .when(!hidden.iter().any(|h| h == "preview"), |d| d.child(preview_button(p, markdown, preview_on, cx)))
+        .when(!hidden.iter().any(|h| h == "preview"), |d| d.child(preview_button(p, previewable, preview_on, cx)))
         .child(
             // (rustyfiles' Settings button: 32 × 32, as its command buttons are high)
             bar_button(p, "menu-settings", L::Settings, true)
@@ -139,16 +142,16 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
 }
 
 /// The Preview switch beside Settings: pressed while the preview is shown, usable only on a
-/// Markdown document (the setting itself stays as it is on other documents).
-fn preview_button(p: &Palette, markdown: bool, on: bool, cx: &mut Context<Workspace>) -> AnyElement {
-    let shown = markdown && on;
-    bar_button(p, "tool-preview", L::Eye, markdown)
+/// document that has one (Markdown, CSV, TSV, JSON); the setting itself stays as it is on others.
+fn preview_button(p: &Palette, previewable: bool, on: bool, cx: &mut Context<Workspace>) -> AnyElement {
+    let shown = previewable && on;
+    bar_button(p, "tool-preview", L::Eye, previewable)
         .aria_label(t!("Preview"))
         .aria_toggled(if shown { Toggled::True } else { Toggled::False })
         .when_some(crate::ctx_menu::hint("TogglePreview", cx), |d, keys| d.aria_keyshortcuts(keys))
         .when(shown, |d| d.bg(p.pressed))
         .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Preview")).action(&TogglePreview, None).build(window, cx))
-        .when(markdown, |d| d.on_press(cx, |_, _, cx| crate::settings::update(cx, |s| s.preview = !s.preview)))
+        .when(previewable, |d| d.on_press(cx, |_, _, cx| crate::settings::update(cx, |s| s.preview = !s.preview)))
         .into_any_element()
 }
 

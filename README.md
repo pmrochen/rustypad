@@ -24,7 +24,14 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
 - **Developer features**: find and replace, go to line, duplicate / move / delete / join lines, toggle
   comment, sort, case conversion, trim whitespace, format / minify JSON, folding, bracket closing,
   smart indent, indentation detection, show whitespace, line numbers (wrap-aware, current line styled),
-  change markers in the gutter, minimap, indent guides, live preview for Markdown, CSV/TSV and JSON.
+  change markers in the gutter, minimap, indent guides, live preview for Markdown, CSV/TSV and JSON
+  (the Preview button on the toolbar).
+- **Markdown preview**: GitHub-flavoured Markdown with highlighted code blocks, tables and task lists;
+  GitHub alerts (`[!NOTE]`, `[!INFO]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`) with
+  Obsidian-style custom titles (`> [!tip] My title`); footnotes with back links; YAML or TOML front
+  matter shown as a table; pictures next to the file (relative paths, `file:` and `data:` URLs);
+  links that open web pages in the browser, other files in a new tab and `#headings` in place. Opens
+  `.md`, `.markdown`, `.mdown`, `.mkd`, `.mkdn`, `.mdx`, `.Rmd` and `.qmd` files.
 - **Encodings**: UTF-8 (with or without BOM), UTF-16 LE/BE, and legacy code pages (Windows-125x,
   ISO-8859, Shift_JIS, GBK, Big5, …) detected automatically; CRLF / LF / CR kept per file.
 - **Printing** (Ctrl+P) with a live preview: printer, copies, orientation, page ranges, colour,

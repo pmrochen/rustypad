@@ -8,6 +8,7 @@ pub mod find;
 pub mod indent;
 pub mod keymap;
 pub mod language;
+pub mod markdown;
 pub mod markers;
 pub mod paths;
 pub mod print;

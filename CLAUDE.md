@@ -57,7 +57,9 @@ crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings
                  recovery store, Auto Save rules, command/keymap table, language detection,
                  line operations, find/replace (regex, whole word), change-marker diff, CLI parsing, word count,
                  spelling helpers (prose ranges, words to skip), print layout (pages in mm, shared
-                 by the preview and the printer: wrapping, header/footer, pages per sheet, ranges)
+                 by the preview and the printer: wrapping, header/footer, pages per sheet, ranges),
+                 Markdown made ready for the preview (`markdown::prepare`: front matter as a table,
+                 alerts with Obsidian titles, footnotes, heading anchors)
 crates/rp-win    Windows integration with the same API everywhere (stubs off Windows): tray,
                  file associations, Notepad (IFEO) redirect, start with Windows, accent/version,
                  spell checking (ISpellChecker on its own COM thread), the menus' popup windows
@@ -69,6 +71,11 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/workspace.rs    a window: tab strip (rustyfiles' look), commands, file open/save, close logic
   src/document.rs     one document: EditorState + path/encoding/EOL/dirty, markers, recovery, reload
   src/editor_view.rs  editor + minimap + preview; minimap.rs, preview.rs
+  src/preview.rs      Markdown (gpui-base's TextView on a TextViewState kept in `Document::preview`, so
+                      edits re-parse in the background; texts over 64 KB wait 300 ms after the last
+                      edit; alerts as block surfaces; pictures resolved next to the file, `data:`
+                      decoded here; links: web in the browser, files as tabs, `#anchors` scrolled),
+                      CSV/TSV table, JSON tree
   src/find_bar.rs     find/replace bar (match case, whole word, regex), match highlights
   src/print_dialog.rs the Print dialog (Ctrl+P), Firefox's layout in rustyfiles' look: preview left,
                       options right, the window dimmed (0.35, as rustyfiles' prompts); printers that save
@@ -287,12 +294,42 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   preview is a live region. Static text (a card's
   words, About) is heard through the controls' names and descriptions, not as text of its own.
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
+- **Markdown preview timings** (December 2026, Linux sandbox, `--profile fast`, software rendering;
+  a desktop is likely faster). Before, the preview was a non-virtualised text view laid out in full
+  every frame: a keystroke took 35 ms to show at 50 KB, 190 ms at 200 KB, 490 ms at 500 KB and 910 ms
+  at 1 MB (2–5 ms with the preview off). Now the view is virtualised (scrollable), its state lives in
+  the document and parses in the background, and texts over 64 KB are prepared off the UI thread
+  300 ms after the last edit. A keystroke now shows in 3–8 ms at every size up to 2 MB, as with the
+  preview off. The preview itself follows later: `rp_core::markdown::prepare` costs 0.2 ms at 50 KB,
+  2.3 ms at 500 KB, 4.8 ms at 1 MB and 14 ms at 2 MB, but gpui-base's parse grows faster than the
+  text: first parse 0.1–0.6 s up to 500 KB, 3.4 s at 1 MB, about 21 s at 2 MB (with or without code
+  blocks). After a burst of typing the last edit shows after 0.05 s (50 KB), 0.5 s (200 KB), 0.9 s
+  (500 KB), 6 s (1 MB). While typing, a parse longer than the gap between keys is superseded, so the
+  preview catches up once typing pauses. With syntax highlighting on, the editor's re-highlighting
+  keeps the UI thread busy enough that a finished parse is shown only when typing pauses, even at
+  50 KB (with highlighting off each edit shows about 25–30 ms after it). The Markdown preview's limit
+  is 2 MiB (`preview::MAX_BYTES`); lowering it to about 1 MB would avoid the long parses (owner's
+  decision, not changed).
+- Markdown preview details: Obsidian's fold sign (`[!tip]-`) is accepted but the alert is always shown
+  open; a link to another file's `#heading` opens the file without scrolling to the heading; copying a
+  selection from the preview copies the rendered text (footnote numbers, the front matter table).
+- **Possible future enhancements** (not done; ask the owner first):
+  - Task-list checkboxes in the Markdown preview that tick `[ ]` / `[x]` in the source (gpui-base's
+    `on_task_toggle`), as an edit of the document that Undo can take back.
+  - Web pictures and badges (`https://` images) in the Markdown preview. They need an HTTP client in
+    the app (a new dependency of weight) and requests to other servers when a file is opened, which
+    matters for privacy; if added, opt-in and off by default. Today only local and `data:` pictures show.
 - Checked on Windows by the owner (December 2026): spell checking (including the underlines of a
   recovered unsaved file after a restart), Autocorrect (with an entry added to the system's
   `default.acl`), and Velopack updates (0.1.0 → 0.2.0, and ARM64 0.3.0 → 0.4.0 with the vendored
   Velopack and a delta package). Still to check on a real Windows machine: an x64 update on the
   `win-x64` channel (first possible from 0.4.0 to the next release) and the file associations. The
   Linux sandbox has no spell checker: there the settings say "not available".
+- **To check on Windows: right-to-left text in the Markdown preview.** With gpui-base 0.11 short
+  Arabic and Hebrew lines show right-aligned and in the right order (checked on Linux), but a long
+  paragraph that wraps breaks up on Linux (GPUI's Linux text backend, as in the editor). Check long
+  wrapped Arabic/Hebrew paragraphs, headings, lists, tables and alerts on Windows. If they are wrong
+  there too, rustyfiles' DirectLook has its own `rtl_markdown` plug-in (about 1,300 lines) to borrow.
 - Checked on Windows 11 (build 26300, December 2026) with a debug build:
   - **Window material**: Mica, Mica Alt, Acrylic and Solid all show and switch at runtime, active and
     inactive, in the Light and Dark themes. GPUI sets the material's light/dark variant

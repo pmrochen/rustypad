@@ -129,7 +129,8 @@ pub static LANGUAGES: &[Language] = &[
     Language {
         id: "md",
         name: "Markdown",
-        extensions: &["md", "markdown", "mdown", "mkd"],
+        // (MDX, R Markdown and Quarto are Markdown with code of their own, which the preview shows as text)
+        extensions: &["md", "markdown", "mdown", "mkd", "mkdn", "mdx", "rmd", "qmd"],
         file_names: &[],
         line_comment: "",
         block_comment: ("<!--", "-->"),
@@ -318,6 +319,9 @@ mod tests {
     #[test]
     fn preview_kinds() {
         assert_eq!(preview_kind("md", Some("a.md")), Some(PreviewKind::Markdown));
+        for name in ["a.mkdn", "b.mdx", "c.Rmd", "d.qmd"] {
+            assert_eq!(detect(Some(name), ""), "md", "{name}");
+        }
         assert_eq!(preview_kind("csv", Some("a.tsv")), Some(PreviewKind::Tsv));
         assert_eq!(preview_kind("rs", None), None);
     }

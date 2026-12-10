@@ -5873,6 +5873,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "csv",
+ "data-url",
  "embed-resource",
  "env_logger",
  "futures",

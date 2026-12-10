@@ -1,22 +1,37 @@
-//! The live preview beside the editor (Notepad Pro's Preview): Markdown rendered (with GitHub's
-//! alerts), CSV and TSV as a table, JSON as a tree that opens and closes. It follows the text as you type.
+//! The live preview beside the editor (Notepad Pro's Preview): Markdown rendered, CSV and TSV as
+//! a table, JSON as a tree that opens and closes. It follows the text as you type.
+//!
+//! Markdown goes through `rp_core::markdown` first (front matter as a table, footnotes, alert
+//! titles) and is drawn by gpui-component's text view, with GitHub's alerts as containers of our
+//! own. Its pictures are found from the document's folder, and its links open as they would on
+//! GitHub: web pages in the browser, other text files as tabs, `#heading` and footnotes scroll.
 
-use std::collections::HashSet;
-use std::sync::LazyLock;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
 use gpui_kit::assets::IconName as L;
-use gpui_kit::component::input::EditorState;
-use gpui_kit::component::text::{MarkdownExtensions, TextView};
+use gpui_kit::component::text::{MarkdownExtensions, TextView, TextViewState};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rp_core::language::PreviewKind;
+use rp_core::markdown::{AlertTitle, Prepared};
 
+use crate::document::Document;
 use crate::t;
 use crate::theme::{self, Palette};
+use crate::workspace::Workspace;
 
 /// Larger documents are not previewed (the preview is redone on every change).
 const MAX_BYTES: usize = 2 * 1024 * 1024;
+/// Markdown up to this size is previewed as it is typed. A larger text waits until typing pauses
+/// for [`SETTLE`] and is made ready in the background: the view parses a whole text again after
+/// each change, which takes seconds for a large one, and only the last of them shows anyway
+/// (timings in CLAUDE.md).
+const LIVE_BYTES: usize = 64 * 1024;
+const SETTLE: Duration = Duration::from_millis(300);
 const MAX_ROWS: usize = 2000;
 const MAX_NODES: usize = 5000;
 
@@ -27,39 +42,128 @@ struct TreeState {
 }
 impl Global for TreeState {}
 
-pub fn render(doc_id: u64, kind: PreviewKind, editor: &Entity<EditorState>, p: &Palette, cx: &mut App) -> AnyElement {
-    let text = editor.read(cx).text().clone();
-    let body: AnyElement = if text.len() > MAX_BYTES {
-        note(p, t!("The document is too large to preview."))
+/// A document's Markdown preview, kept by the document while the preview shows: the text view's
+/// state (ours, so that a link can scroll it), and what the text was made into at which edit.
+pub struct MdView {
+    state: Entity<TextViewState>,
+    /// The document's edit serial the view shows (`None`: not prepared yet).
+    serial: Option<u64>,
+    prepared: Arc<Prepared>,
+    /// The alerts, with a container for each alert title of this text.
+    extensions: MarkdownExtensions,
+    too_large: bool,
+    /// The pending update of a large text (a newer edit replaces it, which cancels it).
+    job: Option<Task<()>>,
+}
+
+impl MdView {
+    /// Shows a text made ready by `rp_core::markdown`.
+    fn show(&mut self, prepared: Prepared, cx: &mut App) {
+        if prepared.titles != self.prepared.titles {
+            self.extensions = extensions(&prepared.titles);
+        }
+        self.state.update(cx, |s, cx| s.set_text(&prepared.text, cx));
+        self.prepared = Arc::new(prepared);
+    }
+}
+
+pub fn render(doc: &Entity<Document>, kind: PreviewKind, ws: &WeakEntity<Workspace>, p: &Palette, cx: &mut App) -> AnyElement {
+    let body: AnyElement = if kind == PreviewKind::Markdown {
+        markdown(doc, ws, p, cx)
     } else {
-        let s = text.to_string();
-        match kind {
-            PreviewKind::Markdown => {
-                let view = TextView::markdown(("md-preview", doc_id), s).selectable(true).markdown_extensions(ALERTS.clone());
-                div().p_4().text_sm().child(view).into_any_element()
+        let d = doc.read(cx);
+        let (id, text) = (d.id, d.editor.read(cx).text().clone());
+        if text.len() > MAX_BYTES {
+            note(p, t!("The document is too large to preview."))
+        } else {
+            let s = text.to_string();
+            match kind {
+                PreviewKind::Csv => table(&s, b',', p),
+                PreviewKind::Tsv => table(&s, b'\t', p),
+                _ => json(id, &s, p, cx),
             }
-            PreviewKind::Csv => table(&s, b',', p),
-            PreviewKind::Tsv => table(&s, b'\t', p),
-            PreviewKind::Json => json(doc_id, &s, p, cx),
         }
     };
     div()
-        .id(("preview", doc_id))
+        .id(("preview", doc.entity_id()))
         .flex_1()
         .min_w_0()
         .h_full()
-        .overflow_y_scroll()
+        // (the Markdown view scrolls itself, drawing only the rows in sight)
+        .when(kind != PreviewKind::Markdown, |d| d.overflow_y_scroll())
         .font_family(crate::workspace::ui_font())
         .child(body)
         .into_any_element()
 }
 
+/// The Markdown view: prepared again only after an edit (the document's serial), then handed to the
+/// text view, which parses it in the background. A large text waits for a pause in the typing.
+fn markdown(doc: &Entity<Document>, ws: &WeakEntity<Workspace>, p: &Palette, cx: &mut App) -> AnyElement {
+    let (state, extensions, too_large) = doc.update(cx, |d, cx| {
+        let serial = d.edit_serial();
+        let editor = d.editor.clone();
+        let view = d.preview.get_or_insert_with(|| MdView {
+            state: cx.new(|cx| TextViewState::markdown("", cx).selectable(true).scrollable(true)),
+            serial: None,
+            prepared: Arc::default(),
+            extensions: ALERTS.clone(),
+            too_large: false,
+            job: None,
+        });
+        if view.serial != Some(serial) {
+            // (a large text opened now shows at once, made ready in the background all the same)
+            let delay = if view.serial.is_some() { SETTLE } else { Duration::ZERO };
+            view.serial = Some(serial);
+            let text = editor.read(cx).text().clone();
+            view.too_large = text.len() > MAX_BYTES;
+            view.job = None;
+            if view.too_large {
+                // (nothing to prepare: the preview says so)
+            } else if text.len() <= LIVE_BYTES {
+                view.show(rp_core::markdown::prepare(&text.to_string()), cx);
+            } else {
+                view.job = Some(cx.spawn(async move |doc, cx| {
+                    cx.background_executor().timer(delay).await;
+                    let prepared = cx.background_spawn(async move { rp_core::markdown::prepare(&text.to_string()) }).await;
+                    let _ = doc.update(cx, |d, cx| {
+                        if d.edit_serial() == serial
+                            && let Some(view) = d.preview.as_mut()
+                        {
+                            view.show(prepared, cx);
+                            cx.notify();
+                        }
+                    });
+                }));
+            }
+        }
+        (view.state.clone(), view.extensions.clone(), view.too_large)
+    });
+    if too_large {
+        return note(p, t!("The document is too large to preview."));
+    }
+    let dir: Option<Arc<Path>> = doc.read(cx).path.as_deref().and_then(Path::parent).map(Arc::from);
+    let pictures = dir.clone();
+    let (weak, ws) = (doc.downgrade(), ws.clone());
+    // (the view's flags win over the state's on every frame)
+    let view = TextView::new(&state)
+        .selectable(true)
+        .scrollable(true)
+        .size_full()
+        .markdown_extensions(extensions)
+        .image_source(move |uri| picture(uri, pictures.as_deref()))
+        .on_link_click(move |url, _, window, cx| follow_link(url, &weak, &ws, dir.as_deref(), window, cx));
+    div().size_full().pt_4().pl_4().pr_1().text_sm().child(view).into_any_element()
+}
+
+// ------------------------------------------------------------------------------------ alerts
+
 /// GitHub's alerts: a quote that opens with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or
-/// `[!CAUTION]` alone on its first line, drawn as GitHub draws it (a coloured bar, the kind's icon and
+/// `[!CAUTION]` on its first line, drawn as GitHub draws it (a coloured bar, the kind's icon and
 /// title), with Obsidian's `[!INFO]` as a note titled Info. The marker matches in any case. As on
-/// GitHub, only a quote at the top level is an alert, and one with text after the marker stays a
-/// quote. The quote's blocks stay the document's text (selection and copy go through them); the
-/// title is the app's, so it follows the UI language.
+/// GitHub, only a quote at the top level is an alert. Words after the marker are its title, as in
+/// Obsidian (`rp_core::markdown` gives such an alert a marker of its own, see [`extensions`]). The
+/// quote's blocks stay the document's text (selection and copy go through them); the kind's title
+/// is the app's, so it follows the UI language.
 ///
 /// rustyfiles rewrites the marker into a bold title in a plain quote (its viewer's toolkit has no
 /// such hook); gpui-base 0.11 draws such quotes in a container of our own (`block_surface`). Built
@@ -67,8 +171,18 @@ pub fn render(doc_id: u64, kind: PreviewKind, editor: &Entity<EditorState>, p: &
 static ALERTS: LazyLock<MarkdownExtensions> = LazyLock::new(|| {
     ALERT_KINDS
         .iter()
-        .fold(MarkdownExtensions::default(), |ext, &kind| ext.block_surface(kind.0, move |window, cx| alert(kind, window, cx)))
+        .fold(MarkdownExtensions::default(), |ext, &kind| ext.block_surface(kind.0, move |window, cx| alert(kind, None, true, window, cx)))
 });
+
+/// The alerts, and a container for each alert of this text with a marker of its own (`[!tip-t0]`):
+/// a title of its own, or no text under it.
+fn extensions(titles: &[AlertTitle]) -> MarkdownExtensions {
+    titles.iter().enumerate().fold(ALERTS.clone(), |ext, (n, t)| {
+        let kind = *ALERT_KINDS.iter().find(|k| k.0 == t.kind).unwrap_or(&ALERT_KINDS[0]);
+        let (title, body) = (t.title.clone().map(SharedString::from), t.body);
+        ext.block_surface(format!("{}-t{n}", t.kind), move |window, cx| alert(kind, title.clone(), body, window, cx))
+    })
+}
 
 /// (marker, icon, GitHub's colour on light and on dark backgrounds)
 type AlertKind = (&'static str, L, u32, u32);
@@ -82,32 +196,176 @@ const ALERT_KINDS: [AlertKind; 6] = [
     ("caution", L::OctagonAlert, 0xD1242F, 0xF85149),
 ];
 
-/// The container of one alert: the text view adds the quote's blocks after the title.
-fn alert((marker, icon, light, dark): AlertKind, window: &mut Window, cx: &mut App) -> Div {
+/// The container of one alert: the text view adds the quote's blocks after the title. `title`
+/// replaces the kind's; `body: false` is an alert of a title only, whose one invisible line (see
+/// `rp_core::markdown::AlertTitle`) the title covers.
+fn alert((marker, icon, light, dark): AlertKind, title: Option<SharedString>, body: bool, window: &mut Window, cx: &mut App) -> Div {
     let p = Palette::for_window(window, cx);
     let color: Hsla = rgb(if p.dark { dark } else { light }).into();
-    let title = match marker {
-        "note" => t!("Note"),
-        "info" => t!("Info"),
-        "tip" => t!("Tip"),
-        "important" => t!("Important"),
-        "warning" => t!("Warning"),
-        _ => t!("Caution"),
-    };
+    let title = title.unwrap_or_else(|| {
+        match marker {
+            "note" => t!("Note"),
+            "info" => t!("Info"),
+            "tip" => t!("Tip"),
+            "important" => t!("Important"),
+            "warning" => t!("Warning"),
+            _ => t!("Caution"),
+        }
+        .into()
+    });
+    let covered = window.line_height();
     div().border_l_2().border_color(color).pl_3().py_1().child(
         h_flex()
             // (the title is not document text: a screen reader hears it from this label)
             .id("md-alert-title")
             .role(Role::Label)
-            .aria_value(title)
-            .mb_2()
+            .aria_value(title.clone())
+            .map(|d| if body { d.mb_2() } else { d.mb(-covered) })
             .gap_2()
             .items_center()
             .text_color(color)
             .font_weight(FontWeight::SEMIBOLD)
-            .child(Icon::new(icon).size(px(16.)))
+            .child(Icon::new(icon).size(px(16.)).flex_shrink_0())
             .child(title),
     )
+}
+
+// ------------------------------------------------------------------------- pictures and links
+
+/// Where a picture of the document comes from: a path from the document's folder (or a full path,
+/// or a `file:` URL) is read from disk; a `data:` URL is decoded here (the view leaves that to us
+/// once we resolve its pictures); a web address stays one (GPUI has no HTTP client here, so it
+/// shows nothing, as before).
+fn picture(uri: &SharedUri, dir: Option<&Path>) -> ImageSource {
+    let s: &str = uri.as_ref();
+    if s.starts_with("data:") {
+        return data_picture(s).map_or_else(|| uri.clone().into(), ImageSource::Image);
+    }
+    if has_scheme(s) && !s.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("file:")) {
+        return uri.clone().into();
+    }
+    match local_path(s, dir) {
+        Some(path) => ImageSource::Resource(Resource::Path(path.into())),
+        None => uri.clone().into(),
+    }
+}
+
+/// `data:` pictures, decoded once (the view asks on every frame). Failures are kept too.
+static DATA_PICTURES: LazyLock<parking_lot::Mutex<HashMap<u64, Option<Arc<Image>>>>> = LazyLock::new(Default::default);
+
+fn data_picture(url: &str) -> Option<Arc<Image>> {
+    use std::hash::{BuildHasher as _, RandomState};
+    static SEED: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+    let key = SEED.hash_one(url);
+    let mut cache = DATA_PICTURES.lock();
+    if let Some(found) = cache.get(&key) {
+        return found.clone();
+    }
+    let decoded = (|| {
+        let data = data_url::DataUrl::process(url).ok()?;
+        let mime = data.mime_type();
+        let format = ImageFormat::from_mime_type(&format!("{}/{}", mime.type_, mime.subtype))?;
+        let (bytes, _) = data.decode_to_vec().ok()?;
+        Some(Arc::new(Image::from_bytes(format, bytes)))
+    })();
+    if cache.len() >= 64 {
+        cache.clear();
+    }
+    cache.insert(key, decoded.clone());
+    decoded
+}
+
+/// Whether `s` starts with a URL scheme (`https:`, `mailto:`), not a drive letter (`C:`).
+fn has_scheme(s: &str) -> bool {
+    s.split_once(':').is_some_and(|(scheme, _)| {
+        scheme.len() > 1
+            && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+            && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    })
+}
+
+/// The file a link or picture names: a `file:` URL or a full path as it is, anything else from the
+/// document's folder (an untitled document has none). `%20` and the like are decoded.
+fn local_path(s: &str, dir: Option<&Path>) -> Option<PathBuf> {
+    let s = s.trim().trim_start_matches('<').trim_end_matches('>');
+    let s = match s.get(..5).filter(|p| p.eq_ignore_ascii_case("file:")) {
+        Some(_) => {
+            let rest = s[5..].trim_start_matches('/');
+            // (file:///C:/x is C:/x on Windows; file:///home/x is /home/x)
+            if rest.get(1..2) == Some(":") { rest.to_string() } else { format!("/{rest}") }
+        }
+        None => s.to_string(),
+    };
+    if s.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(rp_core::markdown::percent_decode(&s));
+    if path.is_absolute() || path.has_root() { Some(path) } else { dir.map(|d| d.join(path)) }
+}
+
+/// A link of the preview, clicked: `#id` scrolls to that heading or footnote, a web address (or
+/// `mailto:` and the like) opens in the browser, a file next to the document opens as a tab when
+/// it is text, and with its app when it is not (a folder in Explorer). A missing file does nothing.
+fn follow_link(url: &str, doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, dir: Option<&Path>, window: &mut Window, cx: &mut App) {
+    if let Some(fragment) = url.strip_prefix('#') {
+        scroll_to(doc, fragment, cx);
+        return;
+    }
+    if has_scheme(url) && !url.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("file:")) {
+        cx.open_url(url);
+        return;
+    }
+    // (another file's `#heading` and `?query` are not part of its name)
+    let name = url.split(['#', '?']).next().unwrap_or(url);
+    let Some(path) = local_path(name, dir) else { return };
+    let ws = ws.clone();
+    window
+        .spawn(cx, async move |cx| {
+            let probe = path.clone();
+            let text = cx
+                .background_spawn(async move {
+                    if probe.is_dir() {
+                        return Some(false);
+                    }
+                    let mut head = Vec::with_capacity(8192);
+                    std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(&probe).ok()?, 8192), &mut head).ok()?;
+                    Some(!rp_core::encoding::looks_binary(&head))
+                })
+                .await;
+            match text {
+                Some(true) => {
+                    let _ = ws.update_in(cx, |ws, window, cx| ws.open_path(path, None, None, window, cx));
+                }
+                Some(false) => {
+                    let _ = cx.update(|_, cx| cx.open_with_system(&path));
+                }
+                None => {}
+            }
+        })
+        .detach();
+}
+
+/// Scrolls the preview to `#fragment`: a heading (GitHub's id), a footnote or a reference to one,
+/// or an `<a name>` anchor.
+fn scroll_to(doc: &WeakEntity<Document>, fragment: &str, cx: &mut App) {
+    let Some(doc) = doc.upgrade() else { return };
+    let Some((state, prepared)) = doc.read(cx).preview.as_ref().map(|v| (v.state.clone(), v.prepared.clone())) else { return };
+    let Some(at) = prepared.anchor(fragment) else { return };
+    state.update(cx, |s, cx| {
+        // (the first text drawn from there on: a heading's `#` marks and an anchor's tags draw nothing)
+        let text = &prepared.text;
+        let mut end = (at + 4096).min(text.len());
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        if let Some(r) = s.rendered_text().range_for_source(at..end) {
+            // from the end, a reveal scrolls up only as far as the line: it comes to the top, as a
+            // browser shows the heading a link goes to
+            let list = s.list_state().clone();
+            list.scroll_to(ListOffset { item_ix: list.item_count(), offset_in_item: px(0.) });
+            let _ = s.reveal_range(r.start..r.start, cx);
+        }
+    });
 }
 
 fn note(p: &Palette, text: &str) -> AnyElement {

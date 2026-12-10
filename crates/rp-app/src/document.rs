@@ -88,6 +88,8 @@ pub struct Document {
     selection_busy: bool,
     /// Bumped on every edit; the delayed jobs (markers, recovery copy, Auto Save) check it.
     edit_serial: u64,
+    /// The Markdown preview's view and what it shows, while the preview shows (`crate::preview`).
+    pub preview: Option<crate::preview::MdView>,
     backup_written: u64,
     _subs: Vec<Subscription>,
 }
@@ -171,6 +173,7 @@ impl Document {
             selection_job: None,
             selection_busy: false,
             edit_serial: 0,
+            preview: None,
             backup_written: 0,
             _subs: subs,
         }
@@ -239,6 +242,12 @@ impl Document {
         self.edit_serial += 1;
         self.schedule_markers(cx);
         self.recheck_spelling(cx);
+    }
+
+    /// Counts the changes of the text (edits, a file loaded or restored): what was worked out from
+    /// the text at one serial still holds while it stays.
+    pub fn edit_serial(&self) -> u64 {
+        self.edit_serial
     }
 
     pub fn text(&self, cx: &App) -> String {
