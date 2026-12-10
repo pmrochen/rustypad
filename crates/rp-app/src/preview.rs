@@ -26,12 +26,17 @@ use crate::workspace::Workspace;
 
 /// Larger documents are not previewed (the preview is redone on every change).
 const MAX_BYTES: usize = 2 * 1024 * 1024;
-/// Markdown up to this size is previewed as it is typed. A larger text waits until typing pauses
-/// for [`SETTLE`] and is made ready in the background: the view parses a whole text again after
-/// each change, which takes seconds for a large one, and only the last of them shows anyway
-/// (timings in CLAUDE.md).
+/// Markdown up to this size is previewed as it is typed. A larger text is refreshed when typing
+/// pauses for [`refresh_delay`] and made ready in the background: the view parses a whole text again
+/// after each change, which takes seconds for a large one (timings in CLAUDE.md).
 const LIVE_BYTES: usize = 64 * 1024;
-const SETTLE: Duration = Duration::from_millis(300);
+
+/// How long typing must pause before a large Markdown text is shown again: Notepad Pro's preview
+/// delay, 300 ms and 1 ms more for every 500 bytes (2.4 s for 1 MB), so a large text is parsed
+/// less often while it is being edited.
+fn refresh_delay(len: usize) -> Duration {
+    Duration::from_millis(300 + len as u64 / 500)
+}
 const MAX_ROWS: usize = 2000;
 const MAX_NODES: usize = 5000;
 
@@ -54,16 +59,70 @@ pub struct MdView {
     too_large: bool,
     /// The pending update of a large text (a newer edit replaces it, which cancels it).
     job: Option<Task<()>>,
+    /// Whether the view is still parsing the last text it was given.
+    parsing: bool,
+    /// A newer text made ready while the view was parsing, shown once that parse lands.
+    waiting: Option<Prepared>,
+    _parsed: Subscription,
 }
 
 impl MdView {
-    /// Shows a text made ready by `rp_core::markdown`.
+    fn new(cx: &mut Context<Document>) -> Self {
+        let state = cx.new(|cx| TextViewState::markdown("", cx).selectable(true).scrollable(true));
+        let _parsed = cx.observe(&state, |d, _, cx| {
+            // (the alerts' containers may change with the text: the document's view reads them)
+            if let Some(view) = d.preview.as_mut()
+                && view.parsed(cx)
+            {
+                cx.notify();
+            }
+        });
+        MdView {
+            state,
+            serial: None,
+            prepared: Arc::default(),
+            extensions: ALERTS.clone(),
+            too_large: false,
+            job: None,
+            parsing: false,
+            waiting: None,
+            _parsed,
+        }
+    }
+
+    /// Shows a text made ready by `rp_core::markdown`. While the view is still parsing an earlier
+    /// text, the new one waits for it: the parser finishes a parse it has started even when a
+    /// newer text comes, and the view then throws that result away, so handing the newer text
+    /// over at once would only show nothing for longer.
     fn show(&mut self, prepared: Prepared, cx: &mut App) {
+        if self.parsing {
+            self.waiting = Some(prepared);
+            return;
+        }
         if prepared.titles != self.prepared.titles {
             self.extensions = extensions(&prepared.titles);
         }
         self.state.update(cx, |s, cx| s.set_text(&prepared.text, cx));
         self.prepared = Arc::new(prepared);
+        // (a small text is parsed at once)
+        self.parsing = !self.landed(cx);
+    }
+
+    /// Whether the view shows the last text it was given.
+    fn landed(&self, cx: &App) -> bool {
+        self.state.read(cx).rendered_text().source() == self.prepared.text
+    }
+
+    /// The view changed: when it was parsing and that parse has landed, the text that waited
+    /// for it is handed over (then `true`).
+    fn parsed(&mut self, cx: &mut App) -> bool {
+        if !self.parsing || !self.landed(cx) {
+            return false;
+        }
+        self.parsing = false;
+        let Some(prepared) = self.waiting.take() else { return false };
+        self.show(prepared, cx);
+        true
     }
 }
 
@@ -97,26 +156,25 @@ pub fn render(doc: &Entity<Document>, kind: PreviewKind, ws: &WeakEntity<Workspa
 }
 
 /// The Markdown view: prepared again only after an edit (the document's serial), then handed to the
-/// text view, which parses it in the background. A large text waits for a pause in the typing.
+/// text view, which parses it in the background. A large text waits for a pause in the typing
+/// ([`refresh_delay`]), and for the view to finish parsing the text before it.
 fn markdown(doc: &Entity<Document>, ws: &WeakEntity<Workspace>, p: &Palette, cx: &mut App) -> AnyElement {
     let (state, extensions, too_large) = doc.update(cx, |d, cx| {
         let serial = d.edit_serial();
         let editor = d.editor.clone();
-        let view = d.preview.get_or_insert_with(|| MdView {
-            state: cx.new(|cx| TextViewState::markdown("", cx).selectable(true).scrollable(true)),
-            serial: None,
-            prepared: Arc::default(),
-            extensions: ALERTS.clone(),
-            too_large: false,
-            job: None,
-        });
+        if d.preview.is_none() {
+            d.preview = Some(MdView::new(cx));
+        }
+        let view = d.preview.as_mut().expect("made above");
         if view.serial != Some(serial) {
-            // (a large text opened now shows at once, made ready in the background all the same)
-            let delay = if view.serial.is_some() { SETTLE } else { Duration::ZERO };
-            view.serial = Some(serial);
             let text = editor.read(cx).text().clone();
+            // (a large text opened now shows at once, made ready in the background all the same)
+            let delay = if view.serial.is_some() { refresh_delay(text.len()) } else { Duration::ZERO };
+            view.serial = Some(serial);
             view.too_large = text.len() > MAX_BYTES;
             view.job = None;
+            // (an older text that waited is not wanted any more: this one replaces it)
+            view.waiting = None;
             if view.too_large {
                 // (nothing to prepare: the preview says so)
             } else if text.len() <= LIVE_BYTES {
