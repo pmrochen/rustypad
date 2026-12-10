@@ -166,8 +166,15 @@ fn indent_items(ws: &WeakEntity<Workspace>, cx: &App) -> Vec<Item> {
         let d = doc.read(cx);
         (d.indent_tabs, d.indent_width)
     };
-    let row =
-        |label: String, checked: bool, run: Run| Item::Action { label: label.into(), icon: None, checked, enabled: true, hint: None, run };
+    let row = |label: String, checked: bool, run: Run| Item::Action {
+        label: label.into(),
+        icon: None,
+        checked,
+        enabled: true,
+        hint: None,
+        note: None,
+        run,
+    };
     let set = |tabs: bool, width: u8| -> Run {
         let doc = doc.downgrade();
         Rc::new(move |_, cx| {

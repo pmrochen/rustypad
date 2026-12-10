@@ -542,6 +542,7 @@ impl PrintDialog {
                     checked,
                     enabled,
                     hint: None,
+                    note: None,
                     run: Rc::new(move |_, cx| {
                         let v = v.clone();
                         let _ = me.update(cx, |this, cx| set(this, v, cx));

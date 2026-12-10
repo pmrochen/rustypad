@@ -84,7 +84,9 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       the main window (which keeps the focus), the highlighted row as the focused item
   src/menus.rs        Notepad menu bar (menus open on hover once one is open) and the items of its menus,
                       rustyfiles-style toolbar buttons, the lists shared with the status bar, tab context
-                      menu; status_bar.rs; palette.rs (Ctrl+Shift+P)
+                      menu; status_bar.rs; palette.rs (Ctrl+Shift+P). An item that would do nothing now is
+                      grayed out (`DocState`, read when a menu opens); long lists (Language, Encoding) have
+                      section headings (`Item::Label`, sections from rp_core::language / encoding)
   src/settings_view.rs  the Settings page (cards, rustyfiles style) incl. keyboard shortcut editor
   src/settings.rs     settings global: get / update (saves + applies) / update_quiet
   src/theme.rs        Palette (rustyfiles' Fluent values), backdrop, gpui-component theme sync
@@ -287,6 +289,8 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   preview is a live region. Static text (a card's
   words, About) is heard through the controls' names and descriptions, not as text of its own.
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
+- Undo and Redo are never grayed out, and Unfold all only when nothing can fold: gpui-base 0.11 keeps
+  its undo history and the folded ranges private (`undo_manager`, `display_map`).
 - Checked on Windows by the owner (December 2026): spell checking (including the underlines of a
   recovered unsaved file after a restart), Autocorrect (with an entry added to the system's
   `default.acl`), and Velopack updates (0.1.0 → 0.2.0, and ARM64 0.3.0 → 0.4.0 with the vendored
