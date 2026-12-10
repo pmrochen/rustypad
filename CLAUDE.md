@@ -77,9 +77,10 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/ctx_menu.rs     the app's menus, like rustyfiles' modern menu (its sizes): the editor's right-click
                       menu (a row of icon buttons with their names; Undo and Redo side by side on one row when both
                       names fit in the UI's language, else one above the other; `ctx_menu::NAMED_BUTTONS = false`
-                      brings back the look before December 2026, icon-only buttons with Undo and Redo among them,
-                      the same to the pixel), the menu bar's File/Edit/View, the status bar's lists and
-                      the tab's right-click menu (icon rows, submenus, ticks, scrolling, keys). On
+                      brings back the look before December 2026, icon-only buttons with Undo and Redo among them;
+                      both looks leave a separator's gap under the buttons' line), the menu bar's File/Edit/View,
+                      the status bar's lists and the tab's right-click menu (icon rows, submenus, ticks,
+                      scrolling, keys). On
                       Windows each level is a popup window (`MenuLevel`, material from Popup menu
                       material via rp_win::popup); elsewhere drawn in the window. RUSTYPAD_POPUP_MENUS=0/1
                       overrides (1 runs the popup path on Linux too)

@@ -94,13 +94,14 @@ const PAD: f32 = 4.;
 /// Which look the editor's menu has. `true` (December 2026): the buttons on top show their names
 /// under their icons and share the menu's width, and Undo and Redo are a row of their own under
 /// them (side by side when both fit, see `pair_fits`). `false`: the look before, small icon-only
-/// buttons with Undo and Redo among them. Everything that differs follows from this switch.
+/// buttons with Undo and Redo among them (with the gap under the line that both looks now have).
+/// Everything that differs follows from this switch.
 const NAMED_BUTTONS: bool = true;
 /// The row of buttons on top (an icon with its name under it, as rustyfiles' menu, or an icon
-/// alone). Under it a line, then (named buttons) the room a separator leaves above its line, so
-/// the first row sits as after one.
+/// alone). Under it a line, then the room a separator leaves above its line, so the first row
+/// sits as after one (and is as far from the line as from the one under it).
 const QUICK_ROW_H: f32 = if NAMED_BUTTONS { 61. } else { 44. };
-const QUICK_BELOW: f32 = if NAMED_BUTTONS { (SEP_H - 1.) / 2. } else { 0. };
+const QUICK_BELOW: f32 = (SEP_H - 1.) / 2.;
 const QUICK_H: f32 = QUICK_ROW_H + 1. + QUICK_BELOW;
 const QUICK_BUTTON_H: f32 = if NAMED_BUTTONS { 54. } else { 32. };
 /// Between the buttons, and from the panel's padding to the first one.
