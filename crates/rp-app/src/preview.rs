@@ -34,11 +34,12 @@ const MAX_BYTES: usize = 2 * 1024 * 1024;
 /// after each change, which takes seconds for a large one (timings in CLAUDE.md).
 const LIVE_BYTES: usize = 64 * 1024;
 
-/// How long typing must pause before a large Markdown text is shown again: Notepad Pro's preview
-/// delay, 300 ms and 1 ms more for every 500 bytes (2.4 s for 1 MB), so a large text is parsed
-/// less often while it is being edited.
+/// How long typing must pause before a large text is shown again in the preview: 300 ms and 1 ms
+/// more for every 2 KB (0.8 s for 1 MB, 1.3 s for 2 MB), so a large text is parsed less often while
+/// it is being edited. Notepad Pro waits 1 ms for every 500 bytes; with the vendored `markdown`
+/// (linear parsing) the wait now takes about as long as the parse after it (timings in CLAUDE.md).
 fn refresh_delay(len: usize) -> Duration {
-    Duration::from_millis(300 + len as u64 / 500)
+    Duration::from_millis(300 + len as u64 / 2048)
 }
 /// The table shows up to this many rows, the JSON tree up to this many nodes.
 const MAX_ROWS: usize = 50_000;

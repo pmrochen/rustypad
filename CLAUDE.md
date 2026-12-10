@@ -75,8 +75,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       pictures resolved next to the file, `data:` decoded here; links: web in the
                       browser, files as tabs, `#anchors` scrolled), CSV/TSV table, JSON tree. What a
                       preview shows is kept in `Document::preview` and made again only after an edit:
-                      at once up to 64 KB, else in the background once typing pauses for Notepad
-                      Pro's delay (300 ms + 1 ms per 500 bytes), as the word count. Each view draws
+                      at once up to 64 KB, else in the background once typing pauses (300 ms + 1 ms
+                      per 2 KB; Notepad Pro's is 1 ms per 500 bytes), as the word count. Each view draws
                       only the rows in sight (the text view's list, `uniform_list`)
   src/find_bar.rs     find/replace bar (match case, whole word, regex), match highlights
   src/print_dialog.rs the Print dialog (Ctrl+P), Firefox's layout in rustyfiles' look: preview left,
@@ -316,11 +316,22 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   - Now (kept per document, parsed only after an edit, rows drawn only in sight): 3–8 ms for
     Markdown up to 2 MB, 4–10 ms for CSV up to 2 MB, 4 ms (200 KB) and 17 ms (1.6 MB) for JSON. The
     table and the tree show up to 50,000 rows / nodes.
-  - Refresh: up to 64 KB at once; a larger text after Notepad Pro's delay (300 ms + 1 ms per 500
-    bytes: 0.7 s at 200 KB, 1.3 s at 500 KB, 2.3 s at 1 MB, 4.5 s at 2 MB) since the last edit. A
-    larger delay means fewer parses while editing, at the cost of a later last update: after a burst
-    of typing, the last edit shows after 0.9 s at 200 KB (0.5 s with the earlier fixed 300 ms),
-    2.0 s at 500 KB (0.9 s), 5.8 s at 1 MB (6.0 s), 33 s at 2 MB (36 s).
+  - Refresh: up to 64 KB at once; a larger text once typing pauses for 300 ms + 1 ms per 2 KB (0.4 s
+    at 200 KB, 0.55 s at 500 KB, 0.8 s at 1 MB, 1.3 s at 2 MB), about as long as the Markdown parse
+    after it now takes. Notepad Pro's 1 ms per 500 bytes (0.7 s, 1.3 s, 2.3 s, 4.5 s) was used
+    while markdown-rs parsed slowly. After a burst of typing (with the vendored `markdown`), the last
+    edit shows after 0.5 s at 200 KB (0.8 s with Notepad Pro's delay), 0.9 s at 500 KB (1.7 s),
+    1.6 s at 1 MB (2.9 s), and 9.6 s at 2 MB (10.5 s) with syntax highlighting on, 2.6 s with it off.
+  - **The editor's highlighting slows the preview on large files** (and itself lags there).
+    gpui-component's syntect highlighter (`highlighter/syntect_backend.rs`) parses a text over 64 KB
+    whole, on the shared background threads, 150 ms after each edit. A newer edit cancels a parse
+    still waiting out those 150 ms, not one already running, and syntect is slow on Markdown: one
+    pass takes 1.9 s at 200 KB, 8.5 s at 1 MB and 16 s at 2 MB (one thread, this sandbox). Typing
+    with gaps over 150 ms starts a pass per edit, so they pile up on the threads (4 here), and the
+    preview's work (`prepare`, gpui-base's parse) waits behind them: at 2 MB the preview's text was
+    handed over 8.5 s after the refresh delay. Highlighting itself stays stale as long. A fix would
+    be in gpui-component: one pass at a time, the newest text after it (as `MdView` does), or
+    highlighting only around what is visible. Not done (owner's decision: a vendored gpui-component).
   - Markdown parsing grows faster than the text: first parse 0.1–0.6 s up to 500 KB, 3–4 s at 1 MB,
     21–25 s at 2 MB (with or without code blocks; `rp_core::markdown::prepare` adds 14 ms at 2 MB).
     Nearly all of it was the `markdown` crate's (markdown-rs 1.0.0) `to_mdast`, not gpui-base's own
