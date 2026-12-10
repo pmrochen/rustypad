@@ -103,7 +103,7 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   locales/            <code>.json ({"English": "translation"}), _source.json (all keys)
   assets/             rustypad.svg (+ -small.svg), generated .ico/.png/splash.png and the wordmark
                       (rustypad-wordmark.svg for dark backgrounds, -on-light.svg; About and the README)
-vendor/          temporary patched copies of crates.io crates (velopack, accesskit_windows), see each
+vendor/          temporary patched copies of crates.io crates (velopack, accesskit_windows, markdown), see each
                  VENDORED.md and "Vendored crates" below
 tools/make-icon  renders the SVGs into rustypad.ico, rustypad.png and splash.png, and writes the wordmark
                  (the logo beside the name, as rustyfiles': Bricolage Grotesque 96pt SemiBold as outlines,
@@ -239,7 +239,7 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   to half size, then wraps; "Scale" keeps the size and wraps. The header and footer keep the
   editor's size × 0.85 whatever the scale. Two-sided printing on paper is not checked yet. Off
   Windows the dialog shows its preview but has no printers (stubs).
-- **Vendored crates (temporary)**: `vendor/` holds patched copies of two crates.io crates, used
+- **Vendored crates (temporary)**: `vendor/` holds patched copies of three crates.io crates, used
   through the workspace's `[patch.crates-io]` and excluded from the workspace. Each stays only until
   its fix is released upstream; its `VENDORED.md` says what changed and when to drop it. Changes are
   marked with `rustypad` comments. When a copy can go, delete its folder and its `[patch.crates-io]`
@@ -265,6 +265,17 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
     moves to another `accesskit_windows` first, vendor that version with the same changes. Dropping
     it with only the panic fixed upstream loses the shortcuts in UIA (screen readers no longer say
     them) unless they go back into the descriptions.
+  - `vendor/markdown` (markdown-rs 1.0.0, through gpui-base, the Markdown preview): `EditMap::add`
+    looks up the edit already at a place in a `BTreeMap` instead of scanning all edits, which made a
+    document with many table cells parse in quadratic time (2 MB: 21 s, now 1 s; see "Preview
+    timings"). markdown-rs' own tests of the 1.0.0 tag (the 41 files without MDX/serde, 2,186
+    assertions with the CommonMark spec) pass on it, unchanged. They are not packaged with the
+    crate: fetch them one by one from raw.githubusercontent.com (codeload and api.github.com are
+    refused by the sandbox's network), keep them unmodified in their own folder and build them from
+    a separate crate of your own that names each file in a `[[test]]` with `path`, with
+    `pretty_assertions = "1"` as upstream; run the same against crates.io's `markdown = "=1.0.0"`
+    for a baseline. The copy goes once markdown-rs releases a fix (issue 113; PR 197 is the same
+    change, PR 233 another) and gpui-base uses that release.
 - Testing the UI on Windows from a script: when the desktop is locked, SendInput and screen capture
   are refused, but UI Automation still works. The app exposes its tree (title-bar Close, menu bar,
   menu items, the editor); the app's questions (`prompt.rs`, drawn in the window) and the Print
@@ -312,14 +323,14 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
     2.0 s at 500 KB (0.9 s), 5.8 s at 1 MB (6.0 s), 33 s at 2 MB (36 s).
   - Markdown parsing grows faster than the text: first parse 0.1–0.6 s up to 500 KB, 3–4 s at 1 MB,
     21–25 s at 2 MB (with or without code blocks; `rp_core::markdown::prepare` adds 14 ms at 2 MB).
-    Nearly all of it is the `markdown` crate's (markdown-rs 1.0.0) `to_mdast`, not gpui-base's own
+    Nearly all of it was the `markdown` crate's (markdown-rs 1.0.0) `to_mdast`, not gpui-base's own
     work, and only with GitHub tables on: each table cell adds edits to one `EditMap` for the whole
-    document, and `EditMap::add` (`src/util/edit_map.rs`, `add_impl`) scans all earlier edits for
-    one at the same place, so the time grows with the square of the number of table cells. Looking
-    the place up in a `BTreeMap` instead makes it linear (2 MB: 1.0 s instead of 21 s, the same
-    syntax trees). Upstream: markdown-rs issue 113 (open), the same fix in PR 197 (open, not
-    reviewed; alternatives PR 217, PR 233, issue 227); main still scans. A vendored copy with the
-    fix is planned once markdown-rs' own tests pass on it (see `vendor/`). gpui-base finishes a parse it has started even when a newer text comes, then
+    document, and `EditMap::add` (`src/util/edit_map.rs`, `add_impl`) scanned all earlier edits for
+    one at the same place, so the time grew with the square of the number of table cells. The
+    vendored copy (`vendor/markdown`) looks the place up in a `BTreeMap`: `to_mdast` alone takes
+    0.47 s at 1 MB and 0.94 s at 2 MB instead of 3–5 s and 21 s, with the same syntax trees.
+    Upstream: markdown-rs issue 113 (open), the same fix in PR 197 (open, not reviewed; alternatives
+    PR 217, PR 233, issue 227); main still scans (December 2026). gpui-base finishes a parse it has started even when a newer text comes, then
     throws the result away; so a newer text waits until the running parse lands (`MdView::parsed`),
     which shows that result instead of nothing (editing 1 MB in bursts with 3 s pauses: 4 updates
     instead of 3, the last 6.4 s after the last edit instead of 7.5 s).
