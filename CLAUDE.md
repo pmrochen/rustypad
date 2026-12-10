@@ -71,11 +71,13 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/workspace.rs    a window: tab strip (rustyfiles' look), commands, file open/save, close logic
   src/document.rs     one document: EditorState + path/encoding/EOL/dirty, markers, recovery, reload
   src/editor_view.rs  editor + minimap + preview; minimap.rs, preview.rs
-  src/preview.rs      Markdown (gpui-base's TextView on a TextViewState kept in `Document::preview`, so
-                      edits re-parse in the background; texts over 64 KB wait 300 ms after the last
-                      edit; alerts as block surfaces; pictures resolved next to the file, `data:`
-                      decoded here; links: web in the browser, files as tabs, `#anchors` scrolled),
-                      CSV/TSV table, JSON tree
+  src/preview.rs      Markdown (gpui-base's TextView on a TextViewState; alerts as block surfaces;
+                      pictures resolved next to the file, `data:` decoded here; links: web in the
+                      browser, files as tabs, `#anchors` scrolled), CSV/TSV table, JSON tree. What a
+                      preview shows is kept in `Document::preview` and made again only after an edit:
+                      at once up to 64 KB, else in the background once typing pauses for Notepad
+                      Pro's delay (300 ms + 1 ms per 500 bytes), as the word count. Each view draws
+                      only the rows in sight (the text view's list, `uniform_list`)
   src/find_bar.rs     find/replace bar (match case, whole word, regex), match highlights
   src/print_dialog.rs the Print dialog (Ctrl+P), Firefox's layout in rustyfiles' look: preview left,
                       options right, the window dimmed (0.35, as rustyfiles' prompts); printers that save
@@ -294,22 +296,30 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   preview is a live region. Static text (a card's
   words, About) is heard through the controls' names and descriptions, not as text of its own.
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
-- **Markdown preview timings** (December 2026, Linux sandbox, `--profile fast`, software rendering;
-  a desktop is likely faster). Before, the preview was a non-virtualised text view laid out in full
-  every frame: a keystroke took 35 ms to show at 50 KB, 190 ms at 200 KB, 490 ms at 500 KB and 910 ms
-  at 1 MB (2–5 ms with the preview off). Now the view is virtualised (scrollable), its state lives in
-  the document and parses in the background, and texts over 64 KB are prepared off the UI thread
-  300 ms after the last edit. A keystroke now shows in 3–8 ms at every size up to 2 MB, as with the
-  preview off. The preview itself follows later: `rp_core::markdown::prepare` costs 0.2 ms at 50 KB,
-  2.3 ms at 500 KB, 4.8 ms at 1 MB and 14 ms at 2 MB, but gpui-base's parse grows faster than the
-  text: first parse 0.1–0.6 s up to 500 KB, 3.4 s at 1 MB, about 21 s at 2 MB (with or without code
-  blocks). After a burst of typing the last edit shows after 0.05 s (50 KB), 0.5 s (200 KB), 0.9 s
-  (500 KB), 6 s (1 MB). While typing, a parse longer than the gap between keys is superseded, so the
-  preview catches up once typing pauses. With syntax highlighting on, the editor's re-highlighting
-  keeps the UI thread busy enough that a finished parse is shown only when typing pauses, even at
-  50 KB (with highlighting off each edit shows about 25–30 ms after it). The Markdown preview's limit
-  is 2 MiB (`preview::MAX_BYTES`); lowering it to about 1 MB would avoid the long parses (owner's
-  decision, not changed).
+- **Preview timings** (December 2026, Linux sandbox, `--profile fast`, software rendering; a desktop
+  is likely faster). Time from a keystroke to the frame that shows it, with the preview off: 2–7 ms.
+  - Before: the Markdown view was not virtualised and was laid out in full every frame (35 ms at
+    50 KB, 190 ms at 200 KB, 490 ms at 500 KB, 910 ms at 1 MB). The CSV table (2,000 rows) and the
+    JSON tree (5,000 nodes) were parsed and built again every frame: 100–120 ms for CSV from 200 KB
+    to 2 MB, 61 ms for JSON at 200 KB, 168 ms at 1 MB (up to 640 ms).
+  - Now (kept per document, parsed only after an edit, rows drawn only in sight): 3–8 ms for
+    Markdown up to 2 MB, 4–10 ms for CSV up to 2 MB, 4 ms (200 KB) and 17 ms (1.6 MB) for JSON. The
+    table and the tree show up to 50,000 rows / nodes.
+  - Refresh: up to 64 KB at once; a larger text after Notepad Pro's delay (300 ms + 1 ms per 500
+    bytes: 0.7 s at 200 KB, 1.3 s at 500 KB, 2.3 s at 1 MB, 4.5 s at 2 MB) since the last edit. A
+    larger delay means fewer parses while editing, at the cost of a later last update: after a burst
+    of typing, the last edit shows after 0.9 s at 200 KB (0.5 s with the earlier fixed 300 ms),
+    2.0 s at 500 KB (0.9 s), 5.8 s at 1 MB (6.0 s), 33 s at 2 MB (36 s).
+  - Markdown parsing is gpui-base's and grows faster than the text: first parse 0.1–0.6 s up to
+    500 KB, 3–4 s at 1 MB, 21–25 s at 2 MB (with or without code blocks; `rp_core::markdown::prepare`
+    adds 14 ms at 2 MB). gpui-base finishes a parse it has started even when a newer text comes, then
+    throws the result away; so a newer text waits until the running parse lands (`MdView::parsed`),
+    which shows that result instead of nothing (editing 1 MB in bursts with 3 s pauses: 4 updates
+    instead of 3, the last 6.4 s after the last edit instead of 7.5 s).
+  - With syntax highlighting on, the editor's re-highlighting keeps the UI thread busy enough that a
+    finished Markdown parse is shown only when typing pauses, even at 50 KB (with highlighting off,
+    each edit shows about 25–30 ms after it).
+  - The preview's limit is 2 MiB (`preview::MAX_BYTES`; Notepad Pro's is 300,000 characters).
 - Markdown preview details: Obsidian's fold sign (`[!tip]-`) is accepted but the alert is always shown
   open; a link to another file's `#heading` opens the file without scrolling to the heading; copying a
   selection from the preview copies the rendered text (footnote numbers, the front matter table).

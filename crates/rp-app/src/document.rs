@@ -88,8 +88,8 @@ pub struct Document {
     selection_busy: bool,
     /// Bumped on every edit; the delayed jobs (markers, recovery copy, Auto Save) check it.
     edit_serial: u64,
-    /// The Markdown preview's view and what it shows, while the preview shows (`crate::preview`).
-    pub preview: Option<crate::preview::MdView>,
+    /// What the preview shows (the Markdown view, the parsed table or JSON), while it shows (`crate::preview`).
+    pub preview: Option<crate::preview::Preview>,
     backup_written: u64,
     _subs: Vec<Subscription>,
 }

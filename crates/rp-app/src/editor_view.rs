@@ -21,15 +21,12 @@ pub fn render(
     let editor = d.editor.clone();
     let large = d.large;
     let preview = rp_core::language::preview_kind(&d.language, d.path.as_ref().and_then(|p| p.file_name()).and_then(|n| n.to_str()));
-    let has_md_view = d.preview.is_some();
     let weak = doc.downgrade();
     let ws_preview = ws.clone();
     let width = f32::from(window.viewport_size().width);
     let show_preview = s.preview && preview.is_some();
-    // (a hidden Markdown preview lets go of its parsed text)
-    if has_md_view && !(show_preview && preview == Some(rp_core::language::PreviewKind::Markdown)) {
-        doc.update(cx, |d, _| d.preview = None);
-    }
+    // (a hidden preview lets go of what it kept)
+    crate::preview::release(doc, preview.filter(|_| show_preview), cx);
     let text_w = if show_preview { width / 2. } else { width };
     let show_minimap = s.minimap && !large && text_w > crate::minimap::MIN_TEXT_W;
     let font_size = px(s.zoomed_font_size());
