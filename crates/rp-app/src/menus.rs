@@ -296,11 +296,15 @@ fn sub_if(label: &str, icon: L, items: Vec<Item>, enabled: bool) -> Item {
     Item::Sub { label: label.to_string().into(), icon: Some(icon), enabled, items }
 }
 
-/// A list's choices as rows: the words alone, the current one ticked, each section under its heading.
+/// A list's choices as rows: the words alone, the current one ticked, each section under its
+/// heading (and a divider, unless the section is the first thing in the list).
 pub fn choice_items(choices: Vec<Choice>) -> Vec<Item> {
     let mut items = Vec::with_capacity(choices.len());
     for c in choices {
         if let Some(heading) = c.heading {
+            if !items.is_empty() {
+                items.push(Item::Separator);
+            }
             items.push(Item::Label(heading));
         }
         items.push(Item::Action { label: c.label, icon: None, checked: c.checked, enabled: true, hint: None, note: c.note, run: c.run });
@@ -325,6 +329,8 @@ pub struct DocState {
     pub text: bool,
     pub selection: bool,
     pub all_selected: bool,
+    /// Delete would remove something: the selection, else the character after the cursor.
+    pub delete: bool,
     /// Something to act on: the selection, else the word at the cursor (Search with, Convert case).
     pub word: bool,
     pub move_up: bool,
@@ -369,6 +375,7 @@ impl DocState {
         st.text = len > 0;
         st.selection = !sel.is_empty();
         st.all_selected = sel.start == 0 && sel.end >= len;
+        st.delete = st.selection || e.cursor() < len;
         let is_word = |c: char| c.is_alphanumeric() || c == '_';
         let cursor = e.cursor().min(len);
         st.word = if st.selection {
@@ -480,7 +487,7 @@ fn edit_items(b: &Build, st: &DocState) -> Vec<Item> {
         b.cmd_if(t!("Cut"), L::Scissors, a(ed::Cut), st.selection),
         b.cmd_if(t!("Copy"), L::Copy, a(ed::Copy), st.selection),
         b.cmd_if(t!("Paste"), L::ClipboardPaste, a(ed::Paste), doc && st.paste),
-        b.cmd_if(t!("Delete"), L::Trash, a(ed::Delete), st.selection),
+        b.cmd_if(t!("Delete"), L::Trash, a(ed::Delete), st.delete),
         Item::Separator,
         b.cmd_if(t!("Find"), L::Search, a(Find), doc),
         b.cmd_if(t!("Find next"), L::ArrowDown, a(FindNext), doc),

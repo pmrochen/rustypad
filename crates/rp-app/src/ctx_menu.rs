@@ -1025,7 +1025,7 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
         quick_button(L::Copy, t!("Copy"), Box::new(ed::Copy), has_selection),
         quick_button(L::ClipboardPaste, t!("Paste"), Box::new(ed::Paste), st.paste),
         quick_button(L::SquareDashedMousePointer, t!("Select all"), Box::new(ed::SelectAll), st.text && !st.all_selected),
-        quick_button(L::Trash, t!("Delete"), Box::new(ed::Delete), has_selection),
+        quick_button(L::Trash, t!("Delete"), Box::new(ed::Delete), st.delete),
         quick_button(L::Undo2, t!("Undo"), Box::new(ed::Undo), true),
         quick_button(L::Redo2, t!("Redo"), Box::new(ed::Redo), true),
     ];
