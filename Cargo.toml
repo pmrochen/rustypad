@@ -2,7 +2,7 @@
 resolver = "3"
 members = ["crates/rp-core", "crates/rp-win", "crates/rp-app", "tools/make-icon"]
 # patched copies of crates.io crates, used through [patch.crates-io] below; not ours to build or test
-exclude = ["vendor/velopack", "vendor/accesskit_windows", "vendor/markdown"]
+exclude = ["vendor/velopack", "vendor/accesskit_windows", "vendor/markdown", "vendor/gpui-component"]
 
 [workspace.package]
 version = "0.5.0"
@@ -59,3 +59,6 @@ accesskit_windows = { path = "vendor/accesskit_windows" }
 # markdown (markdown-rs) 1.0.0 (through gpui-base, the Markdown preview): parsing a document with many
 # table cells no longer takes quadratic time
 markdown = { path = "vendor/markdown" }
+# gpui-component 0.11.0 (through gpui-kit, the editor): the syntax highlighter of a large text runs one
+# background parse at a time instead of one per pause in typing
+gpui-component = { path = "vendor/gpui-component" }

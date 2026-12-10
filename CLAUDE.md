@@ -103,7 +103,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   locales/            <code>.json ({"English": "translation"}), _source.json (all keys)
   assets/             rustypad.svg (+ -small.svg), generated .ico/.png/splash.png and the wordmark
                       (rustypad-wordmark.svg for dark backgrounds, -on-light.svg; About and the README)
-vendor/          temporary patched copies of crates.io crates (velopack, accesskit_windows, markdown), see each
+vendor/          temporary patched copies of crates.io crates (velopack, accesskit_windows, markdown,
+                 gpui-component), see each
                  VENDORED.md and "Vendored crates" below
 tools/make-icon  renders the SVGs into rustypad.ico, rustypad.png and splash.png, and writes the wordmark
                  (the logo beside the name, as rustyfiles': Bricolage Grotesque 96pt SemiBold as outlines,
@@ -239,7 +240,7 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   to half size, then wraps; "Scale" keeps the size and wraps. The header and footer keep the
   editor's size × 0.85 whatever the scale. Two-sided printing on paper is not checked yet. Off
   Windows the dialog shows its preview but has no printers (stubs).
-- **Vendored crates (temporary)**: `vendor/` holds patched copies of three crates.io crates, used
+- **Vendored crates (temporary)**: `vendor/` holds patched copies of four crates.io crates, used
   through the workspace's `[patch.crates-io]` and excluded from the workspace. Each stays only until
   its fix is released upstream; its `VENDORED.md` says what changed and when to drop it. Changes are
   marked with `rustypad` comments. When a copy can go, delete its folder and its `[patch.crates-io]`
@@ -276,6 +277,15 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
     `pretty_assertions = "1"` as upstream; run the same against crates.io's `markdown = "=1.0.0"`
     for a baseline. The copy goes once markdown-rs releases a fix (issue 113; PR 197 is the same
     change, PR 233 another) and gpui-base uses that release.
+  - `vendor/gpui-component` (0.11.0, through gpui-kit, the editor): its syntect highlighter
+    (`src/highlighter/syntect_backend.rs`) runs one background parse of a large text at a time, the
+    newest text after it, instead of one per pause in typing, which piled up on the background
+    threads and held back the Markdown preview (see "Preview timings"). The result of a parse made
+    while the text changed is moved by the edits made since, as the old highlights are. The crate's
+    unit tests cannot be built from the package (they read files of the gpui-kit repository); the
+    change was checked in the app. The copy goes once gpui-kit releases such a fix (its main was
+    unchanged in December 2026); moving to another gpui-kit means vendoring that version again with
+    the change, or dropping it.
 - Testing the UI on Windows from a script: when the desktop is locked, SendInput and screen capture
   are refused, but UI Automation still works. The app exposes its tree (title-bar Close, menu bar,
   menu items, the editor); the app's questions (`prompt.rs`, drawn in the window) and the Print
@@ -321,17 +331,21 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
     after it now takes. Notepad Pro's 1 ms per 500 bytes (0.7 s, 1.3 s, 2.3 s, 4.5 s) was used
     while markdown-rs parsed slowly. After a burst of typing (with the vendored `markdown`), the last
     edit shows after 0.5 s at 200 KB (0.8 s with Notepad Pro's delay), 0.9 s at 500 KB (1.7 s),
-    1.6 s at 1 MB (2.9 s), and 9.6 s at 2 MB (10.5 s) with syntax highlighting on, 2.6 s with it off.
-  - **The editor's highlighting slows the preview on large files** (and itself lags there).
+    1.6 s at 1 MB (2.9 s), and 9.6 s at 2 MB (10.5 s) with syntax highlighting on, 2.6 s with it off
+    (before the vendored gpui-component; with it, 1.4 s at 1 MB and 2.8 s at 2 MB).
+  - **The editor's highlighting slowed the preview on large files** (fixed in `vendor/gpui-component`).
     gpui-component's syntect highlighter (`highlighter/syntect_backend.rs`) parses a text over 64 KB
-    whole, on the shared background threads, 150 ms after each edit. A newer edit cancels a parse
+    whole, on the shared background threads, 150 ms after an edit. A newer edit cancelled a parse
     still waiting out those 150 ms, not one already running, and syntect is slow on Markdown: one
     pass takes 1.9 s at 200 KB, 8.5 s at 1 MB and 16 s at 2 MB (one thread, this sandbox). Typing
-    with gaps over 150 ms starts a pass per edit, so they pile up on the threads (4 here), and the
-    preview's work (`prepare`, gpui-base's parse) waits behind them: at 2 MB the preview's text was
-    handed over 8.5 s after the refresh delay. Highlighting itself stays stale as long. A fix would
-    be in gpui-component: one pass at a time, the newest text after it (as `MdView` does), or
-    highlighting only around what is visible. Not done (owner's decision: a vendored gpui-component).
+    with gaps over 150 ms started a pass per edit, so they piled up on the threads (4 here), and the
+    preview's work (`prepare`, gpui-base's parse) waited behind them: at 2 MB the preview's text was
+    handed over 8.5 s after the refresh delay. The vendored copy runs one pass at a time, the newest
+    text after it (as `MdView` does). With it, the preview shows an edit made in slow typing after
+    5.1 s at 2 MB instead of 16.9 s (1 MB: 4.0 s instead of 7.3 s), a burst's last edit after 2.8 s
+    instead of 9.6 s. The highlighting itself still needs one whole pass after the last edit (1 MB:
+    10–11 s, 2 MB: 18–19 s, as before); between passes the earlier colours are moved with the edits.
+    Highlighting only around what is visible would be the next step (in gpui-component).
   - Markdown parsing grows faster than the text: first parse 0.1–0.6 s up to 500 KB, 3–4 s at 1 MB,
     21–25 s at 2 MB (with or without code blocks; `rp_core::markdown::prepare` adds 14 ms at 2 MB).
     Nearly all of it was the `markdown` crate's (markdown-rs 1.0.0) `to_mdast`, not gpui-base's own
