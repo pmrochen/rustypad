@@ -2,6 +2,8 @@
 //! rights). rustypad gets a ProgID, appears in "Open with" for each extension, and is listed in
 //! Settings > Apps > Default apps. Windows does not let a program make itself the default
 //! silently, so the last step (picking rustypad as the default) is the user's, on that page.
+//! On Linux the same switch adds the text MIME types to rustypad's applications menu entry
+//! (`desktop`): rustypad appears in "Open with", where the file manager can make it the default.
 
 #[cfg(windows)]
 const PROGID: &str = "rustypad.document";
@@ -17,7 +19,8 @@ pub fn is_registered() -> bool {
     }
     #[cfg(not(windows))]
     {
-        false
+        // Linux: the applications menu entry lists the text MIME types
+        crate::desktop::lists_mime_types()
     }
 }
 
@@ -55,8 +58,10 @@ pub fn register(exe: &std::path::Path, extensions: &[&str], description: &str) -
     }
     #[cfg(not(windows))]
     {
+        // Linux: the applications menu entry lists the text MIME types (rp_core::desktop_entry),
+        // with the program the desktop starts (the AppImage, not the binary inside it)
         let _ = (exe, extensions, description);
-        anyhow::bail!("not available on this system")
+        if cfg!(target_os = "macos") { anyhow::bail!("not available on this system") } else { crate::desktop::set_mime_types(true) }
     }
 }
 
@@ -81,8 +86,9 @@ pub fn unregister(extensions: &[&str]) -> anyhow::Result<()> {
     }
     #[cfg(not(windows))]
     {
+        // Linux: the menu entry without its MIME types
         let _ = extensions;
-        Ok(())
+        if cfg!(target_os = "macos") { Ok(()) } else { crate::desktop::set_mime_types(false) }
     }
 }
 

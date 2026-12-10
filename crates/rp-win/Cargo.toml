@@ -8,13 +8,19 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+log.workspace = true
 # the print layout's types (paper, positioned text)
 rp-core.workspace = true
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
-# the desktop's accent colour from the XDG settings portal (both already in the build through GPUI)
-ashpd = { version = "0.13", default-features = false, features = ["settings", "async-io"] }
+# the desktop's accent colour from the XDG settings portal, the file manager over D-Bus (both already
+# in the build through GPUI)
+ashpd = { version = "0.13", default-features = false, features = ["settings", "open_uri", "async-io"] }
 futures = "0.3"
+# the icon in the notification area (StatusNotifierItem over D-Bus; zbus and async-io are already in
+# the build through GPUI), and its picture decoded from the app's PNG
+ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(windows)'.dependencies]
 # the tray thread's queue

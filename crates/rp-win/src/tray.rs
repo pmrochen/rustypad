@@ -374,7 +374,7 @@ mod imp {
 pub use imp::*;
 
 #[cfg(not(windows))]
-mod imp_stub {
+mod imp_other {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum TrayEvent {
         Open,
@@ -392,11 +392,181 @@ mod imp_stub {
         pub quit: String,
     }
 
-    pub fn set_handler(_: impl Fn(TrayEvent) + Send + 'static) {}
-    pub fn show(_: Labels) {}
-    pub fn hide() {}
+    pub fn set_handler(f: impl Fn(TrayEvent) + Send + 'static) {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        super::sni::set_handler(Box::new(f));
+        #[cfg(not(all(unix, not(target_os = "macos"))))]
+        let _ = f;
+    }
+
+    pub fn show(labels: Labels) {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        super::sni::show(labels);
+        #[cfg(not(all(unix, not(target_os = "macos"))))]
+        let _ = labels;
+    }
+
+    pub fn hide() {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        super::sni::hide();
+    }
+
+    /// Nothing calls it off Windows yet; a desktop notification would go through
+    /// org.freedesktop.Notifications.
     pub fn notify(_: &str, _: &str) {}
 }
 
 #[cfg(not(windows))]
-pub use imp_stub::*;
+pub use imp_other::*;
+
+/// The icon on Linux desktops: a StatusNotifierItem (KDE Plasma, XFCE, Cinnamon, MATE, Budgie, and
+/// GNOME with the AppIndicator extension), through ksni. Its D-Bus service runs on a thread of its
+/// own; a click and the menu's items come back through the handler, as on Windows. Without a host
+/// (plain GNOME) nothing shows, and the process still stays in the background: a second launch, or
+/// opening a file from the file manager, brings a window back.
+#[cfg(all(unix, not(target_os = "macos")))]
+mod sni {
+    use std::sync::{Mutex, OnceLock};
+
+    use ksni::blocking::TrayMethods as _;
+
+    use super::{Labels, TrayEvent};
+
+    type Handler = Box<dyn Fn(TrayEvent) + Send>;
+
+    static HANDLER: Mutex<Option<Handler>> = Mutex::new(None);
+
+    enum Cmd {
+        Show(Labels),
+        Hide,
+    }
+
+    pub fn set_handler(f: Handler) {
+        *HANDLER.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    fn emit(e: TrayEvent) {
+        if let Some(f) = HANDLER.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            f(e);
+        }
+    }
+
+    pub fn show(labels: Labels) {
+        post(Cmd::Show(labels));
+    }
+
+    pub fn hide() {
+        post(Cmd::Hide);
+    }
+
+    /// Starting and stopping the icon talk to D-Bus, so they run on a thread of their own, never
+    /// on the UI thread. Only the last of the waiting requests counts: a window opening hides the
+    /// icon and shows it again at once, which must not restart the icon's service.
+    fn post(cmd: Cmd) {
+        static QUEUE: OnceLock<Option<std::sync::mpsc::Sender<Cmd>>> = OnceLock::new();
+        let queue = QUEUE.get_or_init(|| {
+            let (tx, rx) = std::sync::mpsc::channel::<Cmd>();
+            let spawned = std::thread::Builder::new().name("rp-tray".into()).spawn(move || {
+                let mut icon: Option<ksni::blocking::Handle<Item>> = None;
+                while let Ok(mut cmd) = rx.recv() {
+                    while let Ok(later) = rx.try_recv() {
+                        cmd = later;
+                    }
+                    match cmd {
+                        Cmd::Show(labels) => match icon.as_ref().filter(|h| !h.is_closed()) {
+                            Some(h) => {
+                                h.update(|item| item.labels = labels);
+                            }
+                            // a watcher that is not there yet (the panel starts after rustypad
+                            // at sign-in) is waited for, not an error
+                            None => match (Item { labels }).assume_sni_available(true).spawn() {
+                                Ok(h) => icon = Some(h),
+                                Err(e) => log::info!("tray icon: {e}"),
+                            },
+                        },
+                        Cmd::Hide => {
+                            if let Some(h) = icon.take() {
+                                h.shutdown().wait();
+                            }
+                        }
+                    }
+                }
+            });
+            if let Err(e) = &spawned {
+                log::warn!("tray thread: {e}");
+            }
+            spawned.ok().map(|_| tx)
+        });
+        if let Some(tx) = queue {
+            let _ = tx.send(cmd);
+        }
+    }
+
+    struct Item {
+        labels: Labels,
+    }
+
+    /// The menu shows `_` as an access key marker: a label's own underscores are doubled.
+    fn label(s: &str) -> String {
+        s.replace('_', "__")
+    }
+
+    fn entry(text: &str, e: TrayEvent) -> ksni::MenuItem<Item> {
+        ksni::menu::StandardItem { label: label(text), activate: Box::new(move |_| emit(e)), ..Default::default() }.into()
+    }
+
+    impl ksni::Tray for Item {
+        fn id(&self) -> String {
+            "rustypad".into()
+        }
+
+        fn title(&self) -> String {
+            self.labels.tooltip.clone()
+        }
+
+        fn category(&self) -> ksni::Category {
+            ksni::Category::ApplicationStatus
+        }
+
+        fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+            pixmaps().to_vec()
+        }
+
+        fn tool_tip(&self) -> ksni::ToolTip {
+            ksni::ToolTip { title: self.labels.tooltip.clone(), ..Default::default() }
+        }
+
+        fn activate(&mut self, _x: i32, _y: i32) {
+            emit(TrayEvent::Open);
+        }
+
+        fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
+            let l = &self.labels;
+            let mut items = vec![entry(&l.open, TrayEvent::Open), entry(&l.new_window, TrayEvent::NewWindow)];
+            if !l.settings.is_empty() {
+                items.push(entry(&l.settings, TrayEvent::Settings));
+            }
+            items.push(ksni::MenuItem::Separator);
+            items.push(entry(&l.quit, TrayEvent::Quit));
+            items
+        }
+    }
+
+    /// The app's icon in the sizes panels use, ARGB32 in network byte order as the specification
+    /// asks. Decoded once.
+    fn pixmaps() -> &'static [ksni::Icon] {
+        static PIXMAPS: OnceLock<Vec<ksni::Icon>> = OnceLock::new();
+        PIXMAPS.get_or_init(|| {
+            let Some(png) = crate::desktop::icon_png() else { return Vec::new() };
+            let Ok(img) = image::load_from_memory_with_format(png, image::ImageFormat::Png) else { return Vec::new() };
+            [16u32, 22, 24, 32, 48, 64]
+                .iter()
+                .map(|&n| {
+                    let rgba = img.resize_exact(n, n, image::imageops::FilterType::Lanczos3).into_rgba8();
+                    let data = rgba.pixels().flat_map(|p| [p[3], p[0], p[1], p[2]]).collect();
+                    ksni::Icon { width: n as i32, height: n as i32, data }
+                })
+                .collect()
+        })
+    }
+}

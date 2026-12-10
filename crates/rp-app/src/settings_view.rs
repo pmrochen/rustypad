@@ -1348,20 +1348,24 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             }),
         ),
     ];
-    // file associations and the Notepad redirect are Windows' (the Linux .desktop file and MIME
-    // types come with the packages)
-    if !cfg!(windows) {
+    // Linux: "Open with" goes through the applications menu entry, which only an installed copy
+    // writes (rp_win::desktop); the Notepad redirect is Windows' alone
+    if !cfg!(windows) && !rp_win::desktop::integrates() {
         return v;
     }
-    v.push(section(p, t!("Windows")));
+    v.push(section(p, if cfg!(windows) { t!("Windows") } else { t!("Desktop") }));
     v.push(card!(
         p,
         L::FileText,
         t!("Open text and code files with rustypad"),
-        Some(t!("rustypad appears in Open with for text and code files and in Default apps, where you can make it the default. Only for this user; undone at any time.")),
+        Some(if cfg!(windows) {
+            t!("rustypad appears in Open with for text and code files and in Default apps, where you can make it the default. Only for this user; undone at any time.")
+        } else {
+            t!("rustypad appears in Open with for text and code files, where your file manager can make it the default. Only for this user; undone at any time.")
+        }),
         h_flex()
             .gap_2()
-            .child(button("assoc-defaults", p, t!("Default apps"), |_, _| rp_win::assoc::open_default_apps()))
+            .when(cfg!(windows), |row| row.child(button("assoc-defaults", p, t!("Default apps"), |_, _| rp_win::assoc::open_default_apps())))
             .child(switch("assoc", p, assoc_on, move |window, cx| {
                 let exts = association_extensions();
                 let result = if assoc_on {
@@ -1376,6 +1380,9 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             }))
             .into_any_element(),
     ));
+    if !cfg!(windows) {
+        return v;
+    }
     v.push(card!(
         p,
         L::Replace,
@@ -1601,11 +1608,12 @@ fn capture_key(ev: &KeyDownEvent, window: &mut Window, cx: &mut App) -> bool {
 
 fn advanced(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
     let mut v = vec![];
-    if cfg!(windows) {
+    if !cfg!(target_os = "macos") {
+        // (Linux: an XDG autostart entry, and the icon is the desktop's tray, where it has one)
         v.push(card!(
             p,
             L::Power,
-            t!("Open rustypad when Windows starts"),
+            if cfg!(windows) { t!("Open rustypad when Windows starts") } else { t!("Open rustypad when you sign in") },
             Some(t!("It starts in the notification area, so the first window opens instantly.")),
             sw("startup-win", p, s.start_with_windows, |s, v| s.start_with_windows = v),
         ));

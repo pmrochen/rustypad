@@ -109,6 +109,8 @@ pub fn main() {
             }
         })
         .detach();
+        // Linux: the applications menu entry, written by the app itself (no setup there)
+        rp_win::desktop::init(desktop_info());
         background::init(cx);
         installer::spawn_checks(cx);
         cx.on_window_closed(|cx, _| {
@@ -160,7 +162,7 @@ fn start(args: Args, cx: &mut App) {
         st.next_id = session.next_id.max(session.max_id() + 1).max(1);
     }
     if args.background {
-        // started with Windows: wait in the notification area
+        // started at sign-in: wait in the notification area
         background::went_background(cx);
         return;
     }
@@ -249,6 +251,31 @@ pub fn open_or_focus(cx: &mut App) {
     }
     if !any {
         open_window(WindowInit::Empty, cx);
+    }
+}
+
+/// What the Linux applications menu entry says, in every UI language, and its icons.
+fn desktop_info() -> rp_win::desktop::Info {
+    // desktop entries name a language alone unless its countries differ (pt_BR, zh_CN, zh_TW)
+    let locale = |code: &str| match code {
+        "pt-BR" | "zh-CN" | "zh-TW" => code.replace('-', "_"),
+        _ => code.split('-').next().unwrap_or(code).to_string(),
+    };
+    const COMMENT: &str = "A fast text editor with syntax highlighting";
+    const NEW_WINDOW: &str = "New window";
+    let new_windows = i18n::all_translations(NEW_WINDOW);
+    let translations = i18n::all_translations(COMMENT)
+        .into_iter()
+        .zip(new_windows)
+        .filter(|((code, _), _)| *code != "en")
+        .map(|((code, comment), (_, new_window))| (locale(code), comment.to_string(), new_window.to_string()))
+        .collect();
+    rp_win::desktop::Info {
+        comment: COMMENT.into(),
+        new_window: NEW_WINDOW.into(),
+        translations,
+        icon_png: include_bytes!("../assets/rustypad.png"),
+        icon_svg: include_bytes!("../assets/rustypad.svg"),
     }
 }
 

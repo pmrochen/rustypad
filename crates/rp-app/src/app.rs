@@ -184,7 +184,7 @@ pub fn last_window_closed(cx: &mut App) {
     if state(cx).quitting {
         return;
     }
-    if crate::settings::get(cx).run_in_background && cfg!(windows) {
+    if crate::settings::get(cx).run_in_background && !cfg!(target_os = "macos") {
         crate::background::went_background(cx);
     } else {
         quit(cx);

@@ -57,13 +57,16 @@ crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings
                  recovery store, Auto Save rules, command/keymap table, language detection,
                  line operations, find/replace (regex, whole word), change-marker diff, CLI parsing, word count,
                  spelling helpers (prose ranges, words to skip), print layout (pages in mm, shared
-                 by the preview and the printer: wrapping, header/footer, pages per sheet, ranges)
-crates/rp-win    Windows integration with the same API everywhere (stubs off Windows): tray,
+                 by the preview and the printer: wrapping, header/footer, pages per sheet, ranges),
+                 freedesktop entries (desktop_entry: the menu entry with its MIME types, autostart)
+crates/rp-win    Windows integration with the same API everywhere (stubs where not ported): tray,
                  file associations, Notepad (IFEO) redirect, start with Windows, accent/version (on
                  Linux the accent and reduced motion from the XDG settings portal), spell checking
                  (ISpellChecker on its own COM thread), the menus' popup windows (no activation on
                  click, rounded corners, Mica / Mica Alt / Acrylic backdrop),
-                 printing (printers and their papers via winspool, GDI output, the system print dialog)
+                 printing (printers and their papers via winspool, GDI output, the system print dialog).
+                 On Linux: the tray as a StatusNotifierItem (ksni), file types and start at sign-in
+                 through the user's desktop entries (desktop.rs), the file manager over D-Bus
 crates/rp-app    the GPUI app (binary `rustypad`)
   src/lib.rs          start-up order: Velopack hooks → elevated helper → single instance → GPUI
   src/app.rs          windows, session saving, settings side effects, quit/background
@@ -301,10 +304,29 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   (`rp_win::system::watch_desktop`, ashpd on a thread of its own); XFCE has no Settings portal, so
   it stays light with the default accent. Hidden on Linux until ported: Print (`keymap::WINDOWS_ONLY`,
   `rp_win::print::AVAILABLE`), spelling (Settings and the context menu), window and menu materials,
-  file associations and the Notepad redirect. Still to do (phase 2, desktop integration): the
-  .desktop file and MIME types, "Open containing folder" with the file selected
-  (`org.freedesktop.FileManager1`; now `xdg-open` on the folder), tray / keep running in the
-  background, start with the desktop. Phase 3: release and CI jobs.
+  and the Notepad redirect. Phase 3: release and CI jobs.
+- **Linux port, phase 2** (December 2026, desktop integration), checked on KDE (X11), Cinnamon and
+  the XFCE panel:
+  - `rp_win::desktop` writes `~/.local/share/applications/rustypad.desktop` (text from
+    `rp_core::desktop_entry`, Comment and the New window action in all 15 languages) and the icon
+    in hicolor (256 px PNG and SVG), on a thread at start. It does this from an AppImage, a release
+    build, or with `RUSTYPAD_DESKTOP_ENTRY=1`; debug builds leave the user's menu alone. Exec is
+    `$APPIMAGE` when set (the binary sits in the image's mount, gone after it quits).
+  - Settings › Files and saving › Desktop: "Open with" adds or removes the entry's `MimeType`
+    line and runs `update-desktop-database` (the file manager then offers to make it the default).
+    `desktop-file-validate` passes.
+  - Open rustypad when you sign in: `$XDG_CONFIG_HOME/autostart/rustypad.desktop`, Exec with
+    `--background`.
+  - Open containing folder: `org.freedesktop.FileManager1.ShowItems` (the file selected; checked
+    with Nemo), else the portal's OpenDirectory, else `xdg-open` on the folder.
+  - Keep running in the background: a StatusNotifierItem through ksni (async-io, blocking API) on
+    its own thread; its picture is the app's PNG as pixmaps. It waits for a watcher that is not
+    there yet (`assume_sni_available`), so a panel starting after rustypad at sign-in still gets
+    the icon (checked). Plain GNOME has no tray without the AppIndicator extension; the process
+    stays all the same and a second launch opens a window. Notifications off Windows are a no-op
+    (nothing calls them yet).
+  - Wayland's window icon comes from that entry (app id `rustypad`), so a copy that writes none (a
+    debug build without `RUSTYPAD_DESKTOP_ENTRY=1`) shows a generic icon there.
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
 - Undo and Redo are never grayed out, and Unfold all only when nothing can fold: gpui-base 0.11 keeps
   its undo history and the folded ranges private (`undo_manager`, `display_map`).

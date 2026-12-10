@@ -117,6 +117,35 @@ mod portal {
         Motion(ReducedMotion),
     }
 
+    /// See `reveal`: the file manager, the portal, then `xdg-open` on the folder.
+    pub async fn reveal(file: &std::path::Path) {
+        let uri = rp_core::paths::file_uri(file);
+        if let Ok(bus) = ashpd::zbus::Connection::session().await {
+            let shown = bus
+                .call_method(
+                    Some("org.freedesktop.FileManager1"),
+                    "/org/freedesktop/FileManager1",
+                    Some("org.freedesktop.FileManager1"),
+                    "ShowItems",
+                    &(vec![uri.as_str()], ""),
+                )
+                .await;
+            match shown {
+                Ok(_) => return,
+                Err(e) => log::info!("file manager over D-Bus: {e}"),
+            }
+        }
+        if let Ok(f) = std::fs::File::open(file) {
+            match ashpd::desktop::open_uri::OpenDirectoryRequest::default().send(&f).await {
+                Ok(_) => return,
+                Err(e) => log::info!("OpenDirectory portal: {e}"),
+            }
+        }
+        if let Some(dir) = file.parent() {
+            let _ = std::process::Command::new("xdg-open").arg(dir).status();
+        }
+    }
+
     pub async fn watch(accent_changed: impl Fn()) {
         // no portal, or one without these settings (older desktops): the app's own defaults stay
         let Ok(settings) = Settings::new().await else { return };
@@ -165,6 +194,9 @@ pub fn animations_enabled() -> bool {
 /// Opens a folder in the file manager with `file` selected: in rustyfiles when it is installed
 /// (`rustyfiles.exe --select <file>`: a new tab of its window, which comes to the front, or a new
 /// window when rustyfiles is set to open folders from other programs in one), else in Explorer.
+/// On Linux the file manager is asked over D-Bus (`org.freedesktop.FileManager1`, which Nautilus,
+/// Dolphin, Nemo, Caja and Thunar answer), else through the portal's OpenDirectory, else the
+/// folder opens with `xdg-open` (nothing selected).
 pub fn reveal(file: &std::path::Path) {
     #[cfg(windows)]
     {
@@ -187,9 +219,9 @@ pub fn reveal(file: &std::path::Path) {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        if let Some(dir) = file.parent() {
-            let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
-        }
+        // off the UI thread: D-Bus calls, and a file manager may be started by D-Bus activation
+        let file = file.to_path_buf();
+        let _ = std::thread::Builder::new().name("reveal".into()).spawn(move || futures::executor::block_on(portal::reveal(&file)));
     }
 }
 

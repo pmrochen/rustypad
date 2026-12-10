@@ -3,6 +3,7 @@
 //! Linux and macOS (the planned ports) without `cfg` at each call site.
 
 pub mod assoc;
+pub mod desktop;
 pub mod notepad;
 pub mod popup;
 pub mod print;
