@@ -20,6 +20,7 @@
  "An icon stays in the notification area; new windows open instantly": "圖示保留在通知區域；新視窗立即開啟",
  "An overview of the whole file beside the scrollbar. Click to jump, drag to scroll.": "在捲軸旁顯示整個檔案的概覽。按一下跳至該處，拖曳以捲動。",
  "Animations": "動畫",
+ "Another app started rustypad, so it can't update now. Exit rustypad and open it from the Start menu.": "rustypad 是由其他應用程式啟動的，因此現在無法更新。請結束 rustypad，然後從 [開始] 功能表開啟它。",
  "Appearance": "外觀",
  "Applications": "應用程式",
  "Arabic": "阿拉伯文",

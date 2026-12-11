@@ -20,6 +20,7 @@
  "An icon stays in the notification area; new windows open instantly": "图标保留在通知区域；新窗口立即打开",
  "An overview of the whole file beside the scrollbar. Click to jump, drag to scroll.": "在滚动条旁显示整个文件的概览。单击跳转，拖动滚动。",
  "Animations": "动画",
+ "Another app started rustypad, so it can't update now. Exit rustypad and open it from the Start menu.": "rustypad 是由其他应用启动的，因此现在无法更新。请退出 rustypad，然后从“开始”菜单打开它。",
  "Appearance": "外观",
  "Applications": "应用程序",
  "Arabic": "阿拉伯语",
