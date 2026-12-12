@@ -62,8 +62,9 @@ crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings
 crates/rp-win    Windows integration with the same API everywhere (stubs where not ported): tray,
                  file associations, Notepad (IFEO) redirect, start with Windows, accent/version (on
                  Linux the accent and reduced motion from the XDG settings portal), spell checking
-                 (ISpellChecker on its own COM thread), the menus' popup windows (no activation on
-                 click, rounded corners, Mica / Mica Alt / Acrylic backdrop),
+                 (ISpellChecker on its own COM thread), whether rustypad runs inside another app's
+                 package (package.rs), the menus' popup windows (no activation on click, rounded
+                 corners, Mica / Mica Alt / Acrylic backdrop),
                  printing (printers and their papers via winspool, GDI output, the system print dialog).
                  On Linux: the tray as a StatusNotifierItem (ksni), file types and start at sign-in
                  through the user's desktop entries (desktop.rs), the file manager over D-Bus
@@ -79,8 +80,12 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       a file (PDF, XPS) get the app's own save prompt, then print in the background
   src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu)
   src/ctx_menu.rs     the app's menus, like rustyfiles' modern menu (its sizes): the editor's right-click
-                      menu (quick icon row), the menu bar's File/Edit/View, the status bar's lists and
-                      the tab's right-click menu (icon rows, submenus, ticks, scrolling, keys). On
+                      menu (a row of icon buttons with their names; Undo and Redo side by side on one row when both
+                      names fit in the UI's language, else one above the other; `ctx_menu::NAMED_BUTTONS = false`
+                      brings back the look before December 2026, icon-only buttons with Undo and Redo among them;
+                      both looks leave a separator's gap under the buttons' line), the menu bar's File/Edit/View,
+                      the status bar's lists and the tab's right-click menu (icon rows, submenus, ticks,
+                      scrolling, keys). On
                       Windows each level is a popup window (`MenuLevel`, material from Popup menu
                       material via rp_win::popup); elsewhere drawn in the window. RUSTYPAD_POPUP_MENUS=0/1
                       overrides (1 runs the popup path on Linux too)
@@ -206,7 +211,7 @@ a separate single-instance group.
    update packages to the GitHub release. Each architecture is its own Velopack channel (`win-x64`,
    `win-arm64`; x64 was the unnamed `win` channel up to 0.3.0, whose copies don't see later releases).
 4. Installed copies check 30 s after start and every 2 h, download in the background, and apply at
-   the next start or via About › Restart and update.
+   the next start or via About › Restart and update. Not inside another app's package (see Known gaps).
 
 CI (`.github/workflows/ci.yml`) runs on pushes to main and PRs: fmt, clippy, tests and the
 translation check on Windows, release builds for x64 and ARM64, and tests on Linux (portability).
@@ -236,6 +241,31 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   to half size, then wraps; "Scale" keeps the size and wraps. The header and footer keep the
   editor's size × 0.85 whatever the scale. Two-sided printing on paper is not checked yet. Off
   Windows the dialog shows its preview but has no printers (stubs).
+- **Known issue: unsaved text can end up in another app's private storage** (found December 2026, not
+  fixed). A program inside an MSIX package (seen with the Claude desktop app) can start rustypad inside
+  that package. Windows can then redirect what rustypad writes under `%LOCALAPPDATA%` and `%APPDATA%`
+  to `%LOCALAPPDATA%\Packages\<package>\LocalCache\Local` and `…\Roaming`, which only processes in that
+  package see. rustypad keeps `session.json` and the recovery copies (`backup\`) in
+  `%LOCALAPPDATA%\rustypad` and the settings in `%APPDATA%\rustypad` (`rp_core::paths`).
+  - *Effect*: tabs and unsaved text of such a run are missing at the next ordinary start (and the other
+    way round), and the settings can differ. The text is not deleted, it is in the package's folder; it
+    would go with that app's data if the app is uninstalled or reset. Later launches are handed to the
+    running instance, so files opened from Explorer meanwhile are in the same session.
+  - *Seen*: `Packages\Claude_pzs8sxrjxfjjc\LocalCache` had `Local\rustypad` (`session.json`,
+    `backup\1.txt`, the log) and `Roaming\rustypad\settings.toml`, all of 7 December 2026.
+  - *When*: in a test with a dummy folder, files were redirected when the package's storage already had
+    a folder of that name, and not when only the real one existed. A child process stays in the package
+    only if its parent's process tree prevents breakaway; by default it leaves.
+  - *Idea, not tried in rustypad*: at start-up, before the single-instance check, a process for which
+    `rp_win::package::is_packaged()` is true starts itself again outside the package, with the same
+    arguments and working directory, and ends: `CreateProcessW` with
+    `PROC_THREAD_ATTRIBUTE_DESKTOP_APP_POLICY` =
+    `PROCESS_CREATION_DESKTOP_APP_BREAKAWAY_ENABLE_PROCESS_TREE` (1). A child started that way by a
+    small test program was outside Claude's package. It needs a guard against starting itself for ever,
+    and a decision about text that is already in a package's folder.
+  - *Updates* had the same cause and are handled: inside a package none is checked for, downloaded or
+    applied (`installer::applies_at_start`, `State::InOtherApp`), because it could delete the installed
+    `current` and put the new one in the package's folder (rustyfiles issue 2022).
 - **Vendored crates (temporary)**: `vendor/` holds patched copies of two crates.io crates, used
   through the workspace's `[patch.crates-io]` and excluded from the workspace. Each stays only until
   its fix is released upstream; its `VENDORED.md` says what changed and when to drop it. Changes are

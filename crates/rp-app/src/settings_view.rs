@@ -1817,6 +1817,9 @@ fn update_card(p: &Palette) -> Row {
     let state = crate::installer::state();
     let text = match &state {
         State::NotInstalled => t!("This copy wasn't installed with the setup: get updates from GitHub.").to_string(),
+        State::InOtherApp => {
+            t!("Another app started rustypad, so it can't update now. Exit rustypad and open it from the Start menu.").to_string()
+        }
         State::Idle => t!("Updates come from GitHub.").to_string(),
         State::Checking => t!("Checking…").to_string(),
         State::UpToDate => t!("rustypad is up to date.").to_string(),
@@ -1830,7 +1833,7 @@ fn update_card(p: &Palette) -> Row {
             button("upd-web", p, t!("Releases page"), |_, _| rp_win::system::open_url(&format!("{}/releases", rp_core::REPO_URL)))
         }
         State::Ready(_) => button("upd-restart", p, t!("Restart and update"), |_, cx| crate::installer::restart_to_update(cx)),
-        State::Checking | State::Downloading(..) => words("upd-words"),
+        State::InOtherApp | State::Checking | State::Downloading(..) => words("upd-words"),
         _ => button("upd-check", p, t!("Check for updates"), |window, cx| {
             crate::installer::check_now(cx);
             window.refresh();

@@ -329,8 +329,6 @@ pub struct DocState {
     pub text: bool,
     pub selection: bool,
     pub all_selected: bool,
-    /// Delete would remove something: the selection, else the character after the cursor.
-    pub delete: bool,
     /// Something to act on: the selection, else the word at the cursor (Search with, Convert case).
     pub word: bool,
     pub move_up: bool,
@@ -375,7 +373,6 @@ impl DocState {
         st.text = len > 0;
         st.selection = !sel.is_empty();
         st.all_selected = sel.start == 0 && sel.end >= len;
-        st.delete = st.selection || e.cursor() < len;
         let is_word = |c: char| c.is_alphanumeric() || c == '_';
         let cursor = e.cursor().min(len);
         st.word = if st.selection {
@@ -493,7 +490,8 @@ fn edit_items(b: &Build, st: &DocState) -> Vec<Item> {
         b.cmd_if(t!("Cut"), L::Scissors, a(ed::Cut), st.selection),
         b.cmd_if(t!("Copy"), L::Copy, a(ed::Copy), st.selection),
         b.cmd_if(t!("Paste"), L::ClipboardPaste, a(ed::Paste), doc && st.paste),
-        b.cmd_if(t!("Delete"), L::Trash, a(ed::Delete), st.delete),
+        // (Notepad's Delete item needs a selection, although the Del key also removes the next character)
+        b.cmd_if(t!("Delete"), L::Trash, a(ed::Delete), st.selection),
         Item::Separator,
         b.cmd_if(t!("Find"), L::Search, a(Find), doc),
         b.cmd_if(t!("Find next"), L::ArrowDown, a(FindNext), doc),

@@ -20,6 +20,7 @@
  "An icon stays in the notification area; new windows open instantly": "通知領域にアイコンが残り、新しいウィンドウがすぐに開きます",
  "An overview of the whole file beside the scrollbar. Click to jump, drag to scroll.": "スクロール バーの横にファイル全体の概要を表示します。クリックで移動、ドラッグでスクロール。",
  "Animations": "アニメーション",
+ "Another app started rustypad, so it can't update now. Exit rustypad and open it from the Start menu.": "別のアプリが rustypad を起動したため、今は更新できません。rustypad を終了し、スタート メニューから開いてください。",
  "Appearance": "外観",
  "Applications": "アプリケーション",
  "Arabic": "アラビア語",
