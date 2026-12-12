@@ -379,7 +379,8 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
     5.1 s at 2 MB instead of 16.9 s (1 MB: 4.0 s instead of 7.3 s), a burst's last edit after 2.8 s
     instead of 9.6 s. The highlighting itself still needs one whole pass after the last edit (1 MB:
     10–11 s, 2 MB: 18–19 s, as before); between passes the earlier colours are moved with the edits.
-    Highlighting only around what is visible would be the next step (in gpui-component).
+    Highlighting only around what is visible would be the next step (in gpui-component; see
+    "Possible future enhancements").
   - Markdown parsing grows faster than the text: first parse 0.1–0.6 s up to 500 KB, 3–4 s at 1 MB,
     21–25 s at 2 MB (with or without code blocks; `rp_core::markdown::prepare` adds 14 ms at 2 MB).
     Nearly all of it was the `markdown` crate's (markdown-rs 1.0.0) `to_mdast`, not gpui-base's own
@@ -417,6 +418,40 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   - Web pictures and badges (`https://` images) in the Markdown preview. They need an HTTP client in
     the app (a new dependency of weight) and requests to other servers when a file is opened, which
     matters for privacy; if added, opt-in and off by default. Today only local and `data:` pictures show.
+  - **Highlighting only the visible part of a large text** (a change to `vendor/gpui-component`'s
+    `syntect_backend.rs`). Today a text over 64 KB is parsed whole after each pause in typing, so its
+    colours are right only 10–11 s (1 MB) or 18–19 s (2 MB of Markdown) after the last edit. syntect
+    parses line by line with a state carried from the top of the file, so it cannot start in the
+    middle; the usual way is to keep the parse state (`ParseState` and `ScopeStack`, both comparable
+    with `==`) every N lines. An edit is then parsed from the checkpoint before it to the end of the
+    visible lines, and stops early once the state at a later checkpoint is the saved one again (the
+    rest keeps its colours); lines further down are parsed when they are scrolled to, or in the
+    background. The editor already asks `InputHighlighter::styles` for the visible lines only, at
+    each paint (gpui-base's `input/base/element.rs`), so the highlighter can learn the visible range
+    from those calls. Measured with syntect 5.3 and two-face (the app's syntaxes), one thread, release
+    build, this sandbox (December 2026), checkpoints every 256 lines:
+
+    | | Markdown 1 MB | Markdown 2 MB | JSON 1.6 MB | Rust 1 MB |
+    | --- | --- | --- | --- | --- |
+    | Lines | 38,612 | 76,870 | 143,188 | 24,440 |
+    | Whole pass (today, after each pause) | 7.9 s | 15.4 s | 0.55 s | 1.95 s |
+    | Time per line | 204 µs | 200 µs | 3.8 µs | 80 µs |
+    | A screen (60 lines) from a checkpoint | 9–13 ms | 13 ms | 0.3 ms | 2–6 ms |
+    | 316 lines (a checkpoint's stretch + a screen) | 61 ms | 62–66 ms | 1.2 ms | 21–26 ms |
+    | Typing a letter: state the same again after | 256 lines, 45–65 ms | 256 lines, 45–51 ms | 256 lines, 1 ms | 256 lines, 18–21 ms |
+    | Checkpoints (whole pass with them) | 151 (7.8 s) | 301 (15.5 s) | 560 (0.6 s) | 96 (1.9 s) |
+
+    So typing in a large Markdown file would be coloured in about 50–65 ms instead of 10–19 s.
+    Keeping the checkpoints costs nothing measurable (the scope stacks were at most 12 deep). An
+    edit that changes everything after it (an unclosed `/*` in Rust, a `"` in JSON) never gets back to
+    the same state: it is parsed to the end of the visible lines (21–44 ms in Rust) and the rest
+    later; in these Markdown files a lone ```` ``` ```` line got back to the same state after 257 lines
+    (in the test files, not proven in general). What stays slow: the first sight of the end of a file
+    right after it opens (Ctrl+End) needs every line before it parsed once, 7.9 s / 15.4 s for
+    Markdown, in the background as today (its colours come when the pass gets there); after that the
+    checkpoints make edits cheap. A jump far below the last parsed line, before the first pass is
+    done, waits for it the same way. Smaller texts (up to 64 KB) are parsed whole at each keystroke
+    and would not change.
 - Checked on Windows by the owner (December 2026): spell checking (including the underlines of a
   recovered unsaved file after a restart), Autocorrect (with an entry added to the system's
   `default.acl`), and Velopack updates (0.1.0 → 0.2.0, and ARM64 0.3.0 → 0.4.0 with the vendored
