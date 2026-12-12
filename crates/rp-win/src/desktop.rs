@@ -54,12 +54,15 @@ pub fn launcher() -> Option<PathBuf> {
 }
 
 /// Whether this copy puts itself in the applications menu: an AppImage or a release build (an
-/// unpacked tar.gz); a development build only with `RUSTYPAD_DESKTOP_ENTRY=1`.
+/// unpacked tar.gz); a development build only with `RUSTYPAD_DESKTOP_ENTRY=1`, none with `=0`.
 pub fn integrates() -> bool {
     cfg!(all(unix, not(target_os = "macos")))
-        && (std::env::var_os("APPIMAGE").is_some()
-            || !cfg!(debug_assertions)
-            || std::env::var("RUSTYPAD_DESKTOP_ENTRY").is_ok_and(|v| v == "1"))
+        && match std::env::var("RUSTYPAD_DESKTOP_ENTRY").as_deref() {
+            Ok("1") => true,
+            // test runs of a release build (scripts/smoke_linux.sh) leave the user's menu alone
+            Ok("0") => false,
+            _ => std::env::var_os("APPIMAGE").is_some() || !cfg!(debug_assertions),
+        }
 }
 
 /// Whether the menu entry lists the text MIME types (rustypad in "Open with").

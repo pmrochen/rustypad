@@ -210,11 +210,17 @@ a separate single-instance group.
    (`vpk`, version pinned to the `velopack` crate), publishes Setup.exe, the portable zip and the
    update packages to the GitHub release. Each architecture is its own Velopack channel (`win-x64`,
    `win-arm64`; x64 was the unnamed `win` channel up to 0.3.0, whose copies don't see later releases).
+   Linux is built at the same time (job `linux`: x64 on `ubuntu-22.04`, ARM64 on `ubuntu-22.04-arm`):
+   an AppImage per architecture (channels `linux-x64`, `linux-arm64`, the only Linux copies that
+   update themselves) and `rustypad-linux-<arch>.tar.gz` (the binary, icons, licence). Job
+   `linux-publish` merges them into the release after the Windows job has made it.
 4. Installed copies check 30 s after start and every 2 h, download in the background, and apply at
    the next start or via About › Restart and update. Not inside another app's package (see Known gaps).
 
 CI (`.github/workflows/ci.yml`) runs on pushes to main and PRs: fmt, clippy, tests and the
-translation check on Windows, release builds for x64 and ARM64, and tests on Linux (portability).
+translation check on Windows, release builds for x64 and ARM64, and on Linux x64 and ARM64 (Ubuntu
+22.04) tests, a release build and a start under Xvfb (`scripts/smoke_linux.sh`: the window must
+show; its screenshot is in the job's artifact).
 
 ## Known gaps / next steps
 
@@ -334,7 +340,7 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
   (`rp_win::system::watch_desktop`, ashpd on a thread of its own); XFCE has no Settings portal, so
   it stays light with the default accent. Hidden on Linux until ported: Print (`keymap::WINDOWS_ONLY`,
   `rp_win::print::AVAILABLE`), spelling (Settings and the context menu), window and menu materials,
-  and the Notepad redirect. Phase 3: release and CI jobs.
+  and the Notepad redirect. Phase 3 (release and CI jobs): see Release workflow.
 - **Linux port, phase 2** (December 2026, desktop integration), checked on KDE (X11), Cinnamon and
   the XFCE panel:
   - `rp_win::desktop` writes `~/.local/share/applications/rustypad.desktop` (text from

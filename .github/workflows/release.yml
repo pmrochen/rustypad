@@ -1,7 +1,11 @@
 name: Release
 
-# Push a tag like v0.1.0: builds x64 and ARM64, packs them with Velopack (Setup.exe, a portable
-# zip and the update packages) and publishes the GitHub release that installed copies update from.
+# Push a tag like v0.1.0: builds Windows x64 and ARM64, packs them with Velopack (Setup.exe, a
+# portable zip and the update packages) and publishes the GitHub release that installed copies
+# update from. Linux x64 and ARM64 are built at the same time on Ubuntu 22.04 (the oldest base: its
+# glibc 2.35 runs on Ubuntu 22.04+, Debian 12+, Fedora 36+), packed as AppImages by Velopack (they
+# update themselves, channels linux-x64 and linux-arm64) and as tar.gz archives, and added to the
+# release once the Windows job has made it.
 #
 # A BETA is a tag whose version has a hyphen (v0.2.0-beta.1). It is published as a GitHub
 # PRE-RELEASE: installed copies leave pre-releases out when they look for updates (unless their
@@ -19,6 +23,7 @@ env:
 
 jobs:
   release:
+    # Windows; this job makes the GitHub release
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -78,3 +83,87 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Publish (ARM64)
         run: vpk upload github -c win-arm64 -o Releases-arm64 --merge --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '--publish' }} --releaseName "rustypad ${{ steps.v.outputs.version }}" --tag ${{ github.ref_name }}
+
+  linux:
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Version
+        id: v
+        run: |
+          v='${{ github.ref_name }}'; v="${v#v}"
+          crate=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$crate" != "${v%%-*}" ]; then echo "::error::tag $v does not match the workspace version $crate"; exit 1; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [[ "$v" == *-* ]]; then echo "pre=true" >> "$GITHUB_OUTPUT"; else echo "pre=false" >> "$GITHUB_OUTPUT"; fi
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig1-dev libfreetype-dev libxcb1-dev pkg-config
+      - name: Build
+        run: cargo build --release --locked -p rp-app
+      - name: Collect files
+        run: |
+          mkdir publish
+          cp target/release/rustypad LICENSE publish/
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Install vpk
+        run: dotnet tool install -g vpk --version ${{ env.VPK_VERSION }}
+      - name: Previous release (for delta updates)
+        continue-on-error: true
+        run: vpk download github -c linux-${{ matrix.arch }} --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '' }}
+      - name: Pack (AppImage)
+        # rustypad writes its own menu entry and icons at start (rp_win::desktop), pointing at $APPIMAGE
+        run: vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r linux-${{ matrix.arch }} -c linux-${{ matrix.arch }} -p publish -e rustypad --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.png --categories "Utility;TextEditor"
+      - name: Archive (tar.gz)
+        # for those who would rather not run an AppImage: the program, its icon and the licence; it adds
+        # itself to the applications menu at its first start, and does not update itself
+        run: |
+          mkdir -p tarball/rustypad
+          cp target/release/rustypad LICENSE crates/rp-app/assets/rustypad.png crates/rp-app/assets/rustypad.svg tarball/rustypad/
+          tar -C tarball -czf rustypad-linux-${{ matrix.arch }}.tar.gz rustypad
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: |
+            Releases
+            rustypad-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
+  linux-publish:
+    # after the Windows job: it makes the release, the Linux packages are merged into it
+    needs: [release, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-x64
+          path: linux-x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-arm64
+          path: linux-arm64
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Install vpk
+        run: dotnet tool install -g vpk --version ${{ env.VPK_VERSION }}
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v='${{ github.ref_name }}'; v="${v#v}"
+          if [[ "$v" == *-* ]]; then mode=--pre; else mode=--publish; fi
+          for arch in x64 arm64; do
+            vpk upload github -c linux-$arch -o linux-$arch/Releases --merge --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} $mode --releaseName "rustypad $v" --tag ${{ github.ref_name }}
+          done
+          gh release upload ${{ github.ref_name }} linux-x64/rustypad-linux-x64.tar.gz linux-arm64/rustypad-linux-arm64.tar.gz --repo ${{ github.repository }} --clobber

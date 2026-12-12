@@ -1816,7 +1816,9 @@ fn update_card(p: &Palette) -> Row {
     use crate::installer::State;
     let state = crate::installer::state();
     let text = match &state {
-        State::NotInstalled => t!("This copy wasn't installed with the setup: get updates from GitHub.").to_string(),
+        State::NotInstalled if cfg!(windows) => t!("This copy wasn't installed with the setup: get updates from GitHub.").to_string(),
+        // on Linux only the AppImage updates itself; the tar.gz and other copies do not
+        State::NotInstalled => t!("Only the AppImage updates itself: get updates for this copy from GitHub.").to_string(),
         State::InOtherApp => {
             t!("Another app started rustypad, so it can't update now. Exit rustypad and open it from the Start menu.").to_string()
         }

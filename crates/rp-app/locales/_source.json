@@ -213,6 +213,7 @@
  "Odd pages only",
  "Off",
  "On",
+ "Only the AppImage updates itself: get updates for this copy from GitHub.",
  "Only when the file needs a scrollbar",
  "Open a new tab",
  "Open containing folder",

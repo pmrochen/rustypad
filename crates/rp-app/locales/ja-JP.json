@@ -213,6 +213,7 @@
  "Odd pages only": "奇数ページのみ",
  "Off": "オフ",
  "On": "オン",
+ "Only the AppImage updates itself: get updates for this copy from GitHub.": "自動で更新されるのは AppImage だけです: このコピーの更新プログラムは GitHub からダウンロードしてください。",
  "Only when the file needs a scrollbar": "ファイルにスクロール バーが必要なときだけ",
  "Open a new tab": "新しいタブを開く",
  "Open containing folder": "ファイルの場所を開く",
