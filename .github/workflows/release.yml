@@ -106,7 +106,8 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           if [[ "$v" == *-* ]]; then echo "pre=true" >> "$GITHUB_OUTPUT"; else echo "pre=false" >> "$GITHUB_OUTPUT"; fi
       - name: System libraries
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig1-dev libfreetype-dev libxcb1-dev pkg-config
+        # (squashfs-tools: vpk makes the AppImage with mksquashfs)
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig1-dev libfreetype-dev libxcb1-dev pkg-config squashfs-tools
       - name: Build
         run: cargo build --release --locked -p rp-app
       - name: Collect files
