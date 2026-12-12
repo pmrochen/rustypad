@@ -4,6 +4,7 @@
 
 pub mod assoc;
 pub mod notepad;
+pub mod package;
 pub mod popup;
 pub mod print;
 pub mod spell;

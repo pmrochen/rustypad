@@ -12,14 +12,22 @@ use gpui_kit::*;
 use velopack::sources::GithubSource;
 use velopack::{UpdateCheck, UpdateInfo, UpdateManager, VelopackApp};
 
+/// Whether a start with this first argument applies a downloaded update first: one with files (or
+/// no arguments) does, helper starts do not.
+///
+/// Never inside another app's package (`rp_win::package`). Windows can send what we write under
+/// `%LOCALAPPDATA%` to the package's private folder, while what we delete there is really deleted:
+/// an update removes the installed `current` and puts the new one where only that package sees it,
+/// and the app is gone. That happened to rustyfiles (its issue 2022). The update is not lost: the
+/// next ordinary start applies it.
+fn applies_at_start(first_arg: Option<&str>, packaged: bool) -> bool {
+    !packaged && first_arg.is_none_or(|a| !a.starts_with("--"))
+}
+
 /// The first thing `main` does: Velopack's install/update/uninstall hooks run here and exit.
 pub fn startup() {
     let first = std::env::args().nth(1);
-    // a start with files (or no arguments) applies a downloaded update first; helper starts do not
-    let applies = match first.as_deref() {
-        None => true,
-        Some(a) => !a.starts_with("--"),
-    };
+    let applies = applies_at_start(first.as_deref(), rp_win::package::is_packaged());
     let app = VelopackApp::build().set_auto_apply_on_startup(applies);
     #[cfg(windows)]
     let app = app.on_before_uninstall_fast_callback(|_| before_uninstall());
@@ -41,6 +49,8 @@ fn before_uninstall() {
 #[derive(Clone, Debug, PartialEq)]
 pub enum State {
     NotInstalled,
+    /// Running inside another app's package: nothing is checked, downloaded or applied.
+    InOtherApp,
     Idle,
     Checking,
     UpToDate,
@@ -96,6 +106,11 @@ fn check() {
         set(State::NotInstalled);
         return;
     };
+    // (a download could go to the package's private folder too: see `applies_at_start`)
+    if rp_win::package::is_packaged() {
+        set(State::InOtherApp);
+        return;
+    }
     if let Some(ready) = um.get_update_pending_restart() {
         set(State::Ready(ready.Version));
         return;
@@ -182,6 +197,13 @@ pub fn spawn_checks(cx: &mut App) {
 
 /// "Restart and update": saves the session, then lets Velopack swap the files and start again.
 pub fn restart_to_update(cx: &mut App) {
+    // (About has no button for it there; checked here too, as this is what would remove the app)
+    if rp_win::package::is_packaged() {
+        log::warn!("update: not applied inside another app's package");
+        set(State::InOtherApp);
+        cx.refresh_windows();
+        return;
+    }
     crate::app::save_session_now(cx);
     std::thread::spawn(|| {
         let Some(um) = manager() else { return };
@@ -197,4 +219,21 @@ pub fn restart_to_update(cx: &mut App) {
             Err(e) => set(State::Failed(e.to_string())),
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::applies_at_start;
+
+    #[test]
+    fn an_update_is_applied_by_an_ordinary_start_only() {
+        for open in [None, Some("notes.txt"), Some(r"C:\Users\x\notes.txt")] {
+            assert!(applies_at_start(open, false), "{open:?}");
+            assert!(!applies_at_start(open, true), "{open:?} inside another app's package");
+        }
+        for helper in ["--background", "--settings", "--veloapp-updated"] {
+            assert!(!applies_at_start(Some(helper), false), "{helper}");
+            assert!(!applies_at_start(Some(helper), true), "{helper}");
+        }
+    }
 }

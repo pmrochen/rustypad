@@ -261,6 +261,26 @@ pub fn trim_trailing_whitespace(text: &str) -> Option<String> {
     (joined != text).then_some(joined)
 }
 
+/// Whether any line ends in spaces or tabs (what [`trim_trailing_whitespace`] removes), read in
+/// pieces (a rope's chunks) so that the text is not copied to find out.
+pub fn has_trailing_whitespace<'a>(chunks: impl IntoIterator<Item = &'a str>) -> bool {
+    let mut blank_before = false;
+    for chunk in chunks {
+        for b in chunk.bytes() {
+            match b {
+                b'\n' if blank_before => return true,
+                b' ' | b'\t' => {
+                    blank_before = true;
+                    continue;
+                }
+                _ => {}
+            }
+            blank_before = false;
+        }
+    }
+    blank_before
+}
+
 /// Joins the selected lines (the line and the next one when nothing spans lines) with one space.
 pub fn join_lines(text: &str, sel: Range<usize>) -> Option<Edit> {
     let mut span = line_span(text, &sel);
@@ -320,6 +340,17 @@ pub fn counts(text: &str) -> Counts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trailing_whitespace_is_found_across_pieces() {
+        assert!(!has_trailing_whitespace(["a\nb", "\nc"]));
+        assert!(has_trailing_whitespace(["a ", "\nb"]));
+        assert!(has_trailing_whitespace(["a\nb\t"]));
+        assert!(!has_trailing_whitespace([" a\n\tb"]));
+        for text in ["x \ny", "x\ny", "\t\n", "a  b\nc"] {
+            assert_eq!(has_trailing_whitespace([text]), trim_trailing_whitespace(text).is_some(), "{text:?}");
+        }
+    }
 
     fn apply(text: &str, e: &Edit) -> String {
         let mut s = text.to_string();

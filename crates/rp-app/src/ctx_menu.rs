@@ -1,5 +1,6 @@
 //! The app's own menus, drawn like rustyfiles' modern (Fluent) menu: the editor's right-click menu
-//! (a row of icon buttons on top: cut, copy, paste, select all, delete, undo, redo), the menu
+//! (a row of icon buttons with their names on top: cut, copy, paste, select all, delete; then
+//! Undo and Redo side by side on one row; `NAMED_BUTTONS` brings back the icon-only row), the menu
 //! bar's File, Edit and View, and the status bar's lists. Rows of icon, label and shortcut, with cascading submenus; an item
 //! that is on shows a tick in place of its icon; a level taller than the window scrolls.
 //!
@@ -46,15 +47,22 @@ pub enum Item {
         checked: bool,
         enabled: bool,
         hint: Option<SharedString>,
+        /// A word or two after the label, where shortcuts are shown ("Greek" beside "windows-1253").
+        note: Option<SharedString>,
         run: Run,
     },
     Sub {
         label: SharedString,
         icon: Option<L>,
+        /// Grayed out, and does not open, when nothing in it would do anything now.
+        enabled: bool,
         items: Vec<Item>,
     },
+    /// Two actions side by side on one row (Undo and Redo), each half with its icon, name and
+    /// shortcut. Up and Down reach the row, Left and Right move between its halves.
+    Pair(Box<[Item; 2]>),
     Separator,
-    /// A small heading over the rows that follow ("Tab size").
+    /// A small heading over the rows that follow ("Tab size", the sections of Language and Encoding).
     Label(SharedString),
 }
 
@@ -67,7 +75,7 @@ pub struct Anchor {
     pub bar: Option<(WeakEntity<Workspace>, usize)>,
 }
 
-/// A button of the row on top: an icon, and a tooltip with its name and shortcut.
+/// A button of the row on top: an icon with its name under it, and a tooltip with its shortcut.
 pub struct Quick {
     pub icon: L,
     pub tip: SharedString,
@@ -80,8 +88,27 @@ pub struct Quick {
 const MENU_W: f32 = 300.;
 const ROW_H: f32 = 32.;
 const SEP_H: f32 = 9.;
+/// A heading is lower than a row: it only names the rows under it.
+const LABEL_H: f32 = 26.;
 const PAD: f32 = 4.;
-const QUICK_H: f32 = 45.;
+/// Which look the editor's menu has. `true` (December 2026): the buttons on top show their names
+/// under their icons and share the menu's width, and Undo and Redo are a row of their own under
+/// them (side by side when both fit, see `pair_fits`). `false`: the look before, small icon-only
+/// buttons with Undo and Redo among them (with the gap under the line that both looks now have).
+/// Everything that differs follows from this switch.
+const NAMED_BUTTONS: bool = true;
+/// The row of buttons on top (an icon with its name under it, as rustyfiles' menu, or an icon
+/// alone). Under it a line, then the room a separator leaves above its line, so the first row
+/// sits as after one (and is as far from the line as from the one under it).
+const QUICK_ROW_H: f32 = if NAMED_BUTTONS { 61. } else { 44. };
+const QUICK_BELOW: f32 = (SEP_H - 1.) / 2.;
+const QUICK_H: f32 = QUICK_ROW_H + 1. + QUICK_BELOW;
+const QUICK_BUTTON_H: f32 = if NAMED_BUTTONS { 54. } else { 32. };
+/// Between the buttons, and from the panel's padding to the first one.
+const QUICK_GAP: f32 = if NAMED_BUTTONS { 2. } else { 4. };
+const QUICK_INSET: f32 = if NAMED_BUTTONS { 0. } else { 4. };
+/// Between the halves of an `Item::Pair`.
+const PAIR_GAP: f32 = 2.;
 /// How close to the window's edge a menu may come.
 const EDGE: f32 = 8.;
 /// How long the pointer rests on another row before an open submenu gives way (rustyfiles').
@@ -101,6 +128,8 @@ pub struct ContextMenu {
     open: Option<usize>,
     /// The highlighted row: (level, index).
     hl: Option<(usize, usize)>,
+    /// The highlighted half of a highlighted `Item::Pair` (0 or 1).
+    half: usize,
     /// Bumped on each pointer move to another row of the first level (see `hover`).
     hover_gen: u64,
     focus: FocusHandle,
@@ -185,6 +214,7 @@ impl ContextMenu {
             scroll,
             open: None,
             hl: None,
+            half: 0,
             hover_gen: 0,
             focus,
             restore,
@@ -272,7 +302,13 @@ impl ContextMenu {
                 let run = run.clone();
                 self.run(run, window, cx);
             }
-            Some(Item::Sub { items, .. }) if lv == 0 => {
+            Some(Item::Pair(pair)) => {
+                if let Item::Action { enabled: true, run, .. } = &pair[self.half.min(1)] {
+                    let run = run.clone();
+                    self.run(run, window, cx);
+                }
+            }
+            Some(Item::Sub { items, enabled: true, .. }) if lv == 0 => {
                 let first = first_enabled(items);
                 self.open = Some(ix);
                 self.hl = first.map(|i| (1, i));
@@ -289,6 +325,27 @@ impl ContextMenu {
         self.open = None;
     }
 
+    /// Moves to the next (or previous) half of the highlighted pair, if there is one to go to.
+    fn pair_step(&mut self, next: bool) -> bool {
+        let Some((lv, ix)) = self.hl else { return false };
+        let Some(Item::Pair(pair)) = self.level(lv).get(ix) else { return false };
+        let to = if next { 1 } else { 0 };
+        if self.half == to || !selectable(&pair[to]) {
+            return false;
+        }
+        self.half = to;
+        true
+    }
+
+    /// The pointer on one half of a pair.
+    fn hover_half(&mut self, lv: usize, ix: usize, half: usize, cx: &mut Context<Self>) {
+        if self.half != half {
+            self.half = half;
+            cx.notify();
+        }
+        self.hover(lv, ix, cx);
+    }
+
     fn hover(&mut self, lv: usize, ix: usize, cx: &mut Context<Self>) {
         if self.hl == Some((lv, ix)) {
             return;
@@ -298,7 +355,7 @@ impl ContextMenu {
             // pointing at a submenu's row opens it; at another row of the first level closes it.
             // With a submenu open that waits a moment (rustyfiles' 220 ms), so that moving the
             // pointer across other rows on the way into the submenu does not close it.
-            let open = matches!(self.items.get(ix), Some(Item::Sub { .. })).then_some(ix);
+            let open = matches!(self.items.get(ix), Some(Item::Sub { enabled: true, .. })).then_some(ix);
             self.hover_gen += 1;
             if self.open.is_none() {
                 self.open = open;
@@ -335,10 +392,16 @@ impl ContextMenu {
                 let items = self.level(lv);
                 let from = self.hl.filter(|(l, _)| *l == lv).map(|(_, i)| i);
                 self.hl = step(items, from, ev.keystroke.key == "down").map(|i| (lv, i));
+                // (on a pair: its first half that can be used)
+                if let Some((_, ix)) = self.hl {
+                    self.half = first_half(self.level(lv).get(ix));
+                }
                 self.reveal();
             }
+            // between the halves of a pair (Undo and Redo)
+            k if (k == into || k == out) && self.pair_step(k == into) => {}
             k if k == into => {
-                let on_sub = matches!(self.hl, Some((0, ix)) if matches!(self.items.get(ix), Some(Item::Sub { .. })));
+                let on_sub = matches!(self.hl, Some((0, ix)) if matches!(self.items.get(ix), Some(Item::Sub { enabled: true, .. })));
                 if on_sub {
                     if let Some((0, ix)) = self.hl {
                         self.activate(0, ix, window, cx);
@@ -429,7 +492,8 @@ impl ContextMenu {
     }
 
     fn render_quick(&self, me: &Entity<Self>, via: Option<AnyWindowHandle>, p: &Palette) -> AnyElement {
-        let mut row = crate::i18n::row().h(px(QUICK_H - 1.)).px_1().gap_1().items_center();
+        let w = quick_w(self.quick.len());
+        let mut row = crate::i18n::row().h(px(QUICK_ROW_H)).px(px(QUICK_INSET)).gap(px(QUICK_GAP)).items_center();
         for (i, q) in self.quick.iter().enumerate() {
             let tip = q.tip.clone();
             let action = q.action.boxed_clone();
@@ -438,11 +502,13 @@ impl ContextMenu {
             row = row.child(
                 div()
                     .id(("cm-quick", i))
-                    .w(px(36.))
-                    .h(px(32.))
+                    .w(px(w))
+                    .h(px(QUICK_BUTTON_H))
                     .flex()
+                    .flex_col()
                     .items_center()
                     .justify_center()
+                    .gap(px(6.))
                     .rounded(px(4.))
                     .text_color(if q.enabled { p.text } else { p.text_tertiary })
                     .tooltip(move |window, cx| {
@@ -454,15 +520,19 @@ impl ContextMenu {
                             move |_, window, cx| act(window, cx)
                         })
                     })
-                    .child(Icon::new(q.icon).size(px(16.))),
+                    .child(Icon::new(q.icon).size(px(16.)))
+                    // (a long translation is cut short, as in Notepad; the tooltip has it whole)
+                    .when(NAMED_BUTTONS, |d| {
+                        d.child(div().max_w_full().px(px(2.)).text_xs().line_height(px(16.)).truncate().child(q.tip.clone()))
+                    }),
             );
         }
         // (the line under the buttons runs to the panel's edges)
-        v_flex().child(row).child(div().h(px(1.)).mx(px(-PAD)).bg(p.divider)).into_any_element()
+        v_flex().child(row).child(div().h(px(1.)).mx(px(-PAD)).bg(p.divider)).child(div().h(px(QUICK_BELOW))).into_any_element()
     }
 
     fn render_row(&self, me: &Entity<Self>, via: Option<AnyWindowHandle>, lv: usize, ix: usize, item: &Item, p: &Palette) -> AnyElement {
-        let (label, icon, checked, enabled, hint, sub) = match item {
+        let (label, icon, checked, enabled, hint, note, sub) = match item {
             Item::Separator => {
                 return div()
                     .h(px(SEP_H))
@@ -473,21 +543,26 @@ impl ContextMenu {
                     .into_any_element();
             }
             Item::Label(text) => {
-                // (in line with the rows' labels)
+                // (in line with the rows' labels, on the rows under it)
                 return crate::i18n::row()
-                    .h(px(ROW_H))
+                    .h(px(LABEL_H))
                     .flex_shrink_0()
                     .px_3()
+                    .pt(px(4.))
                     .gap_3()
                     .items_center()
                     .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text_secondary)
                     .child(div().w(px(16.)).flex_shrink_0())
                     .child(text.clone())
                     .into_any_element();
             }
-            Item::Action { label, icon, checked, enabled, hint, .. } => (label.clone(), *icon, *checked, *enabled, hint.clone(), false),
-            Item::Sub { label, icon, .. } => (label.clone(), *icon, false, true, None, true),
+            Item::Pair(pair) => return self.render_pair(me, via, lv, ix, pair, p),
+            Item::Action { label, icon, checked, enabled, hint, note, .. } => {
+                (label.clone(), *icon, *checked, *enabled, hint.clone(), note.clone(), false)
+            }
+            Item::Sub { label, icon, enabled, .. } => (label.clone(), *icon, false, *enabled, None, None, true),
         };
         let highlighted = self.hl == Some((lv, ix)) || (lv == 0 && self.open == Some(ix));
         let (hover, pressed) = (p.hover, p.pressed);
@@ -531,7 +606,7 @@ impl ContextMenu {
                             .children(if checked { Some(L::Check) } else { icon }.map(|i| Icon::new(i).size(px(16.)))),
                     )
                     .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
-                    .children(hint.map(|h| div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(h)))
+                    .children(hint.or(note).map(|h| div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(h)))
                     .when(sub, |d| d.child(Icon::new(chevron).size(px(12.)).text_color(p.text_secondary))),
             )
             .into_any_element()
@@ -539,6 +614,72 @@ impl ContextMenu {
 }
 
 impl ContextMenu {
+    /// A row of two actions side by side (`Item::Pair`): each half is drawn as a row of its own,
+    /// its icon, name and shortcut, and has its own hover and click.
+    fn render_pair(
+        &self,
+        me: &Entity<Self>,
+        via: Option<AnyWindowHandle>,
+        lv: usize,
+        ix: usize,
+        pair: &[Item; 2],
+        p: &Palette,
+    ) -> AnyElement {
+        let (hover, pressed) = (p.hover, p.pressed);
+        let mut row = crate::i18n::row().h(px(ROW_H)).flex_shrink_0().gap(px(PAIR_GAP));
+        for (h, item) in pair.iter().enumerate() {
+            let Item::Action { label, icon, enabled, hint, .. } = item else { continue };
+            let enabled = *enabled;
+            let highlighted = self.hl == Some((lv, ix)) && self.half == h;
+            row = row.child(
+                div()
+                    .id(("cm-pair", lv * 1000 + ix * 2 + h))
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .rounded(px(4.))
+                    .when(highlighted && enabled, |d| d.bg(hover))
+                    .when(enabled, |d| d.active(move |s| s.bg(pressed)))
+                    .on_hover({
+                        let me = me.clone();
+                        move |on: &bool, _, cx| {
+                            if *on {
+                                me.update(cx, |m, cx| m.hover_half(lv, ix, h, cx));
+                            }
+                        }
+                    })
+                    .when(enabled, |d| {
+                        let act = on_menu(me, via, move |m, window, cx| {
+                            m.half = h;
+                            m.activate(lv, ix, window, cx)
+                        });
+                        d.on_click(move |_, window, cx| act(window, cx))
+                    })
+                    .child(
+                        crate::i18n::row()
+                            .h_full()
+                            .px_3()
+                            .gap_3()
+                            .text_sm()
+                            .items_center()
+                            .text_color(if enabled { p.text } else { p.text_tertiary })
+                            .child(
+                                div()
+                                    .w(px(16.))
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .children(icon.map(|i| Icon::new(i).size(px(16.)))),
+                            )
+                            .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label.clone()))
+                            .children(hint.clone().map(|k| div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(k))),
+                    ),
+            );
+        }
+        row.into_any_element()
+    }
+
     /// A level's contents: the row of buttons (first level), then the rows, scrolling when the
     /// level is taller than its room. `via`: the main window, when this is drawn in a popup.
     fn panel(&self, me: &Entity<Self>, via: Option<AnyWindowHandle>, lv: usize, h: f32, full: f32, p: &Palette) -> Div {
@@ -586,21 +727,22 @@ impl ContextMenu {
             x1: f64::from((x0 + MENU_W) * scale),
             y1: f64::from((y0 + h0) * scale),
         };
-        // the row of buttons on top (as `render_quick` places them: 36 wide, 4 apart, after 4)
+        // the row of buttons on top (as `render_quick` places them: `QUICK_INSET` in, `QUICK_GAP` apart)
         let rtl = crate::i18n::rtl();
+        let w = quick_w(self.quick.len());
         let quick: Vec<AnyElement> = self
             .quick
             .iter()
             .enumerate()
             .map(|(i, q)| {
-                let left = PAD + 4. + i as f32 * 40.;
+                let left = PAD + QUICK_INSET + i as f32 * (w + QUICK_GAP);
                 let node = div()
                     .id(("cm-a11y-quick", i))
                     .absolute()
-                    .left(px(x0 + if rtl { MENU_W - left - 36. } else { left }))
-                    .top(px(y0 + PAD + (QUICK_H - 33.) / 2.))
-                    .w(px(36.))
-                    .h(px(32.))
+                    .left(px(x0 + if rtl { MENU_W - left - w } else { left }))
+                    .top(px(y0 + PAD + (QUICK_ROW_H - QUICK_BUTTON_H) / 2.))
+                    .w(px(w))
+                    .h(px(QUICK_BUTTON_H))
                     .role(Role::Button)
                     .aria_label(q.tip.clone());
                 if q.enabled {
@@ -627,8 +769,17 @@ impl ContextMenu {
         // (a level that scrolls: the rows move with it)
         let scrolled = f32::from(self.scroll[lv].offset().y);
         // "3 of 12": the items, without separators and headings
-        let count = items.iter().filter(|i| matches!(i, Item::Action { .. } | Item::Sub { .. })).count();
+        let count = items
+            .iter()
+            .map(|i| match i {
+                Item::Action { .. } | Item::Sub { .. } => 1,
+                Item::Pair(_) => 2,
+                _ => 0,
+            })
+            .sum::<usize>();
         let mut pos = 0;
+        // (a heading is not reached with the arrows: the first item under it says it)
+        let mut heading: Option<SharedString> = None;
         let mut out = Vec::new();
         for (ix, item) in items.iter().enumerate() {
             let (left, top) = (at.x + PAD, at.y + row_top(items, ix, quick) + scrolled);
@@ -642,10 +793,54 @@ impl ContextMenu {
                 .when(self.hl == Some((lv, ix)), |d| d.aria_active_descendant());
             let row = match item {
                 Item::Separator => continue,
-                Item::Label(text) => row.role(Role::Label).aria_label(text.clone()),
-                Item::Action { label, checked, enabled, hint, .. } => {
+                Item::Pair(pair) => {
+                    // two items, each where its half is drawn
+                    let rtl = crate::i18n::rtl();
+                    let w = (MENU_W - 2. * PAD - PAIR_GAP) / 2.;
+                    for (h, half) in pair.iter().enumerate() {
+                        let Item::Action { label, enabled, hint, .. } = half else { continue };
+                        pos += 1;
+                        let x = if (h == 1) != rtl { left + w + PAIR_GAP } else { left };
+                        let node = div()
+                            .id(("cm-a11y-pair", ix * 2 + h))
+                            .absolute()
+                            .left(px(x))
+                            .top(px(top))
+                            .w(px(w))
+                            .h(px(ROW_H))
+                            .when(self.hl == Some((lv, ix)) && self.half == h, |d| d.aria_active_descendant())
+                            .role(Role::MenuItem)
+                            .aria_label(label.clone())
+                            .aria_position_in_set(pos)
+                            .aria_size_of_set(count)
+                            .when_some(hint.clone(), |d, k| d.aria_keyshortcuts(k));
+                        let node = if *enabled {
+                            let act = on_menu(me, None, move |m, window, cx| {
+                                m.half = h;
+                                m.activate(lv, ix, window, cx)
+                            });
+                            node.on_a11y_action(AccessibleAction::Click, move |_, window, cx| act(window, cx)).into_any_element()
+                        } else {
+                            node.a11y_synthetic_children(|b| b.parent_node().set_disabled()).into_any_element()
+                        };
+                        out.push(node);
+                    }
+                    continue;
+                }
+                Item::Label(text) => {
+                    heading = Some(text.clone());
+                    row.role(Role::Label).aria_label(text.clone())
+                }
+                Item::Action { label, checked, enabled, hint, note, .. } => {
                     pos += 1;
                     let mut row = row.role(Role::MenuItem).aria_label(label.clone()).aria_position_in_set(pos).aria_size_of_set(count);
+                    let description = match (heading.take(), note) {
+                        (Some(h), Some(n)) => Some(SharedString::from(format!("{n}, {h}"))),
+                        (h, n) => h.or(n.clone()),
+                    };
+                    if let Some(d) = description {
+                        row = row.aria_description(d);
+                    }
                     // (a ticked item can be toggled; the others are invoked)
                     if *checked {
                         row = row.aria_toggled(Toggled::True);
@@ -660,6 +855,15 @@ impl ContextMenu {
                     } else {
                         row.a11y_synthetic_children(|b| b.parent_node().set_disabled())
                     }
+                }
+                Item::Sub { label, enabled: false, .. } => {
+                    pos += 1;
+                    row.role(Role::MenuItem)
+                        .aria_label(label.clone())
+                        .aria_position_in_set(pos)
+                        .aria_size_of_set(count)
+                        .aria_expanded(false)
+                        .a11y_synthetic_children(|b| b.parent_node().set_disabled())
                 }
                 Item::Sub { label, .. } => {
                     pos += 1;
@@ -918,12 +1122,26 @@ fn native_popup(window: &Window, backdrop: rp_win::popup::Backdrop, dark: bool) 
     }
 }
 
+/// The width of each of `n` buttons in the row on top: they share the panel's width (named
+/// buttons), or are small squares.
+fn quick_w(n: usize) -> f32 {
+    if !NAMED_BUTTONS {
+        return 36.;
+    }
+    let n = n.max(1) as f32;
+    (MENU_W - 2. * PAD - (n - 1.) * QUICK_GAP) / n
+}
+
 fn level_h(items: &[Item], quick: bool) -> f32 {
     2. * PAD + if quick { QUICK_H } else { 0. } + items.iter().map(item_h).sum::<f32>()
 }
 
 fn item_h(item: &Item) -> f32 {
-    if matches!(item, Item::Separator) { SEP_H } else { ROW_H }
+    match item {
+        Item::Separator => SEP_H,
+        Item::Label(_) => LABEL_H,
+        _ => ROW_H,
+    }
 }
 
 /// The top of row `ix` from the panel's top.
@@ -932,7 +1150,38 @@ fn row_top(items: &[Item], ix: usize, quick: bool) -> f32 {
 }
 
 fn selectable(item: &Item) -> bool {
-    matches!(item, Item::Action { enabled: true, .. } | Item::Sub { .. })
+    match item {
+        Item::Pair(pair) => pair.iter().any(selectable),
+        _ => matches!(item, Item::Action { enabled: true, .. } | Item::Sub { enabled: true, .. }),
+    }
+}
+
+/// Whether an action's name and shortcut fit in half a row (`render_pair`'s layout) without being
+/// cut short, measured in the menu's font, in the language the UI is in.
+fn pair_fits(item: &Item, window: &Window) -> bool {
+    let Item::Action { label, hint, .. } = item else { return false };
+    let measure = |text: &str, size: Rems| -> f32 {
+        if text.is_empty() {
+            return 0.;
+        }
+        let px_size = size.to_pixels(window.rem_size());
+        let style = TextStyle { font_family: crate::workspace::ui_font().into(), ..window.text_style() };
+        f32::from(window.text_system().layout_line(text, px_size, &[style.to_run(text.len())], None).width)
+    };
+    // (as `render_pair` draws a half: padding 12 each side, the icon 16, 12 between the parts)
+    let half = (MENU_W - 2. * PAD - PAIR_GAP) / 2.;
+    let hint_w = hint.as_ref().map_or(0., |h| 12. + measure(h, rems(0.75)));
+    let room = half - 2. * 12. - 16. - 12. - hint_w;
+    // (a pixel to spare against rounding)
+    measure(label, rems(0.875)) <= room - 1.
+}
+
+/// The half of a pair that the arrows land on: its first that can be used.
+fn first_half(item: Option<&Item>) -> usize {
+    match item {
+        Some(Item::Pair(pair)) if !selectable(&pair[0]) => 1,
+        _ => 0,
+    }
 }
 
 fn first_enabled(items: &[Item]) -> Option<usize> {
@@ -964,10 +1213,12 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
     let (Some(doc), Some(ws)) = (doc.upgrade(), ws.upgrade()) else { return };
     let pos = window.mouse_position();
     let s = crate::settings::get(cx).clone();
+    // (what would do nothing is grayed out, as in the menu bar's menus)
+    let st = crate::menus::DocState::read(ws.read(cx), cx);
     let d = doc.read(cx);
     let editor = d.editor.read(cx);
     let focus = editor.focus_handle(cx);
-    let has_selection = !editor.selected_range().is_empty();
+    let has_selection = st.selection;
     // what a row or button does: the editor gets the focus back, then the action as from its keys
     let dispatch = |action: Box<dyn Action>| -> Run {
         let focus = focus.clone();
@@ -983,21 +1234,24 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
         enabled,
         run: dispatch(action),
     };
-    let quick = vec![
+    let mut quick = vec![
         quick_button(L::Scissors, t!("Cut"), Box::new(ed::Cut), has_selection),
         quick_button(L::Copy, t!("Copy"), Box::new(ed::Copy), has_selection),
-        quick_button(L::ClipboardPaste, t!("Paste"), Box::new(ed::Paste), true),
-        quick_button(L::SquareDashedMousePointer, t!("Select all"), Box::new(ed::SelectAll), true),
+        quick_button(L::ClipboardPaste, t!("Paste"), Box::new(ed::Paste), st.paste),
+        quick_button(L::SquareDashedMousePointer, t!("Select all"), Box::new(ed::SelectAll), st.text && !st.all_selected),
         quick_button(L::Trash, t!("Delete"), Box::new(ed::Delete), has_selection),
-        quick_button(L::Undo2, t!("Undo"), Box::new(ed::Undo), true),
-        quick_button(L::Redo2, t!("Redo"), Box::new(ed::Redo), true),
     ];
+    if !NAMED_BUTTONS {
+        quick.push(quick_button(L::Undo2, t!("Undo"), Box::new(ed::Undo), true));
+        quick.push(quick_button(L::Redo2, t!("Redo"), Box::new(ed::Redo), true));
+    }
     let action = |label: &str, icon: Option<L>, command: &str, a: Box<dyn Action>, enabled: bool| Item::Action {
         label: label.to_string().into(),
         icon,
         checked: false,
         enabled,
         hint: hint(command, cx),
+        note: None,
         run: dispatch(a),
     };
     let mut items = Vec::new();
@@ -1013,6 +1267,7 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
                 checked: false,
                 enabled: false,
                 hint: None,
+                note: None,
                 run: Rc::new(|_, _| {}),
             });
         }
@@ -1025,9 +1280,25 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
         items.push(action(t!("Ignore"), Some(L::EyeOff), "", Box::new(IgnoreWord(word)), true));
         items.push(Item::Separator);
     }
+    // (never grayed out: gpui-base keeps its undo history private)
+    // side by side on one row, or one above the other when either name would be cut short
+    // (with icon-only buttons they are among the buttons)
+    if NAMED_BUTTONS {
+        let (undo, redo) = (
+            action(t!("Undo"), Some(L::Undo2), "Undo", Box::new(ed::Undo), true),
+            action(t!("Redo"), Some(L::Redo2), "Redo", Box::new(ed::Redo), true),
+        );
+        if pair_fits(&undo, window) && pair_fits(&redo, window) {
+            items.push(Item::Pair(Box::new([undo, redo])));
+        } else {
+            items.push(undo);
+            items.push(redo);
+        }
+        items.push(Item::Separator);
+    }
     // the selection on the web, with the engine chosen in Settings
     let search = crate::i18n::tf("Search with {engine}", &[("engine", s.web_search.name())]);
-    items.push(action(&search, Some(L::Globe), "SearchWeb", Box::new(crate::actions::SearchWeb), has_selection));
+    items.push(action(&search, Some(L::Globe), "SearchWeb", Box::new(crate::actions::SearchWeb), st.word));
     // syntax highlighting and spelling switched on and off without going to Settings
     items.push(Item::Separator);
     let toggle = |label: &str, icon: L, on: bool, set: fn(&mut rp_core::settings::Settings, bool)| Item::Action {
@@ -1036,12 +1307,14 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
         checked: on,
         enabled: true,
         hint: None,
+        note: None,
         run: Rc::new(move |_, cx| crate::settings::update(cx, |s| set(s, !on))),
     };
     items.push(toggle(t!("Syntax highlighting"), L::Highlighter, s.syntax_highlighting, |s, v| s.syntax_highlighting = v));
     items.push(Item::Sub {
         label: t!("Spelling").into(),
         icon: Some(L::SpellCheck),
+        enabled: true,
         items: vec![
             toggle(t!("Spell checking"), L::SpellCheck, s.spell_check, |s, v| s.spell_check = v),
             toggle(t!("Autocorrect"), L::WandSparkles, s.auto_correct, |s, v| s.auto_correct = v),
