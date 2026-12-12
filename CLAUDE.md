@@ -452,6 +452,21 @@ translation check on Windows, release builds for x64 and ARM64, and tests on Lin
     checkpoints make edits cheap. A jump far below the last parsed line, before the first pass is
     done, waits for it the same way. Smaller texts (up to 64 KB) are parsed whole at each keystroke
     and would not change.
+
+    **Where it would go: rustypad's own highlighter, no vendoring needed.** `Document::editor` is
+    gpui-base's `EditorState`, whose public `set_highlighter_factory` installs an app's highlighter;
+    gpui-component only `ensure_highlighter_factory`s its syntect one, which leaves an app's factory in
+    place. What it needs is public too: the `InputHighlighter` trait, `InputEdit`, `FoldRange`,
+    `EditorState::apply_highlighter_fold_candidates`. Costs: `syntect` and `two-face` as direct
+    dependencies at the versions gpui-component already uses (no new crates in the build); about 300
+    lines copied from gpui-component's private code (scope → theme highlight names, style runs, brace
+    folds, language-name lookup; Apache-2.0, so with its licence notice); and a second syntax set in
+    memory, about 22 MB once two languages are used (measured December 2026), because gpui-component's
+    copy is private. gpui-component's would then load only when the Markdown preview colours a code
+    block (`highlight_code`), so both are in memory only then. Doing it in `vendor/gpui-component`
+    instead shares one syntax set and copies nothing, but makes a temporary copy carry a large change
+    through every gpui-kit update. Recommended: rustypad's own highlighter; `vendor/gpui-component`
+    could then go, its fix replaced by the new highlighter.
 - Checked on Windows by the owner (December 2026): spell checking (including the underlines of a
   recovered unsaved file after a restart), Autocorrect (with an entry added to the system's
   `default.acl`), and Velopack updates (0.1.0 → 0.2.0, and ARM64 0.3.0 → 0.4.0 with the vendored
