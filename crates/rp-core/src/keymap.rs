@@ -127,10 +127,20 @@ pub fn command(action: &str) -> Option<&'static Command> {
     COMMANDS.iter().find(|c| c.action == action)
 }
 
-/// The keys in effect for each command: the user's (when set) or the default.
+/// Commands that only work on Windows for now (printing has no port yet): elsewhere they have no
+/// keys, and the menus, the command palette and Settings leave them out.
+pub const WINDOWS_ONLY: &[&str] = &["Print"];
+
+/// Whether a command works on this platform (see `WINDOWS_ONLY`).
+pub fn available(action: &str) -> bool {
+    cfg!(windows) || !WINDOWS_ONLY.contains(&action)
+}
+
+/// The keys in effect for each command available here: the user's (when set) or the default.
 pub fn effective(user: &BTreeMap<String, String>) -> Vec<(&'static Command, Vec<String>)> {
     COMMANDS
         .iter()
+        .filter(|cmd| available(cmd.action))
         .map(|cmd| {
             let keys = match user.get(cmd.action) {
                 Some(k) => k.clone(),

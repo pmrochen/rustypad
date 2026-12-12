@@ -75,8 +75,29 @@ const TAB_MAX_W: f32 = 220.;
 /// Icon, gaps, close button, paddings of a tab (for "tabs as wide as their names").
 const TAB_CHROME_W: f32 = 12. + 14. + 8. + 8. + 22. + 4. + 2.;
 const TITLEBAR_LEAD: f32 = 40.;
-/// Room the window buttons (minimise, maximise, close) need on the right.
+/// Room the window buttons (minimise, maximise, close) need: Windows draws its own three over
+/// the bar's right end.
 const CAPTION_BUTTONS_W: f32 = 150.;
+/// gpui-component's window buttons on Linux, each as wide as its title bar (34 px). The desktop's
+/// button layout decides how many there are and on which side, so the room for all three is kept.
+const LINUX_CAPTION_BUTTONS_W: f32 = 3. * 34. + 8.;
+
+/// The window's width inside its frame, less the room its caption buttons need. On Linux the window
+/// draws its own title bar (with its buttons) only when it decorates itself; under the window
+/// manager's title bar there are none, and a self-decorated window's shadow takes part of the width.
+fn title_strip_w(window: &Window) -> f32 {
+    let width = f32::from(window.viewport_size().width);
+    if cfg!(windows) {
+        return width - CAPTION_BUTTONS_W;
+    }
+    match window.window_decorations() {
+        gpui::Decorations::Server => width,
+        gpui::Decorations::Client { .. } => {
+            let pad = gpui_kit::component::window_paddings(window);
+            width - f32::from(pad.left + pad.right) - LINUX_CAPTION_BUTTONS_W
+        }
+    }
+}
 
 pub struct Workspace {
     pub tabs: Vec<Tab>,
@@ -84,7 +105,8 @@ pub struct Workspace {
     focus: FocusHandle,
     tab_scroll: ScrollHandle,
     tab_scrolled_to: Option<usize>,
-    pub viewport_w: f32,
+    /// The title bar's width for the icon and the tabs (see `title_strip_w`), from the last frame.
+    pub title_w: f32,
     autosave_serial: u64,
     pub settings_scroll: ScrollHandle,
     pub palette_view: Option<Entity<crate::palette::Palette>>,
@@ -142,7 +164,7 @@ impl Workspace {
             focus: cx.focus_handle(),
             tab_scroll: ScrollHandle::new(),
             tab_scrolled_to: None,
-            viewport_w: 1100.,
+            title_w: 1000.,
             autosave_serial: 0,
             settings_scroll: ScrollHandle::new(),
             palette_view: None,
@@ -1021,7 +1043,7 @@ impl Workspace {
             self.tab_scrolled_to = Some(self.active);
             self.tab_scroll.scroll_to_item(self.active);
         }
-        let strip = (self.viewport_w - CAPTION_BUTTONS_W - TITLEBAR_LEAD - 40.).max(120.);
+        let strip = (self.title_w - TITLEBAR_LEAD - 40.).max(120.);
         let n = self.tabs.len().max(1) as f32;
         let equal_w = ((strip - 4.) / n - 4.).clamp(TAB_MIN_W, TAB_MAX_W);
         let (name_px, name_style) = (rems(0.875).to_pixels(window.rem_size()), window.text_style());
@@ -1161,7 +1183,7 @@ impl Workspace {
         TitleBar::new().h(px(h)).bg(p.titlebar_bg).border_color(gpui_kit::transparent_black()).child(
             h_flex()
                 .h_full()
-                .w(px((self.viewport_w - CAPTION_BUTTONS_W).max(200.)))
+                .w(px(self.title_w.max(200.)))
                 .min_w_0()
                 .overflow_hidden()
                 .items_end()
@@ -1235,7 +1257,7 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window, cx);
         crate::app::state(cx).palette = Some(p);
-        self.viewport_w = f32::from(window.viewport_size().width);
+        self.title_w = title_strip_w(window);
         let s = crate::settings::get(cx).clone();
         // the zoom also changes from the keyboard, the mouse wheel and other windows
         if self.zoom_slider.read(cx).value().start().round() as u16 != s.zoom {

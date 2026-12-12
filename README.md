@@ -7,7 +7,7 @@
 
 # rustypad
 
-A fast, light Notepad replacement for Windows, written in Rust — with the modern Notepad look,
+A fast, light Notepad replacement for Windows (and Linux), written in Rust — with the modern Notepad look,
 syntax highlighting out of the box and the everyday developer features you reach for, and nothing
 heavier: no compiler, no terminal, no debugger. It is the companion of
 [rustyfiles](https://rustyfiles.com) and looks and works like it.
@@ -54,8 +54,15 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
 
 ## Install
 
-Download `rustypad-win-x64-Setup.exe` (x64) or `rustypad-win-arm64-Setup.exe` (ARM64) from the
-[releases](https://github.com/pmrochen/rustypad/releases), or the portable zip.
+**Windows:** download `rustypad-win-x64-Setup.exe` (x64) or `rustypad-win-arm64-Setup.exe` (ARM64)
+from the [releases](https://github.com/pmrochen/rustypad/releases), or the portable zip.
+
+**Linux** (x64 and ARM64; Ubuntu 22.04, Debian 12, Fedora 36 or newer): download
+`rustypad-linux-x64.AppImage` or `rustypad-linux-arm64.AppImage`, make it executable
+(`chmod +x rustypad-linux-x64.AppImage`) and start it. It adds itself to the applications menu and
+updates itself like the Windows version. The `rustypad-linux-<arch>.tar.gz` archives hold the
+program alone, for those who would rather not use an AppImage; they do not update themselves.
+Printing and spell checking are not available on Linux yet.
 
 ## Command line
 
@@ -73,8 +80,7 @@ A running rustypad receives the files of a later launch, so `rustypad file.rs:40
 cargo build --release -p rp-app
 ```
 
-The app is Windows-first, but the workspace builds on Linux too (for development and the planned
-ports); there it needs `libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig1-dev libfreetype-dev libxcb1-dev`.
+On Linux the build needs `libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig1-dev libfreetype-dev libxcb1-dev`.
 See [CLAUDE.md](CLAUDE.md) for the layout of the code and the workflow.
 
 ## License

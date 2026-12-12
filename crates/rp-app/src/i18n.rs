@@ -43,6 +43,12 @@ pub fn t(key: &'static str) -> &'static str {
     tables().get(i).and_then(|m| m.get(key).copied()).unwrap_or(key)
 }
 
+/// The text of `key` in each UI language but English: (language code, text). For what the app
+/// writes for the system in every language at once (the Linux desktop entry).
+pub fn all_translations(key: &'static str) -> Vec<(&'static str, &'static str)> {
+    LOCALES.iter().zip(tables()).map(|((code, _), table)| (*code, table.get(key).copied().unwrap_or(key))).collect()
+}
+
 /// A translated string with `{name}` placeholders filled in.
 pub fn tf(key: &'static str, args: &[(&str, &str)]) -> String {
     let mut s = t(key).to_string();

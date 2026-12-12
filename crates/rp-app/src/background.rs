@@ -1,5 +1,5 @@
 //! "Keep running in the background when the window is closed", as in rustyfiles: the last window
-//! closes but the process stays, with an icon in the notification area. A click (or a second
+//! closes but the process stays, with an icon in the notification area (a StatusNotifierItem on Linux). A click (or a second
 //! launch) opens a window instantly, with the session restored.
 
 use gpui_kit::*;
@@ -39,7 +39,7 @@ pub fn init(cx: &mut App) {
 
 /// Shows or hides the icon as the setting says.
 pub fn sync(cx: &mut App) {
-    if crate::settings::get(cx).run_in_background && cfg!(windows) {
+    if crate::settings::get(cx).run_in_background && !cfg!(target_os = "macos") {
         rp_win::tray::show(labels());
     } else {
         rp_win::tray::hide();

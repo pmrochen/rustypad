@@ -627,7 +627,11 @@ fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
             p,
             L::AppWindow,
             t!("Files opened from other programs"),
-            Some(t!("Explorer, rustyfiles and the command line open files in the window you used last, or in a window of their own.")),
+            Some(if cfg!(windows) {
+                t!("Explorer, rustyfiles and the command line open files in the window you used last, or in a window of their own.")
+            } else {
+                t!("The file manager and the command line open files in the window you used last, or in a window of their own.")
+            }),
             dropdown(
                 "open-in",
                 p,
@@ -746,10 +750,15 @@ fn accent_card(p: &Palette, s: &Settings) -> Row {
             .child(label)
     };
     let title = t!("Accent color");
-    let desc = t!("The color of buttons, the selection and highlights: Windows', one of the presets, or a color you write.");
+    let desc = if cfg!(windows) {
+        t!("The color of buttons, the selection and highlights: Windows', one of the presets, or a color you write.")
+    } else {
+        t!("The color of buttons, the selection and highlights: the desktop's, one of the presets, or a color you write.")
+    };
     let group = named(title, Some(desc), || name_it(h_flex().id("accent").role(Role::Group)));
     let mut row = group.flex_wrap().gap_2().items_center().justify_end().child(
-        chip("accent-windows", t!("Windows' color"), current.is_none(), p).on_click(|_, _, cx| cfg::update(cx, |s| s.accent_color.clear())),
+        chip("accent-windows", if cfg!(windows) { t!("Windows' color") } else { t!("System color") }, current.is_none(), p)
+            .on_click(|_, _, cx| cfg::update(cx, |s| s.accent_color.clear())),
     );
     for (i, c) in ACCENT_CHOICES.into_iter().enumerate() {
         let on = current == Some(c);
@@ -829,10 +838,12 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
                 |s, v| s.theme = v,
             ),
         ),
-        backdrop_card(p, s),
-        menu_material_card(p, s),
         accent_card(p, s),
     ];
+    // window and menu materials are Windows' (Mica, Acrylic); elsewhere the window is solid
+    if cfg!(windows) {
+        v.splice(v.len() - 1..v.len() - 1, [backdrop_card(p, s), menu_material_card(p, s)]);
+    }
     v.push(section(p, t!("Window")));
     v.push(card!(
         p,
@@ -850,7 +861,11 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             "anim",
             p,
             s.animations,
-            vec![(AnimPref::System, t!("Follow Windows").into()), (AnimPref::On, t!("On").into()), (AnimPref::Off, t!("Off").into())],
+            vec![
+                (AnimPref::System, if cfg!(windows) { t!("Follow Windows") } else { t!("Follow the system") }.into()),
+                (AnimPref::On, t!("On").into()),
+                (AnimPref::Off, t!("Off").into()),
+            ],
             |s, v| s.animations = v,
         ),
     ));
@@ -936,21 +951,36 @@ fn line_spacing(p: &Palette, value: f32) -> AnyElement {
 fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<Row> {
     let fonts = font_choices(window);
     let current = s.font_family.clone();
-    let font_field = named(t!("Font"), Some(t!("Cascadia Mono by default.")), || {
-        select_field("font", p, current.clone(), move |mut menu| {
-            let mut list = fonts.clone();
-            if !list.contains(&current) {
-                list.insert(0, current.clone());
-            }
-            for name in list {
-                let on = name == current;
-                let n = name.clone();
-                menu = menu
-                    .item(PopupMenuItem::new(name).checked(on).on_click(move |_, _, cx| cfg::update(cx, |s| s.font_family = n.clone())));
-            }
-            menu
-        })
-    });
+    // the default is a stack of fonts: shown as "Default" with the font it comes to here
+    let default_label =
+        crate::i18n::tf("Default ({font})", &[("font", &crate::theme::editor_font(window, rp_core::settings::DEFAULT_FONT))]);
+    let is_default = current == rp_core::settings::DEFAULT_FONT;
+    let label = if is_default { default_label.clone() } else { current.clone() };
+    let font_field = named(
+        t!("Font"),
+        Some(t!("By default the first installed of the usual monospace fonts, such as Cascadia Mono on Windows 11.")),
+        || {
+            select_field("font", p, label.clone(), move |mut menu| {
+                menu = menu.item(
+                    PopupMenuItem::new(default_label.clone())
+                        .checked(is_default)
+                        .on_click(|_, _, cx| cfg::update(cx, |s| s.font_family = rp_core::settings::DEFAULT_FONT.into())),
+                );
+                let mut list = fonts.clone();
+                if !is_default && !list.contains(&current) {
+                    list.insert(0, current.clone());
+                }
+                for name in list {
+                    let on = name == current;
+                    let n = name.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(name).checked(on).on_click(move |_, _, cx| cfg::update(cx, |s| s.font_family = n.clone())),
+                    );
+                }
+                menu
+            })
+        },
+    );
     let minimap_children = vec![
         sub_row!(
             t!("Only when the file needs a scrollbar"),
@@ -972,9 +1002,15 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
             ),
         ),
     ];
-    vec![
+    let mut v = vec![
         section(p, t!("Text")),
-        card!(p, L::Type, t!("Font"), Some(t!("Cascadia Mono by default.")), font_field),
+        card!(
+            p,
+            L::Type,
+            t!("Font"),
+            Some(t!("By default the first installed of the usual monospace fonts, such as Cascadia Mono on Windows 11.")),
+            font_field
+        ),
         card!(
             p,
             L::ALargeSmall,
@@ -1092,19 +1128,27 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
             Some(t!("A live view beside the editor: Markdown rendered, CSV and TSV as a table, JSON as a tree.")),
             sw("preview", p, s.preview, |s, v| s.preview = v),
         ),
-        section(p, t!("Spelling")),
-        spelling_card(p, s),
-        card_with_notes!(
-            p,
-            L::WandSparkles,
-            t!("Autocorrect"),
-            Some(t!(
-                "Fixes common typos as you finish a word, with Windows' own list of corrections (teh → the). Undo puts the word back."
-            )),
-            sw("autocorrect", p, s.auto_correct, |s, v| s.auto_correct = v),
-            spelling_notes(),
-        ),
-        spell_language_card(p, s),
+    ];
+    // spelling uses Windows' dictionaries (rp_win::spell); the ports to NSSpellChecker and Hunspell
+    // are still to come
+    if cfg!(windows) {
+        v.extend([
+            section(p, t!("Spelling")),
+            spelling_card(p, s),
+            card_with_notes!(
+                p,
+                L::WandSparkles,
+                t!("Autocorrect"),
+                Some(t!(
+                    "Fixes common typos as you finish a word, with Windows' own list of corrections (teh → the). Undo puts the word back."
+                )),
+                sw("autocorrect", p, s.auto_correct, |s, v| s.auto_correct = v),
+                spelling_notes(),
+            ),
+            spell_language_card(p, s),
+        ]);
+    }
+    v.extend([
         section(p, t!("Typing")),
         card!(
             p,
@@ -1155,7 +1199,8 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
             Some(t!("Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.")),
             number("large", p, s.large_file_mb, 8, 1, 1024, " MB", |s, v| s.large_file_mb = v),
         ),
-    ]
+    ]);
+    v
 }
 
 /// The notes under the spelling cards where the system has no spell checker.
@@ -1303,16 +1348,25 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
                 s.default_eol = v
             }),
         ),
-        section(p, t!("Windows")),
     ];
+    // Linux: "Open with" goes through the applications menu entry, which only an installed copy
+    // writes (rp_win::desktop); the Notepad redirect is Windows' alone
+    if !cfg!(windows) && !rp_win::desktop::integrates() {
+        return v;
+    }
+    v.push(section(p, if cfg!(windows) { t!("Windows") } else { t!("Desktop") }));
     v.push(card!(
         p,
         L::FileText,
         t!("Open text and code files with rustypad"),
-        Some(t!("rustypad appears in Open with for text and code files and in Default apps, where you can make it the default. Only for this user; undone at any time.")),
+        Some(if cfg!(windows) {
+            t!("rustypad appears in Open with for text and code files and in Default apps, where you can make it the default. Only for this user; undone at any time.")
+        } else {
+            t!("rustypad appears in Open with for text and code files, where your file manager can make it the default. Only for this user; undone at any time.")
+        }),
         h_flex()
             .gap_2()
-            .child(button("assoc-defaults", p, t!("Default apps"), |_, _| rp_win::assoc::open_default_apps()))
+            .when(cfg!(windows), |row| row.child(button("assoc-defaults", p, t!("Default apps"), |_, _| rp_win::assoc::open_default_apps())))
             .child(switch("assoc", p, assoc_on, move |window, cx| {
                 let exts = association_extensions();
                 let result = if assoc_on {
@@ -1327,6 +1381,9 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             }))
             .into_any_element(),
     ));
+    if !cfg!(windows) {
+        return v;
+    }
     v.push(card!(
         p,
         L::Replace,
@@ -1552,11 +1609,12 @@ fn capture_key(ev: &KeyDownEvent, window: &mut Window, cx: &mut App) -> bool {
 
 fn advanced(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
     let mut v = vec![];
-    if cfg!(windows) {
+    if !cfg!(target_os = "macos") {
+        // (Linux: an XDG autostart entry, and the icon is the desktop's tray, where it has one)
         v.push(card!(
             p,
             L::Power,
-            t!("Open rustypad when Windows starts"),
+            if cfg!(windows) { t!("Open rustypad when Windows starts") } else { t!("Open rustypad when you sign in") },
             Some(t!("It starts in the notification area, so the first window opens instantly.")),
             sw("startup-win", p, s.start_with_windows, |s, v| s.start_with_windows = v),
         ));
@@ -1759,7 +1817,9 @@ fn update_card(p: &Palette) -> Row {
     use crate::installer::State;
     let state = crate::installer::state();
     let text = match &state {
-        State::NotInstalled => t!("This copy wasn't installed with the setup: get updates from GitHub.").to_string(),
+        State::NotInstalled if cfg!(windows) => t!("This copy wasn't installed with the setup: get updates from GitHub.").to_string(),
+        // on Linux only the AppImage updates itself; the tar.gz and other copies do not
+        State::NotInstalled => t!("Only the AppImage updates itself: get updates for this copy from GitHub.").to_string(),
         State::InOtherApp => {
             t!("Another app started rustypad, so it can't update now. Exit rustypad and open it from the Start menu.").to_string()
         }

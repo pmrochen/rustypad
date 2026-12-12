@@ -3,6 +3,7 @@
 
 pub mod autosave;
 pub mod cli;
+pub mod desktop_entry;
 pub mod encoding;
 pub mod find;
 pub mod indent;
