@@ -58,7 +58,9 @@ crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings
                  line operations, find/replace (regex, whole word), change-marker diff, CLI parsing, word count,
                  spelling helpers (prose ranges, words to skip), print layout (pages in mm, shared
                  by the preview and the printer: wrapping, header/footer, pages per sheet, ranges),
-                 freedesktop entries (desktop_entry: the menu entry with its MIME types, autostart)
+                 Markdown made ready for the preview (`markdown::prepare`: front matter as a table,
+                 alerts with Obsidian titles, footnotes, heading anchors), freedesktop entries
+                 (desktop_entry: the menu entry with its MIME types, autostart)
 crates/rp-win    Windows integration with the same API everywhere (stubs where not ported): tray,
                  file associations, Notepad (IFEO) redirect, start with Windows, accent/version (on
                  Linux the accent and reduced motion from the XDG settings portal), spell checking
@@ -74,6 +76,13 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/workspace.rs    a window: tab strip (rustyfiles' look), commands, file open/save, close logic
   src/document.rs     one document: EditorState + path/encoding/EOL/dirty, markers, recovery, reload
   src/editor_view.rs  editor + minimap + preview; minimap.rs, preview.rs
+  src/preview.rs      Markdown (gpui-base's TextView on a TextViewState; alerts as block surfaces;
+                      pictures resolved next to the file, `data:` decoded here; links: web in the
+                      browser, files as tabs, `#anchors` scrolled), CSV/TSV table, JSON tree. What a
+                      preview shows is kept in `Document::preview` and made again only after an edit:
+                      at once up to 64 KB, else in the background once typing pauses (300 ms + 1 ms
+                      per 2 KB; Notepad Pro's is 1 ms per 500 bytes), as the word count. Each view draws
+                      only the rows in sight (the text view's list, `uniform_list`)
   src/find_bar.rs     find/replace bar (match case, whole word, regex), match highlights
   src/print_dialog.rs the Print dialog (Ctrl+P), Firefox's layout in rustyfiles' look: preview left,
                       options right, the window dimmed (0.35, as rustyfiles' prompts); printers that save
@@ -105,7 +114,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   locales/            <code>.json ({"English": "translation"}), _source.json (all keys)
   assets/             rustypad.svg (+ -small.svg), generated .ico/.png/splash.png and the wordmark
                       (rustypad-wordmark.svg for dark backgrounds, -on-light.svg; About and the README)
-vendor/          temporary patched copies of crates.io crates (velopack, accesskit_windows), see each
+vendor/          temporary patched copies of crates.io crates (velopack, accesskit_windows, markdown,
+                 gpui-component), see each
                  VENDORED.md and "Vendored crates" below
 tools/make-icon  renders the SVGs into rustypad.ico, rustypad.png and splash.png, and writes the wordmark
                  (the logo beside the name, as rustyfiles': Bricolage Grotesque 96pt SemiBold as outlines,
@@ -272,7 +282,7 @@ show; its screenshot is in the job's artifact).
   - *Updates* had the same cause and are handled: inside a package none is checked for, downloaded or
     applied (`installer::applies_at_start`, `State::InOtherApp`), because it could delete the installed
     `current` and put the new one in the package's folder (rustyfiles issue 2022).
-- **Vendored crates (temporary)**: `vendor/` holds patched copies of two crates.io crates, used
+- **Vendored crates (temporary)**: `vendor/` holds patched copies of four crates.io crates, used
   through the workspace's `[patch.crates-io]` and excluded from the workspace. Each stays only until
   its fix is released upstream; its `VENDORED.md` says what changed and when to drop it. Changes are
   marked with `rustypad` comments. When a copy can go, delete its folder and its `[patch.crates-io]`
@@ -298,6 +308,26 @@ show; its screenshot is in the job's artifact).
     moves to another `accesskit_windows` first, vendor that version with the same changes. Dropping
     it with only the panic fixed upstream loses the shortcuts in UIA (screen readers no longer say
     them) unless they go back into the descriptions.
+  - `vendor/markdown` (markdown-rs 1.0.0, through gpui-base, the Markdown preview): `EditMap::add`
+    looks up the edit already at a place in a `BTreeMap` instead of scanning all edits, which made a
+    document with many table cells parse in quadratic time (2 MB: 21 s, now 1 s; see "Preview
+    timings"). markdown-rs' own tests of the 1.0.0 tag (the 41 files without MDX/serde, 2,186
+    assertions with the CommonMark spec) pass on it, unchanged. They are not packaged with the
+    crate: fetch them one by one from raw.githubusercontent.com (codeload and api.github.com are
+    refused by the sandbox's network), keep them unmodified in their own folder and build them from
+    a separate crate of your own that names each file in a `[[test]]` with `path`, with
+    `pretty_assertions = "1"` as upstream; run the same against crates.io's `markdown = "=1.0.0"`
+    for a baseline. The copy goes once markdown-rs releases a fix (issue 113; PR 197 is the same
+    change, PR 233 another) and gpui-base uses that release.
+  - `vendor/gpui-component` (0.11.0, through gpui-kit, the editor): its syntect highlighter
+    (`src/highlighter/syntect_backend.rs`) runs one background parse of a large text at a time, the
+    newest text after it, instead of one per pause in typing, which piled up on the background
+    threads and held back the Markdown preview (see "Preview timings"). The result of a parse made
+    while the text changed is moved by the edits made since, as the old highlights are. The crate's
+    unit tests cannot be built from the package (they read files of the gpui-kit repository); the
+    change was checked in the app. The copy goes once gpui-kit releases such a fix (its main was
+    unchanged in December 2026); moving to another gpui-kit means vendoring that version again with
+    the change, or dropping it.
 - Testing the UI on Windows from a script: when the desktop is locked, SendInput and screen capture
   are refused, but UI Automation still works. The app exposes its tree (title-bar Close, menu bar,
   menu items, the editor); the app's questions (`prompt.rs`, drawn in the window) and the Print
@@ -366,12 +396,133 @@ show; its screenshot is in the job's artifact).
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
 - Undo and Redo are never grayed out, and Unfold all only when nothing can fold: gpui-base 0.11 keeps
   its undo history and the folded ranges private (`undo_manager`, `display_map`).
+- **Preview timings** (December 2026, Linux sandbox, `--profile fast`, software rendering; a desktop
+  is likely faster). Time from a keystroke to the frame that shows it, with the preview off: 2–7 ms.
+  - Before: the Markdown view was not virtualised and was laid out in full every frame (35 ms at
+    50 KB, 190 ms at 200 KB, 490 ms at 500 KB, 910 ms at 1 MB). The CSV table (2,000 rows) and the
+    JSON tree (5,000 nodes) were parsed and built again every frame: 100–120 ms for CSV from 200 KB
+    to 2 MB, 61 ms for JSON at 200 KB, 168 ms at 1 MB (up to 640 ms).
+  - Now (kept per document, parsed only after an edit, rows drawn only in sight): 3–8 ms for
+    Markdown up to 2 MB, 4–10 ms for CSV up to 2 MB, 4 ms (200 KB) and 17 ms (1.6 MB) for JSON. The
+    table and the tree show up to 50,000 rows / nodes.
+  - Refresh: up to 64 KB at once; a larger text once typing pauses for 300 ms + 1 ms per 2 KB (0.4 s
+    at 200 KB, 0.55 s at 500 KB, 0.8 s at 1 MB, 1.3 s at 2 MB), about as long as the Markdown parse
+    after it now takes. Notepad Pro's 1 ms per 500 bytes (0.7 s, 1.3 s, 2.3 s, 4.5 s) was used
+    while markdown-rs parsed slowly. After a burst of typing (with the vendored `markdown`), the last
+    edit shows after 0.5 s at 200 KB (0.8 s with Notepad Pro's delay), 0.9 s at 500 KB (1.7 s),
+    1.6 s at 1 MB (2.9 s), and 9.6 s at 2 MB (10.5 s) with syntax highlighting on, 2.6 s with it off
+    (before the vendored gpui-component; with it, 1.4 s at 1 MB and 2.8 s at 2 MB).
+  - **The editor's highlighting slowed the preview on large files** (fixed in `vendor/gpui-component`).
+    gpui-component's syntect highlighter (`highlighter/syntect_backend.rs`) parses a text over 64 KB
+    whole, on the shared background threads, 150 ms after an edit. A newer edit cancelled a parse
+    still waiting out those 150 ms, not one already running, and syntect is slow on Markdown: one
+    pass takes 1.9 s at 200 KB, 8.5 s at 1 MB and 16 s at 2 MB (one thread, this sandbox). Typing
+    with gaps over 150 ms started a pass per edit, so they piled up on the threads (4 here), and the
+    preview's work (`prepare`, gpui-base's parse) waited behind them: at 2 MB the preview's text was
+    handed over 8.5 s after the refresh delay. The vendored copy runs one pass at a time, the newest
+    text after it (as `MdView` does). With it, the preview shows an edit made in slow typing after
+    5.1 s at 2 MB instead of 16.9 s (1 MB: 4.0 s instead of 7.3 s), a burst's last edit after 2.8 s
+    instead of 9.6 s. The highlighting itself still needs one whole pass after the last edit (1 MB:
+    10–11 s, 2 MB: 18–19 s, as before); between passes the earlier colours are moved with the edits.
+    Highlighting only around what is visible would be the next step (in gpui-component; see
+    "Possible future enhancements").
+  - Markdown parsing grows faster than the text: first parse 0.1–0.6 s up to 500 KB, 3–4 s at 1 MB,
+    21–25 s at 2 MB (with or without code blocks; `rp_core::markdown::prepare` adds 14 ms at 2 MB).
+    Nearly all of it was the `markdown` crate's (markdown-rs 1.0.0) `to_mdast`, not gpui-base's own
+    work, and only with GitHub tables on: each table cell adds edits to one `EditMap` for the whole
+    document, and `EditMap::add` (`src/util/edit_map.rs`, `add_impl`) scanned all earlier edits for
+    one at the same place, so the time grew with the square of the number of table cells. The
+    vendored copy (`vendor/markdown`) looks the place up in a `BTreeMap`: `to_mdast` alone takes
+    0.47 s at 1 MB and 0.94 s at 2 MB instead of 3–5 s and 21 s, with the same syntax trees.
+    Upstream: markdown-rs issue 113 (open), the same fix in PR 197 (open, not reviewed; alternatives
+    PR 217, PR 233, issue 227); main still scans (December 2026). In the app with the vendored copy:
+    first parse 0.1 s (200 KB), 0.2 s (500 KB), 0.5 s (1 MB), 1.3 s (2 MB) instead of 0.1–0.6 s,
+    3.8 s and 24.6 s; a burst's last edit shows after 0.8 s, 1.7 s, 2.9 s and 10.5 s (5.8 s and 33 s
+    before at 1 and 2 MB), now mostly the refresh delay. gpui-base finishes a parse it has started even when a newer text comes, then
+    throws the result away; so a newer text waits until the running parse lands (`MdView::parsed`),
+    which shows that result instead of nothing (editing 1 MB in bursts with 3 s pauses: 4 updates
+    instead of 3, the last 6.4 s after the last edit instead of 7.5 s).
+  - With syntax highlighting on, the editor's re-highlighting keeps the UI thread busy enough that a
+    finished Markdown parse is shown only when typing pauses, even at 50 KB (with highlighting off,
+    each edit shows about 25–30 ms after it).
+  - The preview's limit is 2 MiB (`preview::MAX_BYTES`; Notepad Pro's is 300,000 characters).
+- Markdown preview details: Obsidian's fold sign (`[!tip]-`) is accepted but the alert is always shown
+  open; a link to another file's `#heading` opens the file without scrolling to the heading; copying a
+  selection from the preview copies the rendered text (footnote numbers, the front matter table).
+- **To do (must-have, owner's decision, December 2026): print the rendered preview.** Printing sends
+  the document's text for every kind (`print_dialog.rs` hands `Document::text` to `rp_core::print`,
+  which lays out lines in the editor font; no syntax colours): a Markdown file prints its source, a
+  CSV its comma-separated lines, a JSON file its text. When the preview is available (Markdown,
+  CSV/TSV, JSON), printing should be able to print what the preview shows: rendered Markdown
+  (headings, lists, tables, code blocks, alerts, pictures), the CSV table, the JSON tree. That needs
+  a page layout of the rendered blocks for the print preview and for `rp_win::print`, and a choice
+  in the Print dialog (the text or the preview).
+- **Possible future enhancements** (not done; ask the owner first):
+  - Task-list checkboxes in the Markdown preview that tick `[ ]` / `[x]` in the source (gpui-base's
+    `on_task_toggle`), as an edit of the document that Undo can take back.
+  - Web pictures and badges (`https://` images) in the Markdown preview. They need an HTTP client in
+    the app (a new dependency of weight) and requests to other servers when a file is opened, which
+    matters for privacy; if added, opt-in and off by default. Today only local and `data:` pictures show.
+  - **Highlighting only the visible part of a large text** (a change to `vendor/gpui-component`'s
+    `syntect_backend.rs`). Today a text over 64 KB is parsed whole after each pause in typing, so its
+    colours are right only 10–11 s (1 MB) or 18–19 s (2 MB of Markdown) after the last edit. syntect
+    parses line by line with a state carried from the top of the file, so it cannot start in the
+    middle; the usual way is to keep the parse state (`ParseState` and `ScopeStack`, both comparable
+    with `==`) every N lines. An edit is then parsed from the checkpoint before it to the end of the
+    visible lines, and stops early once the state at a later checkpoint is the saved one again (the
+    rest keeps its colours); lines further down are parsed when they are scrolled to, or in the
+    background. The editor already asks `InputHighlighter::styles` for the visible lines only, at
+    each paint (gpui-base's `input/base/element.rs`), so the highlighter can learn the visible range
+    from those calls. Measured with syntect 5.3 and two-face (the app's syntaxes), one thread, release
+    build, this sandbox (December 2026), checkpoints every 256 lines:
+
+    | | Markdown 1 MB | Markdown 2 MB | JSON 1.6 MB | Rust 1 MB |
+    | --- | --- | --- | --- | --- |
+    | Lines | 38,612 | 76,870 | 143,188 | 24,440 |
+    | Whole pass (today, after each pause) | 7.9 s | 15.4 s | 0.55 s | 1.95 s |
+    | Time per line | 204 µs | 200 µs | 3.8 µs | 80 µs |
+    | A screen (60 lines) from a checkpoint | 9–13 ms | 13 ms | 0.3 ms | 2–6 ms |
+    | 316 lines (a checkpoint's stretch + a screen) | 61 ms | 62–66 ms | 1.2 ms | 21–26 ms |
+    | Typing a letter: state the same again after | 256 lines, 45–65 ms | 256 lines, 45–51 ms | 256 lines, 1 ms | 256 lines, 18–21 ms |
+    | Checkpoints (whole pass with them) | 151 (7.8 s) | 301 (15.5 s) | 560 (0.6 s) | 96 (1.9 s) |
+
+    So typing in a large Markdown file would be coloured in about 50–65 ms instead of 10–19 s.
+    Keeping the checkpoints costs nothing measurable (the scope stacks were at most 12 deep). An
+    edit that changes everything after it (an unclosed `/*` in Rust, a `"` in JSON) never gets back to
+    the same state: it is parsed to the end of the visible lines (21–44 ms in Rust) and the rest
+    later; in these Markdown files a lone ```` ``` ```` line got back to the same state after 257 lines
+    (in the test files, not proven in general). What stays slow: the first sight of the end of a file
+    right after it opens (Ctrl+End) needs every line before it parsed once, 7.9 s / 15.4 s for
+    Markdown, in the background as today (its colours come when the pass gets there); after that the
+    checkpoints make edits cheap. A jump far below the last parsed line, before the first pass is
+    done, waits for it the same way. Smaller texts (up to 64 KB) are parsed whole at each keystroke
+    and would not change.
+
+    **Where it would go: rustypad's own highlighter, no vendoring needed.** `Document::editor` is
+    gpui-base's `EditorState`, whose public `set_highlighter_factory` installs an app's highlighter;
+    gpui-component only `ensure_highlighter_factory`s its syntect one, which leaves an app's factory in
+    place. What it needs is public too: the `InputHighlighter` trait, `InputEdit`, `FoldRange`,
+    `EditorState::apply_highlighter_fold_candidates`. Costs: `syntect` and `two-face` as direct
+    dependencies at the versions gpui-component already uses (no new crates in the build); about 300
+    lines copied from gpui-component's private code (scope → theme highlight names, style runs, brace
+    folds, language-name lookup; Apache-2.0, so with its licence notice); and a second syntax set in
+    memory, about 22 MB once two languages are used (measured December 2026), because gpui-component's
+    copy is private. gpui-component's would then load only when the Markdown preview colours a code
+    block (`highlight_code`), so both are in memory only then. Doing it in `vendor/gpui-component`
+    instead shares one syntax set and copies nothing, but makes a temporary copy carry a large change
+    through every gpui-kit update. Recommended: rustypad's own highlighter; `vendor/gpui-component`
+    could then go, its fix replaced by the new highlighter.
 - Checked on Windows by the owner (December 2026): spell checking (including the underlines of a
   recovered unsaved file after a restart), Autocorrect (with an entry added to the system's
   `default.acl`), and Velopack updates (0.1.0 → 0.2.0, and ARM64 0.3.0 → 0.4.0 with the vendored
   Velopack and a delta package). Still to check on a real Windows machine: an x64 update on the
   `win-x64` channel (first possible from 0.4.0 to the next release) and the file associations. The
   Linux sandbox has no spell checker: there the settings say "not available".
+- **To check on Windows: right-to-left text in the Markdown preview.** With gpui-base 0.11 short
+  Arabic and Hebrew lines show right-aligned and in the right order (checked on Linux), but a long
+  paragraph that wraps breaks up on Linux (GPUI's Linux text backend, as in the editor). Check long
+  wrapped Arabic/Hebrew paragraphs, headings, lists, tables and alerts on Windows. If they are wrong
+  there too, rustyfiles' DirectLook has its own `rtl_markdown` plug-in (about 1,300 lines) to borrow.
 - Checked on Windows 11 (build 26300, December 2026) with a debug build:
   - **Window material**: Mica, Mica Alt, Acrylic and Solid all show and switch at runtime, active and
     inactive, in the Light and Dark themes. GPUI sets the material's light/dark variant

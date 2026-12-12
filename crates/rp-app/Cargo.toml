@@ -31,6 +31,8 @@ futures = "0.3"
 velopack = "=1.2.161"
 # the CSV / TSV preview
 csv = "1"
+# the Markdown preview's `data:` pictures (already in the build through gpui-base)
+data-url = "0.3"
 # the editor's text (the same version gpui-base uses)
 ropey = "=2.0.0-beta.1"
 
