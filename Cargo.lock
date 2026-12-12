@@ -2188,8 +2188,6 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cdfec0424e4d9d78dcec4b4410e310b43ac1c4ef3efb971cfb63f5855754798b"
 dependencies = [
  "anyhow",
  "core-text",
@@ -4150,8 +4148,6 @@ dependencies = [
 [[package]]
 name = "markdown"
 version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5cab8f2cadc416a82d2e783a1946388b31654d391d1c7d92cc1f03e295b1deb"
 dependencies = [
  "serde",
  "unicode-id",
@@ -5873,6 +5869,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "csv",
+ "data-url",
  "embed-resource",
  "env_logger",
  "futures",

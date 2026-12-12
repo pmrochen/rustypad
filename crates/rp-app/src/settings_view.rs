@@ -878,7 +878,8 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
                 "copy" => (L::Copy, t!("Copy")),
                 "paste" => (L::ClipboardPaste, t!("Paste")),
                 "undo" => (L::Undo2, t!("Undo")),
-                _ => (L::Redo2, t!("Redo")),
+                "redo" => (L::Redo2, t!("Redo")),
+                _ => (L::Eye, t!("Preview")),
             };
             let shown = !s.toolbar_hidden.iter().any(|h| h == key);
             let control = named(label, None, || {

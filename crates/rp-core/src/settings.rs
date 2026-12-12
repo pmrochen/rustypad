@@ -344,8 +344,9 @@ impl Default for Settings {
 /// The default editor font. Windows 11 ships it; elsewhere GPUI falls back to the system monospace.
 pub const DEFAULT_FONT: &str = "Cascadia Mono";
 
-/// The buttons beside the menu, in their order: Settings > Appearance > Toolbar buttons turns each on or off.
-pub const TOOLBAR_BUTTONS: [&str; 5] = ["cut", "copy", "paste", "undo", "redo"];
+/// The menu bar's buttons, in their order (the edit buttons after the menus, Preview on the right beside
+/// Settings): Settings > Appearance > Toolbar buttons turns each on or off.
+pub const TOOLBAR_BUTTONS: [&str; 6] = ["cut", "copy", "paste", "undo", "redo", "preview"];
 
 /// rustypad's line spacing: gpui-component's code editor rows (its `EDITOR_LINE_HEIGHT`).
 pub const LINE_SPACING_DEFAULT: f32 = 1.5;
