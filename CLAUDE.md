@@ -92,7 +92,9 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       menu (a row of icon buttons with their names; Undo and Redo side by side on one row when both
                       names fit in the UI's language, else one above the other; `ctx_menu::NAMED_BUTTONS = false`
                       brings back the look before December 2026, icon-only buttons with Undo and Redo among them;
-                      both looks leave a separator's gap under the buttons' line), the menu bar's File/Edit/View,
+                      both looks leave a separator's gap under the buttons' line; `ctx_menu::WIDEN_TO_FIT`, on since
+                      December 2026, widens the menu when a name would be cut short, every button as wide as the
+                      longest name, up to 600 px; `false` keeps 300 px and ends long names in "…"), the menu bar's File/Edit/View,
                       the status bar's lists and the tab's right-click menu (icon rows, submenus, ticks,
                       scrolling, keys). On
                       Windows each level is a popup window (`MenuLevel`, material from Popup menu
