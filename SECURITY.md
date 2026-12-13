@@ -18,6 +18,12 @@ Please make sure the file that triggers the issue contains no personal or confid
 - Issues triggered by opening files (text and code files, and Markdown, CSV and JSON files shown in the preview):
   arbitrary code execution, memory corruption, reading or writing files outside the app, files that crash the app,
   and the like
+- The updater: how rustypad checks for, downloads and applies updates from this repository's GitHub releases (for
+  example, a way to make it install something other than a rustypad release, or to tamper with an update on the way
+  or on disk)
+- Replace Notepad: the `notepad.exe` redirect (Image File Execution Options), which rustypad writes through a copy of
+  itself started with administrator rights (`--set-notepad-redirect`), and the redirected launches that follow (for
+  example, a way to gain administrator rights through the helper, or to make the redirect start another program)
 
 For issues in components we depend on (such as GPUI), please also notify their authors.
 
