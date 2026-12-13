@@ -37,7 +37,7 @@ Notepad and like rustyfiles**.
 | Editor engine | gpui-component's code editor (`EditorState` / `Editor` from gpui-kit); extend it, don't write a new one |
 | Highlighting | syntect + two-face (gpui-kit feature `syntect`), not tree-sitter |
 | GPUI | latest upstream gpui-kit (0.11, gpui-pre 0.3.14), **not** rustyfiles' gpui-pre-windows fork |
-| UI languages | 16: en, pl-PL, de-DE, fr-FR, es-ES, it-IT, pt-BR, ru-RU, uk-UA, tr-TR, ja-JP, ko-KR, zh-CN, zh-TW, ar, he-IL |
+| UI languages | 21: en, pl-PL, de-DE, fr-FR, es-ES, it-IT, nl-NL, pt-BR, ru-RU, uk-UA, tr-TR, id-ID, vi-VN, th-TH, hi-IN, ja-JP, ko-KR, zh-CN, zh-TW, ar, he-IL (id, nl, vi, th and hi added in December 2026: the languages ibis Office has that rustypad had not) |
 | Replacing Notepad | opt-in, both ways: per-user file associations (HKCU) **and** an IFEO `notepad.exe` redirect (elevated helper); both off by default |
 | rustyfiles companion | same look & settings layout; CLI/single-instance hooks so rustyfiles can use rustypad as its editor; "Open containing folder" opens the folder in rustyfiles when it is installed (`rustyfiles.exe --select <file>`: a new tab, the file selected), else Explorer; same Velopack/update/About setup. No "Match rustyfiles" option: rustypad never reads rustyfiles' settings (removed at the owner's request) |
 | App icon | graphite notepad sheet with orange `</>` brackets, rustyfiles' palette (`#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) |
@@ -166,7 +166,7 @@ a separate single-instance group.
   paragraph explaining what it is for.
 - **UI text**: always `t!("English text")` (or `i18n::tf("… {name} …", &[("name", v)])` for
   placeholders). English is the key. After changing text run `i18n_source.py`, then add the
-  translations to every locale (all 15 are expected to stay at 100%; `i18n_check.py --strict`).
+  translations to every locale (all 20 are expected to stay at 100%; `i18n_check.py --strict`).
   Placeholders must match exactly. Product names (rustypad, rustyfiles, JSON, Mica, Windows) stay.
 - **Settings**: add the field to `rp_core::settings::Settings` with a default (the struct is
   `#[serde(default)]`, unknown/bad keys are dropped by `parse_lenient`); change it only through
@@ -374,7 +374,7 @@ show; its screenshot is in the job's artifact).
 - **Linux port, phase 2** (December 2026, desktop integration), checked on KDE (X11), Cinnamon and
   the XFCE panel:
   - `rp_win::desktop` writes `~/.local/share/applications/rustypad.desktop` (text from
-    `rp_core::desktop_entry`, Comment and the New window action in all 15 languages) and the icon
+    `rp_core::desktop_entry`, Comment and the New window action in all 20 languages) and the icon
     in hicolor (256 px PNG and SVG), on a thread at start. It does this from an AppImage, a release
     build, or with `RUSTYPAD_DESKTOP_ENTRY=1`; debug builds leave the user's menu alone. Exec is
     `$APPIMAGE` when set (the binary sits in the image's mount, gone after it quits).

@@ -83,14 +83,19 @@ pub fn native_name(code: &str) -> &'static str {
         "es-ES" => "Español",
         "fr-FR" => "Français",
         "he-IL" => "עברית",
+        "hi-IN" => "हिन्दी",
+        "id-ID" => "Bahasa Indonesia",
         "it-IT" => "Italiano",
         "ja-JP" => "日本語",
         "ko-KR" => "한국어",
+        "nl-NL" => "Nederlands",
         "pl-PL" => "Polski",
         "pt-BR" => "Português (Brasil)",
         "ru-RU" => "Русский",
+        "th-TH" => "ไทย",
         "tr-TR" => "Türkçe",
         "uk-UA" => "Українська",
+        "vi-VN" => "Tiếng Việt",
         "zh-CN" => "简体中文",
         "zh-TW" => "繁體中文",
         _ => "?",
@@ -183,6 +188,13 @@ mod tests {
         if LOCALES.iter().any(|(c, _)| *c == "zh-TW") {
             assert_eq!(resolve("zh-Hant-HK"), "zh-TW");
             assert_eq!(resolve("zh-Hans"), "zh-CN");
+        }
+    }
+
+    #[test]
+    fn every_locale_has_a_native_name() {
+        for (code, _) in LOCALES {
+            assert_ne!(native_name(code), "?", "{code} needs its name in native_name");
         }
     }
 

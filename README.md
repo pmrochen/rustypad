@@ -48,9 +48,9 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
 - **Replaces Notepad if you want**: register for text and code files (per user), or redirect
   `notepad.exe` itself (needs administrator rights; switch it off at any time).
 - **Updates itself** from GitHub Releases with Velopack (betas are opt-in).
-- **16 languages**: English, Polski, Deutsch, Français, Español, Italiano, Português (Brasil),
-  Русский, Українська, Türkçe, 日本語, 한국어, 简体中文, 繁體中文, العربية, עברית — the right-to-left
-  ones mirror the interface.
+- **21 languages**: English, Polski, Deutsch, Français, Español, Italiano, Nederlands,
+  Português (Brasil), Русский, Українська, Türkçe, Bahasa Indonesia, Tiếng Việt, ไทย, हिन्दी, 日本語,
+  한국어, 简体中文, 繁體中文, العربية, עברית — the right-to-left ones mirror the interface.
 
 ## Install
 
