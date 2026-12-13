@@ -1,6 +1,8 @@
 # CLAUDE.md
 
-Guidance for working on rustypad. Read it before changing anything.
+Guidance for working on rustypad. Read it before changing anything. Everything about the Linux and
+macOS ports (how Linux ships, what is left to build and to check, the macOS plan) is in
+[PORTING.md](PORTING.md): read it too before changing platform code.
 
 ## What rustypad is
 
@@ -45,7 +47,7 @@ Notepad and like rustyfiles**.
 | Defaults | system theme and language; the editor font is the first installed of `ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', 'Ubuntu Mono', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', Consolas, 'Courier New', monospace` (the universal list, as a reference across systems); word wrap on; line numbers on; minimap off; Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only) |
 | Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; code files are checked in comments and strings only. Ports: NSSpellChecker (macOS), Hunspell (Linux) |
 | Versions | below 1.0.0 until the owner decides otherwise (start: 0.1.0) |
-| Platforms | Windows x64 + ARM64; Linux x64 + ARM64 in progress (December 2026): an AppImage through Velopack (channels `linux-x64`, `linux-arm64`) and a tar.gz, built on Ubuntu 22.04 as the oldest base; what is not ported yet is hidden on Linux, not shown disabled. macOS port planned, so keep code portable |
+| Platforms | Windows x64 + ARM64; Linux x64 + ARM64 in progress (beta since 0.6.0-beta.1, December 2026); macOS planned, so keep code portable. What is not ported yet is hidden, not shown disabled. Details: PORTING.md |
 
 Ask the owner before any other major decision (new dependency of weight, changing a decision above,
 removing a feature, changing file formats).
@@ -130,7 +132,8 @@ tools/splash3d   the splash's 3-D logo, as rustyfiles' splash scene (three.js in
                  WebGL): extruded sheets with bevels, the `</>` glowing in slots. After changing the logo:
                  `cd tools/splash3d && npm install && node render.js` (CHROME=path if Chrome is elsewhere),
                  then `cargo run -p make-icon`
-scripts/         i18n_source.py, i18n_check.py, i18n_merge.py
+scripts/         i18n_source.py, i18n_check.py, i18n_merge.py; smoke_linux.sh (CI's start-up check on Linux)
+PORTING.md       the Linux and macOS ports
 ```
 
 Rules: rp-core never depends on GPUI or Windows; rp-win functions compile everywhere (cfg inside
@@ -222,17 +225,14 @@ a separate single-instance group.
    (`vpk`, version pinned to the `velopack` crate), publishes Setup.exe, the portable zip and the
    update packages to the GitHub release. Each architecture is its own Velopack channel (`win-x64`,
    `win-arm64`; x64 was the unnamed `win` channel up to 0.3.0, whose copies don't see later releases).
-   Linux is built at the same time (job `linux`: x64 on `ubuntu-22.04`, ARM64 on `ubuntu-22.04-arm`):
-   an AppImage per architecture (channels `linux-x64`, `linux-arm64`, the only Linux copies that
-   update themselves) and `rustypad-linux-<arch>.tar.gz` (the binary, icons, licence). Job
-   `linux-publish` merges them into the release after the Windows job has made it.
+   Linux x64 and ARM64 are built in the same run (AppImages and tar.gz archives) and added to the
+   release after the Windows job has made it: see PORTING.md.
 4. Installed copies check 30 s after start and every 2 h, download in the background, and apply at
    the next start or via About › Restart and update. Not inside another app's package (see Known gaps).
 
 CI (`.github/workflows/ci.yml`) runs on pushes to main and PRs: fmt, clippy, tests and the
-translation check on Windows, release builds for x64 and ARM64, and on Linux x64 and ARM64 (Ubuntu
-22.04) tests, a release build and a start under Xvfb (`scripts/smoke_linux.sh`: the window must
-show; its screenshot is in the job's artifact).
+translation check on Windows, release builds for x64 and ARM64, and on Linux x64 and ARM64 tests, a
+release build and a start-up check (PORTING.md).
 
 ## Known gaps / next steps
 
@@ -248,8 +248,8 @@ show; its screenshot is in the job's artifact).
   the 1 px system border (removed upstream after 0.3.15, zed PR 66680). The in-window menus remain
   (elsewhere than Windows, and with `RUSTYPAD_POPUP_MENUS=0`); the default is in `ctx_menu::popup_menus`.
 - Per-document right-to-left reading order (Notepad's Ctrl+Right Shift) is not available: the
-  editor aligns RTL paragraphs automatically, and the UI mirrors for Arabic and Hebrew. Long wrapped
-  Arabic/Hebrew lines are misplaced by GPUI's Linux text backend; check the Windows rendering.
+  editor aligns RTL paragraphs automatically, and the UI mirrors for Arabic and Hebrew (on Linux, long
+  wrapped lines are misplaced: PORTING.md; check the Windows rendering).
 - Printing (`print_dialog.rs`) was checked on Windows (December 2026) with Microsoft Print to PDF,
   a Brother colour laser (IPP class driver) and "Print using the system dialog…", which Windows 11
   shows as its modern print dialog. Text prints at the editor's font size (pixels × 0.75 pt) with
@@ -257,8 +257,8 @@ show; its screenshot is in the job's artifact).
   `EDITOR_LINE_HEIGHT`; a button sets Notepad's 130 %), or the font's own line height if taller.
   "Fit to page width" (the default, as in Firefox) shrinks the text so the longest line fits, down
   to half size, then wraps; "Scale" keeps the size and wraps. The header and footer keep the
-  editor's size × 0.85 whatever the scale. Two-sided printing on paper is not checked yet. Off
-  Windows the dialog shows its preview but has no printers (stubs).
+  editor's size × 0.85 whatever the scale. Two-sided printing on paper is not checked yet. Printing
+  elsewhere than Windows: PORTING.md.
 - **Known issue: unsaved text can end up in another app's private storage** (found December 2026, not
   fixed). A program inside an MSIX package (seen with the Claude desktop app) can start rustypad inside
   that package. Windows can then redirect what rustypad writes under `%LOCALAPPDATA%` and `%APPDATA%`
@@ -360,41 +360,8 @@ show; its screenshot is in the job's artifact).
   fields are combo boxes (Expand opens their lists, which take the focus), the page shown in the
   preview is a live region. Static text (a card's
   words, About) is heard through the controls' names and descriptions, not as text of its own.
-- **Linux port, phase 1** (December 2026), checked in the cloud sandbox on GNOME (Wayland, headless
-  gnome-shell), KDE Plasma (X11, and Wayland nested in Xvfb), XFCE and Cinnamon: one copy, files
-  handed over, session restored, dark theme from the settings portal, live switches. The window
-  decorates itself (`WindowDecorations::Client`): rustypad's tab strip is the title bar, with
-  gpui-component's buttons in the desktop's button layout and its resize edges and shadow
-  (`window_border`, in gpui-component's Root). GPUI falls back to the window manager's title bar on
-  X11 without a compositor; then `workspace::title_strip_w` keeps no room for buttons. The X11 icon is
-  `assets/rustypad.png` (`WindowOptions::icon`); Wayland takes it from the .desktop file of app id
-  `rustypad` (phase 2). The accent colour and reduced motion come from the settings portal
-  (`rp_win::system::watch_desktop`, ashpd on a thread of its own); XFCE has no Settings portal, so
-  it stays light with the default accent. Hidden on Linux until ported: Print (`keymap::WINDOWS_ONLY`,
-  `rp_win::print::AVAILABLE`), spelling (Settings and the context menu), window and menu materials,
-  and the Notepad redirect. Phase 3 (release and CI jobs): see Release workflow.
-- **Linux port, phase 2** (December 2026, desktop integration), checked on KDE (X11), Cinnamon and
-  the XFCE panel:
-  - `rp_win::desktop` writes `~/.local/share/applications/rustypad.desktop` (text from
-    `rp_core::desktop_entry`, Comment and the New window action in all 20 languages) and the icon
-    in hicolor (256 px PNG and SVG), on a thread at start. It does this from an AppImage, a release
-    build, or with `RUSTYPAD_DESKTOP_ENTRY=1`; debug builds leave the user's menu alone. Exec is
-    `$APPIMAGE` when set (the binary sits in the image's mount, gone after it quits).
-  - Settings › Files and saving › Desktop: "Open with" adds or removes the entry's `MimeType`
-    line and runs `update-desktop-database` (the file manager then offers to make it the default).
-    `desktop-file-validate` passes.
-  - Open rustypad when you sign in: `$XDG_CONFIG_HOME/autostart/rustypad.desktop`, Exec with
-    `--background`.
-  - Open containing folder: `org.freedesktop.FileManager1.ShowItems` (the file selected; checked
-    with Nemo), else the portal's OpenDirectory, else `xdg-open` on the folder.
-  - Keep running in the background: a StatusNotifierItem through ksni (async-io, blocking API) on
-    its own thread; its picture is the app's PNG as pixmaps. It waits for a watcher that is not
-    there yet (`assume_sni_available`), so a panel starting after rustypad at sign-in still gets
-    the icon (checked). Plain GNOME has no tray without the AppIndicator extension; the process
-    stays all the same and a second launch opens a window. Notifications off Windows are a no-op
-    (nothing calls them yet).
-  - Wayland's window icon comes from that entry (app id `rustypad`), so a copy that writes none (a
-    debug build without `RUSTYPAD_DESKTOP_ENTRY=1`) shows a generic icon there.
+- **Linux and macOS ports**: what is done, how Linux ships, what is left to build and to check on
+  real machines, and the macOS plan are in PORTING.md.
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
 - Undo and Redo are never grayed out, and Unfold all only when nothing can fold: gpui-base 0.11 keeps
   its undo history and the folded ranges private (`undo_manager`, `display_map`).
@@ -518,8 +485,7 @@ show; its screenshot is in the job's artifact).
   recovered unsaved file after a restart), Autocorrect (with an entry added to the system's
   `default.acl`), and Velopack updates (0.1.0 → 0.2.0, and ARM64 0.3.0 → 0.4.0 with the vendored
   Velopack and a delta package). Still to check on a real Windows machine: an x64 update on the
-  `win-x64` channel (first possible from 0.4.0 to the next release) and the file associations. The
-  Linux sandbox has no spell checker: there the settings say "not available".
+  `win-x64` channel (first possible from 0.4.0 to the next release) and the file associations.
 - **To check on Windows: right-to-left text in the Markdown preview.** With gpui-base 0.11 short
   Arabic and Hebrew lines show right-aligned and in the right order (checked on Linux), but a long
   paragraph that wraps breaks up on Linux (GPUI's Linux text backend, as in the editor). Check long
