@@ -1,11 +1,17 @@
-The fonts in this folder are rustyfiles' brand font, Bricolage Grotesque at its 96pt optical size:
-SemiBold for rustypad's wordmark, Bold for the name on the installer splash (as rustyfiles' splash
-sets it at weight 700). tools/make-icon draws them as outlines, so the app never loads them. They are
-used under the SIL Open Font License, Version 1.1, unchanged, from the project's release
-(https://github.com/ateliertriay/bricolage, fonts/otf).
+The fonts in this folder are drawn as outlines by tools/make-icon, so the app never loads them:
+rustyfiles' brand font, Bricolage Grotesque at its 96pt optical size (SemiBold for rustypad's
+wordmark, Bold for the name on the installer splash, as rustyfiles' splash sets it at weight 700),
+and Cascadia Mono, rustypad's default editor font, for the code behind the splash. They are used
+under the SIL Open Font License, Version 1.1, unchanged, from the projects' releases.
 
 BricolageGrotesque96pt-SemiBold.otf, BricolageGrotesque96pt-Bold.otf:
 Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage)
+(version from the project's release, fonts/otf).
+
+CascadiaMono-Regular.otf (version 2407.24, from https://github.com/microsoft/cascadia-code
+releases, otf/static):
+Copyright (c) 2019 - Present, Microsoft Corporation,
+with Reserved Font Name Cascadia Code.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
