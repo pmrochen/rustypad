@@ -14,6 +14,8 @@
 //!   as rustyfiles' splash scene: depth, bevels, the `</>` glowing in its slots), or with
 //!   `cargo run -p make-icon -- --splash-2d` (or while there is no render) the flat logo, its
 //!   `</>` glowing as rustyfiles' bolt.
+//!   With `--splash-falling` the lit letters are sparks that have just dropped onto the code, each
+//!   with a tail dissolving upward, instead of twinkling. The flags can be combined.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -284,12 +286,22 @@ struct CodeBack {
     text: String,
     /// soft ember light around the lit letters, drawn blurred
     glow: String,
-    /// the lit letters, and the brightest ones' flares
+    /// the lit letters
     lit: String,
+    /// the brightest twinkling letters' stars, or the falling sparks' tails (under the letters)
     flares: String,
 }
 
-fn code_back(mono: &Font) -> CodeBack {
+/// How the lit letters sparkle: twinkling where they are (a glow, the brightest with a star), or as
+/// sparks that have just dropped onto the code, each with a tail above it that thins and breaks up
+/// into specks as it goes up (`--splash-falling`).
+#[derive(Clone, Copy, PartialEq)]
+enum Sparks {
+    Twinkle,
+    Falling,
+}
+
+fn code_back(mono: &Font, sparks: Sparks) -> CodeBack {
     const SIZE: f32 = 9.0;
     const LINE: f32 = 14.0;
     const LEFT: f32 = 36.0;
@@ -302,6 +314,13 @@ fn code_back(mono: &Font) -> CodeBack {
     let mut rnd = || {
         seed = seed * 16807 % 2_147_483_647;
         seed as f32 / 2_147_483_647.0
+    };
+    // the specks of the falling sparks' tails come from their own sequence, so that both kinds of
+    // sparks light the same letters
+    let mut speck_seed: u64 = 5;
+    let mut speck = || {
+        speck_seed = speck_seed * 48271 % 2_147_483_647;
+        speck_seed as f32 / 2_147_483_647.0
     };
     let (mut text, mut glow, mut lit, mut flares) = (String::new(), String::new(), String::new(), String::new());
     for (row, line) in SPLASH_CODE.lines().enumerate() {
@@ -331,14 +350,43 @@ fn code_back(mono: &Font) -> CodeBack {
                 );
                 let fill = if strength > 0.5 { "#fff0dc" } else { "#ffc58f" };
                 let _ = write!(lit, "<path fill=\"{fill}\" fill-opacity=\"{:.2}\" d=\"{d}\"/>", 0.4 + 0.6 * strength);
-                if strength > 0.7 {
+                if sparks == Sparks::Falling {
+                    // the tail: a soft ember streak and a thin bright one in it, both narrowing and
+                    // fading to nothing upward, then specks scattered over its upper part and past
+                    // its end, fainter higher up; and a hot point where the spark landed
+                    let len = 6.0 + 40.0 * strength;
+                    let top = cy - len;
+                    let taper = |w: f32| format!("M{:.2} {cy:.1}L{:.2} {cy:.1}L{cx:.2} {top:.1}Z", cx - w / 2.0, cx + w / 2.0);
+                    let _ = write!(
+                        flares,
+                        "<path d=\"{}\" fill=\"url(#sp-tail-glow)\" fill-opacity=\"{:.2}\" filter=\"url(#sp-tail-blur)\"/>\
+                         <path d=\"{}\" fill=\"url(#sp-tail)\" fill-opacity=\"{:.2}\"/>\
+                         <circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{:.1}\" fill=\"#ffb070\" fill-opacity=\"{:.2}\" filter=\"url(#sp-tail-blur)\"/>",
+                        taper(4.5 + 2.0 * strength),
+                        0.35 + 0.65 * strength,
+                        taper(1.4 + 1.2 * strength),
+                        0.55 + 0.45 * strength,
+                        2.0 + 2.0 * strength,
+                        0.3 + 0.6 * strength
+                    );
+                    for _ in 0..(3.0 + 9.0 * strength) as usize {
+                        let up = 0.45 + 0.85 * speck();
+                        let (sx, sy) = (cx + (speck() - 0.5) * (1.0 + 4.0 * up), cy - len * up);
+                        let _ = write!(
+                            flares,
+                            "<circle cx=\"{sx:.1}\" cy=\"{sy:.1}\" r=\"{:.2}\" fill=\"#ffc890\" fill-opacity=\"{:.2}\"/>",
+                            0.4 + 0.35 * speck(),
+                            (1.45 - up).clamp(0.1, 0.8) * (0.45 + 0.55 * strength)
+                        );
+                    }
+                } else if strength > 0.7 {
                     // a thin four-pointed star, its sides curving in to the letter's middle
                     let r = 4.0 + 8.0 * strength;
                     let (l, t, rt, b) = (cx - r, cy - r, cx + r, cy + r);
                     let q = format!("C{cx:.1} {cy:.1} {cx:.1} {cy:.1}");
                     let _ = write!(
                         flares,
-                        "<path fill-opacity=\"{:.2}\" d=\"M{l:.1} {cy:.1}{q} {cx:.1} {t:.1}{q} {rt:.1} {cy:.1}{q} {cx:.1} {b:.1}{q} {l:.1} {cy:.1}Z\"/>",
+                        "<path fill=\"#fff4e6\" fill-opacity=\"{:.2}\" filter=\"url(#sp-flare)\" d=\"M{l:.1} {cy:.1}{q} {cx:.1} {t:.1}{q} {rt:.1} {cy:.1}{q} {cx:.1} {b:.1}{q} {l:.1} {cy:.1}Z\"/>",
                         0.55 + 0.45 * strength
                     );
                 }
@@ -375,7 +423,7 @@ struct Splash {
 
 /// `flat`: the flat logo, which has an ember glow drawn behind it; the 3-D render brings its own
 /// (its bloom), and with both the background around the logo was lit far more than rustyfiles'.
-fn splash(font: &Font, bold: &Font, mono: &Font, logo: &str, flat: bool) -> Splash {
+fn splash(font: &Font, bold: &Font, mono: &Font, logo: &str, flat: bool, sparks: Sparks) -> Splash {
     const W: f32 = 520.0;
     const H: f32 = 300.0;
     const LOGO_X: f32 = 150.0;
@@ -390,7 +438,7 @@ fn splash(font: &Font, bold: &Font, mono: &Font, logo: &str, flat: bool) -> Spla
     let baseline = (top + LOGO_PX * CODE_CENTRE_Y + font.x_height(NAME_PX) / 2.0).round();
     let (name, _) = bold.name(NAME_PX, NAME_X, baseline, -1.0 / NAME_PX, INK, INK);
     let (halo, _) = bold.name(NAME_PX, NAME_X, baseline, -1.0 / NAME_PX, "#000", "#000");
-    let code = code_back(mono);
+    let code = code_back(mono, sparks);
 
     // the glowing `</>`, in the logo's 1024 square: halos from the widest and faintest to the core
     let strokes = code_group(body);
@@ -428,6 +476,9 @@ fn splash(font: &Font, bold: &Font, mono: &Font, logo: &str, flat: bool) -> Spla
     <radialGradient id="sp-glow" cx="{LOGO_X}" cy="{LOGO_Y}" r="150" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="{EMBER}" stop-opacity="0.3"/><stop offset="1" stop-color="{EMBER}" stop-opacity="0"/></radialGradient>
     <filter id="sp-light" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="3"/></filter>
     <filter id="sp-flare" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="0.3"/></filter>
+    <filter id="sp-tail-blur" x="-150%" y="-20%" width="400%" height="140%"><feGaussianBlur stdDeviation="1.1"/></filter>
+    <linearGradient id="sp-tail" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffe6c4"/><stop offset="0.3" stop-color="#ffb070" stop-opacity="0.55"/><stop offset="1" stop-color="{EMBER}" stop-opacity="0"/></linearGradient>
+    <linearGradient id="sp-tail-glow" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="{EMBER}" stop-opacity="0.8"/><stop offset="0.5" stop-color="{EMBER}" stop-opacity="0.25"/><stop offset="1" stop-color="{EMBER}" stop-opacity="0"/></linearGradient>
     <filter id="sp-halo" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="8"/></filter>
   </defs>
   {content}
@@ -440,7 +491,7 @@ fn splash(font: &Font, bold: &Font, mono: &Font, logo: &str, flat: bool) -> Spla
             r##"<rect width="{W}" height="{H}" fill="#000"/>
   {text}{glow_behind}
   <g fill="{EMBER}" filter="url(#sp-light)">{glow}</g>
-  <g fill="#fff4e6" filter="url(#sp-flare)">{flares}</g>
+  {flares}
   <g>{lit}</g>"##,
             text = code.text,
             glow = code.glow,
@@ -517,7 +568,8 @@ fn main() {
     let flat = !rendered || std::env::args().any(|a| a == "--splash-2d");
     let mono_data = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts/CascadiaMono-Regular.otf")).expect("font");
     let mono = Font { face: rustybuzz::Face::from_slice(&mono_data, 0).expect("parse font") };
-    let splash = splash(&font, &bold, &mono, &big, flat);
+    let sparks = if std::env::args().any(|a| a == "--splash-falling") { Sparks::Falling } else { Sparks::Twinkle };
+    let splash = splash(&font, &bold, &mono, &big, flat, sparks);
     let mut pixmap = resvg::tiny_skia::Pixmap::new(520, 300).expect("pixmap");
     draw(&splash.back, &mut pixmap);
     if flat {

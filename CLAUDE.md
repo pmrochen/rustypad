@@ -125,7 +125,8 @@ tools/make-icon  renders the SVGs into rustypad.ico, rustypad.png and splash.png
                  (the logo beside the name, as rustyfiles': Bricolage Grotesque 96pt SemiBold as outlines,
                  "rusty" #f2f0ec / #1b1a1f, "pad" #ff6a1a; the splash's name in Bold and one colour, on a
                  background of dim Rust code (from rp_core::text_ops, in Cascadia Mono) with sparkling
-                 letters instead of rustyfiles' dots and ribbon; the fonts are in tools/make-icon/fonts,
+                 letters instead of rustyfiles' dots and ribbon (`-- --splash-falling`: the letters as
+                 sparks that have dropped down, tails dissolving upward); the fonts are in tools/make-icon/fonts,
                  OFL). The splash's logo is the 3-D render in
                  tools/make-icon/splash; `cargo run -p make-icon -- --splash-2d` puts the flat logo instead
                  (its `</>` glowing as rustyfiles' bolt). The choice is not remembered: a run without the
