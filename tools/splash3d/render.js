@@ -1,8 +1,10 @@
 // Renders the installer splash's 3-D logo (scene.html) into tools/make-icon/splash/: logo-3d.png
 // (the lit logo with its bloom, on black) and logo-3d-mask.png (white where the logo is), both
 // 1040 × 600, the splash at twice its size. Then `cargo run -p make-icon` puts them on the splash.
+// With --banner it renders the README banner's: banner-3d.png and banner-3d-mask.png, 2560 × 600,
+// the logo where and as big as make-icon's banner has it (BANNER below, the same as there).
 //
-//     cd tools/splash3d && npm install && node render.js
+//     cd tools/splash3d && npm install && node render.js && node render.js --banner
 //
 // Needs Node and Chrome (or Chromium): set CHROME to its path when it is not in the usual place.
 // WebGL runs in software (SwiftShader), so no graphics card is needed and the result is the same
@@ -24,6 +26,14 @@ const files = {
   "/logo.svg": path.join(root, "crates", "rp-app", "assets", "rustypad.svg"),
 };
 const types = { ".html": "text/html", ".js": "text/javascript", ".svg": "image/svg+xml" };
+
+// the banner: its width, the logo's middle and how much bigger the logo is than on the splash
+// (tools/make-icon's BANNER, in the splash's pixels)
+const BANNER = { w: 1280, x: 428, y: 146, zoom: 1.25 };
+const banner = process.argv.includes("--banner");
+const prefix = banner ? "banner-3d" : "logo-3d";
+const query = banner ? `?${new URLSearchParams(BANNER)}` : "";
+const size = banner ? `${BANNER.w * 2},600` : "1040,600";
 
 function chrome() {
   if (process.env.CHROME) return process.env.CHROME;
@@ -51,7 +61,7 @@ const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
-      const name = { "/logo": "logo-3d.png", "/mask": "logo-3d-mask.png" }[url.pathname];
+      const name = { "/logo": `${prefix}.png`, "/mask": `${prefix}-mask.png` }[url.pathname];
       if (name) {
         fs.writeFileSync(path.join(out, name), Buffer.from(body.split(",")[1], "base64"));
         console.log("wrote", path.join(out, name));
@@ -82,8 +92,8 @@ server.listen(0, "127.0.0.1", () => {
   const { port } = server.address();
   const args = [
     "--headless=new", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
-    "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--window-size=1040,600",
-    `http://127.0.0.1:${port}/`,
+    "--enable-unsafe-swiftshader", "--use-angle=swiftshader", `--window-size=${size}`,
+    `http://127.0.0.1:${port}/${query}`,
   ];
   // (Chrome refuses to run as root without it, as in containers)
   if (process.platform === "linux") args.unshift("--no-sandbox");
