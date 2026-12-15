@@ -182,6 +182,9 @@ pub struct Settings {
     pub tabs_fit_names: bool,
     pub animations: AnimPref,
     pub compact_window: bool,
+    /// The buttons on top of the editor's right-click menu as small icons, with Undo and Redo among
+    /// them; off, each button shows its name and Undo and Redo get a row of their own.
+    pub compact_context_menu: bool,
     pub smooth_scroll: bool,
     pub status_bar: bool,
     /// The Notepad menu (File, Edit, View) under the tabs.
@@ -280,6 +283,7 @@ impl Default for Settings {
             tabs_fit_names: false,
             animations: AnimPref::System,
             compact_window: false,
+            compact_context_menu: true,
             smooth_scroll: true,
             status_bar: true,
             menu_bar: true,

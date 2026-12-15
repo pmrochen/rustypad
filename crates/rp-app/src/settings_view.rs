@@ -878,6 +878,13 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
     ));
     v.push(card!(
         p,
+        L::MouseRight,
+        t!("Compact context menu toolbar"),
+        Some(t!("The buttons at the top of the right-click menu show icons only, with Undo and Redo among them. When off, each button shows its name.")),
+        sw("compact-menu", p, s.compact_context_menu, |s, v| s.compact_context_menu = v),
+    ));
+    v.push(card!(
+        p,
         L::Menu,
         t!("Menu bar"),
         Some(t!("File, Edit and View under the tabs, as in Notepad.")),
