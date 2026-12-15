@@ -1,7 +1,8 @@
-//! The Settings page (a tab, as in rustyfiles): the list of pages on the left, one page of cards
-//! on the right. Every card is one setting: icon, title, a line that says what it does, and its
-//! control (a switch, a list, buttons). The options rustypad shares with rustyfiles look and read
-//! the same as there. The search box finds settings on every page and shows them with their controls.
+//! The Settings page: the list of pages on the left, one page of cards on the right. Every card is
+//! one setting: icon, title, a line that says what it does, and its control (a switch, a list,
+//! buttons). The options rustypad shares with rustyfiles look and read the same as there. The search
+//! box finds settings on every page and shows them with their controls. It opens in a pop-up over the
+//! window, which is dimmed as under the Print dialog (`AS_POPUP`), or as a tab as in rustyfiles.
 
 use std::collections::HashSet;
 
@@ -117,6 +118,19 @@ const PAGES: &[(Page, L, &str, &str)] = &[
     (Page::Advanced, L::Wrench, "Advanced", "advanced"),
     (Page::About, L::Info, "About", "about"),
 ];
+
+/// Settings opens in a pop-up over the dimmed window, with a close button in its corner. `false`
+/// brings back the earlier look: Settings as a tab beside the documents, as in rustyfiles.
+pub const AS_POPUP: bool = true;
+/// How much the window under the pop-up is dimmed (the Print dialog's veil, rustyfiles' value).
+const POPUP_VEIL: f32 = 0.35;
+/// Room around the pop-up inside the window (as around the Print dialog).
+const POPUP_OUTER: f32 = 24.;
+const POPUP_MAX_W: f32 = 1240.;
+/// The pop-up's room between its edge and the list of pages (the Print dialog's 20 px beside its
+/// options; the tab keeps 12 px). The list is as much wider, so its entries keep their width.
+const POPUP_NAV_EDGE: f32 = 20.;
+const NAV_PAD: f32 = 12.;
 
 const NAV_W: f32 = 232.0;
 const NAV_STRIP_W: f32 = 60.0;
@@ -1934,6 +1948,11 @@ fn matches(row: &Row, query: &str) -> bool {
 // ---------------------------------------------------------------- the page
 
 pub fn render(p: &Palette, scroll: &ScrollHandle, window: &mut Window, cx: &mut App) -> AnyElement {
+    render_page(p, scroll, false, window, cx)
+}
+
+/// The page, in a tab or in the pop-up (`in_popup`: more room at the window's side of the list).
+fn render_page(p: &Palette, scroll: &ScrollHandle, in_popup: bool, window: &mut Window, cx: &mut App) -> AnyElement {
     let page = current_page(cx);
     let s = cfg::get(cx).clone();
     let search = match ui(cx).search.clone() {
@@ -1956,16 +1975,18 @@ pub fn render(p: &Palette, scroll: &ScrollHandle, window: &mut Window, cx: &mut 
     let query = search.read(cx).value().trim().to_string();
     let pane_w = f32::from(window.viewport_size().width);
     let strip = pane_w < NAV_STRIP_BELOW;
+    let edge = if in_popup { POPUP_NAV_EDGE } else { NAV_PAD };
     let mut nav = v_flex()
         .id("settings-nav")
         // (for screen readers a list of tabs, one per page)
         .role(Role::TabList)
         .aria_label(t!("Settings"))
-        .w(px(if strip { NAV_STRIP_W } else { NAV_W }))
+        .w(px(if strip { NAV_STRIP_W } else { NAV_W } + edge - NAV_PAD))
         .flex_shrink_0()
         .h_full()
         .overflow_y_scroll()
         .px_3()
+        .map(|d| if crate::i18n::rtl() { d.pr(px(edge)) } else { d.pl(px(edge)) })
         .pt_5()
         .gap_0p5();
     if !strip {
@@ -2078,5 +2099,96 @@ pub fn render(p: &Palette, scroll: &ScrollHandle, window: &mut Window, cx: &mut 
                 ),
             ),
         )
+        .into_any_element()
+}
+
+/// The Settings page in a pop-up over the window (`AS_POPUP`), the window dimmed under it as under
+/// the Print dialog. The page inside is the tab's, unchanged; the pop-up adds only a close button in
+/// its corner. Escape closes it too.
+pub fn popup(
+    p: &Palette,
+    scroll: &ScrollHandle,
+    focus: &FocusHandle,
+    window: &mut Window,
+    cx: &mut Context<crate::workspace::Workspace>,
+) -> AnyElement {
+    use crate::workspace::OnPress as _;
+    let viewport = window.viewport_size();
+    let w = (f32::from(viewport.width) - 2. * POPUP_OUTER).clamp(320., POPUP_MAX_W);
+    let h = (f32::from(viewport.height) - 2. * POPUP_OUTER).max(300.);
+    let close = div()
+        .id("settings-close")
+        .role(Role::Button)
+        .aria_label(t!("Close"))
+        .aria_keyshortcuts("Escape")
+        .absolute()
+        .top_2()
+        .size(px(32.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(theme::RADIUS_SM)
+        .text_color(p.text_secondary)
+        .hover(|st| st.bg(p.hover).text_color(p.text))
+        .cursor_pointer()
+        .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Close")).build(w, cx))
+        .child(Icon::new(L::X).size(px(16.)))
+        .on_press(cx, |ws, window, cx| ws.close_settings(window, cx));
+    let close = if crate::i18n::rtl() { close.left_2() } else { close.right_2() };
+    // The window's colour is see-through over a material (Mica); over the veil the pop-up takes the
+    // colour of a window without one (Windows 11's plain window colour), so its page looks as in a tab.
+    let bg: Hsla = if p.window_bg.a >= 1. {
+        p.window_bg
+    } else if p.dark {
+        rgb(0x202020).into()
+    } else {
+        rgb(0xF3F3F3).into()
+    };
+    let card = div()
+        .id("settings-card")
+        .relative()
+        .w(px(w))
+        .h(px(h))
+        .rounded(theme::RADIUS)
+        .bg(bg)
+        .border_1()
+        .border_color(p.border)
+        .shadow_lg()
+        .overflow_hidden()
+        .text_color(p.text)
+        .occlude()
+        .child(render_page(p, scroll, true, window, cx))
+        .child(close);
+    div()
+        .id("settings-layer")
+        .role(Role::Dialog)
+        .aria_label(t!("Settings"))
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(hsla(0., 0., 0., POPUP_VEIL))
+        .occlude()
+        .track_focus(focus)
+        .key_context("SettingsPopup")
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        // (bindings come first: an open list or the shortcut being recorded takes its Escape itself)
+        .on_key_down(cx.listener(|ws, ev: &KeyDownEvent, window, cx| {
+            if ev.keystroke.key == "escape" && !ev.keystroke.modifiers.modified() {
+                cx.stop_propagation();
+                ws.close_settings(window, cx);
+            }
+        }))
+        .child(if theme::animate(cx) {
+            card.with_animation(
+                "settings-in",
+                Animation::new(std::time::Duration::from_millis(160)).with_easing(ease_out_quint()),
+                |el, t| el.opacity(t).mt(px(10. * (1. - t))),
+            )
+            .into_any_element()
+        } else {
+            card.into_any_element()
+        })
         .into_any_element()
 }

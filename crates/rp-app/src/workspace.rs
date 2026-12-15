@@ -109,6 +109,10 @@ pub struct Workspace {
     pub title_w: f32,
     autosave_serial: u64,
     pub settings_scroll: ScrollHandle,
+    /// Settings is open in its pop-up over the window (`settings_view::AS_POPUP`).
+    settings_open: bool,
+    /// The pop-up's focus, which keeps the keyboard out of the editor under it.
+    settings_focus: FocusHandle,
     pub palette_view: Option<Entity<crate::palette::Palette>>,
     /// The print dialog, over the window while it is open.
     pub print_view: Option<Entity<crate::print_dialog::PrintDialog>>,
@@ -167,6 +171,8 @@ impl Workspace {
             title_w: 1000.,
             autosave_serial: 0,
             settings_scroll: ScrollHandle::new(),
+            settings_open: false,
+            settings_focus: cx.focus_handle(),
             palette_view: None,
             print_view: None,
             find: cx.new(|cx| crate::find_bar::FindBar::new(window, cx)),
@@ -254,6 +260,11 @@ impl Workspace {
     }
 
     pub fn focus_active(&self, window: &mut Window, cx: &mut App) {
+        // the keyboard stays in the Settings pop-up while it is open (tabs can change under it)
+        if self.settings_open {
+            window.focus(&self.settings_focus, cx);
+            return;
+        }
         match self.tabs.get(self.active).map(|t| &t.kind) {
             Some(TabKind::Doc(d)) => {
                 let ed = d.read(cx).editor.clone();
@@ -264,11 +275,24 @@ impl Workspace {
     }
 
     pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::settings_view::AS_POPUP {
+            self.settings_open = true;
+            self.focus_active(window, cx);
+            cx.notify();
+            return;
+        }
         if let Some(ix) = self.tabs.iter().position(|t| matches!(t.kind, TabKind::Settings)) {
             self.activate(ix, window, cx);
             return;
         }
         self.insert_tab(Tab { kind: TabKind::Settings }, true, window, cx);
+    }
+
+    /// Closes the Settings pop-up, the keyboard going back to the active tab.
+    pub fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings_open = false;
+        self.focus_active(window, cx);
+        cx.notify();
     }
 
     /// Closes a tab, asking about unsaved changes first.
@@ -1467,6 +1491,8 @@ impl Render for Workspace {
             .when(s.menu_bar, |d| d.child(crate::menus::menu_bar(&p, self, cx)))
             .child(div().flex_1().min_h_0().w_full().child(body))
             .when(s.status_bar && on_doc, |d| d.child(crate::status_bar::render(&p, self, cx)))
+            // the Settings pop-up dims the window under it, as the print dialog does
+            .when(self.settings_open, |d| d.child(crate::settings_view::popup(&p, &self.settings_scroll, &self.settings_focus, window, cx)))
             .children(self.palette_view.clone())
             // the print dialog dims the window under it
             .children(self.print_view.clone())

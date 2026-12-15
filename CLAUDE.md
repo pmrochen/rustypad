@@ -113,7 +113,9 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       menu; status_bar.rs; palette.rs (Ctrl+Shift+P). An item that would do nothing now is
                       grayed out (`DocState`, read when a menu opens); long lists (Language, Encoding) have
                       section headings (`Item::Label`, sections from rp_core::language / encoding)
-  src/settings_view.rs  the Settings page (cards, rustyfiles style) incl. keyboard shortcut editor
+  src/settings_view.rs  the Settings page (cards, rustyfiles style) incl. keyboard shortcut editor; shown in a
+                      pop-up over the dimmed window (as the Print dialog: close X, Escape) since December
+                      2026, or as a tab with `settings_view::AS_POPUP = false`
   src/settings.rs     settings global: get / update (saves + applies) / update_quiet
   src/theme.rs        Palette (rustyfiles' Fluent values), backdrop, gpui-component theme sync
   src/i18n.rs         t!() / tf(), locale loading, RTL
