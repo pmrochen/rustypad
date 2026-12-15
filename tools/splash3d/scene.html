@@ -10,6 +10,12 @@
   render.js serves this page and saves the two pictures it posts: the logo (with bloom, on black)
   and its mask (white where the logo is), 1040 × 600, the splash at twice its size. make-icon puts
   them on the splash's background.
+
+  With ?w=…&x=…&y=…&zoom=… (render.js --banner) it renders the README's banner instead: w × 300
+  pixels (at twice that), the logo `zoom` times as big with its middle at (x, y). The camera sees
+  the same scene as for the splash, only through a window of a frame `zoom` times as big, so the
+  logo looks exactly as on the splash, only bigger, and its bloom is not cut off at the splash's
+  edges.
 -->
 <head>
 <meta charset="utf-8">
@@ -31,6 +37,11 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 const SCALE = 2;
 const W = 520, H = 300;                              // the splash, in pixels
 const LOGO_X = 150, LOGO_Y = 146, LOGO_PX = 172;     // the logo's square: centre and size (make-icon's)
+// the picture drawn: the splash, or the banner's window onto the splash's frame made `zoom` times as big
+const q = new URLSearchParams(location.search);
+const ZOOM = Number(q.get("zoom") || 1);
+const CW = Number(q.get("w") || W), CH = H;
+const VIEW_X = LOGO_X * ZOOM - Number(q.get("x") || LOGO_X), VIEW_Y = LOGO_Y * ZOOM - Number(q.get("y") || LOGO_Y);
 
 // the logo's shapes, read from its SVG (a 1024 square, y down)
 const doc = new DOMParser().parseFromString(await (await fetch("/logo.svg")).text(), "image/svg+xml");
@@ -91,7 +102,7 @@ function strokeOutline(pts, r) {
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(1);
-renderer.setSize(W * SCALE, H * SCALE, false);
+renderer.setSize(CW * SCALE, CH * SCALE, false);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 document.body.appendChild(renderer.domElement);
@@ -105,6 +116,7 @@ scene.environmentIntensity = 0.2;
 const camZ = 4200;
 const camera = new THREE.PerspectiveCamera(30, W / H, 100, 20000);
 camera.position.set(0, 0, camZ);
+camera.setViewOffset(W * ZOOM * SCALE, H * ZOOM * SCALE, VIEW_X * SCALE, VIEW_Y * SCALE, CW * SCALE, CH * SCALE);
 const wpp = (2 * camZ * Math.tan(THREE.MathUtils.degToRad(15))) / H; // world units per pixel at z = 0
 
 const extrude = (shapes, depth, bevel, segments = 6) => {
@@ -187,12 +199,12 @@ for (const c of strokeCentres) {
 }
 const spill = new THREE.PointLight(0xff6a1a, 2.4, 620, 2); spill.position.set(codeCentre.x, codeCentre.y, 220); pivot.add(spill);
 
-const target = new THREE.WebGLRenderTarget(W * SCALE, H * SCALE, { type: THREE.HalfFloatType, samples: 4 });
+const target = new THREE.WebGLRenderTarget(CW * SCALE, CH * SCALE, { type: THREE.HalfFloatType, samples: 4 });
 const composer = new EffectComposer(renderer, target);
 composer.setPixelRatio(1);
-composer.setSize(W * SCALE, H * SCALE);
+composer.setSize(CW * SCALE, CH * SCALE);
 composer.addPass(new RenderPass(scene, camera));
-composer.addPass(new UnrealBloomPass(new THREE.Vector2(W * SCALE, H * SCALE), 0.55, 0.35, 0.92));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(CW * SCALE, CH * SCALE), 0.55, 0.35, 0.92));
 composer.addPass(new OutputPass());
 
 const post = (name, url) => fetch(`/${name}`, { method: "POST", body: url });

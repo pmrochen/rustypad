@@ -7,7 +7,7 @@
 //!   the same font, colours, sizes and spacing). The letters are outlines from Bricolage Grotesque
 //!   96pt SemiBold (`fonts/`, SIL OFL 1.1), so the files need no font to show. The first has the
 //!   ink for dark backgrounds (`#f2f0ec`), the second for light ones (`#1b1a1f`, rustyfiles' About
-//!   page on a light theme). The About page and the README show them;
+//!   page on a light theme). The About page shows them;
 //! * `splash.png`, the Velopack installer's splash: the logo and the name placed as on
 //!   rustyfiles' splash (520 × 300, the name in one colour and in Bold), drawn still, on a dark
 //!   background of rustypad's own Rust code in Cascadia Mono with letters sparkling. The logo is the 3-D render in `splash/` (made by tools/splash3d
@@ -16,6 +16,9 @@
 //!   `</>` glowing as rustyfiles' bolt.
 //!   With `--splash-falling` the lit letters are sparks that have just dropped onto the code, each
 //!   with a tail dissolving upward, instead of twinkling. The flags can be combined.
+//! * `rustypad-banner.png`, the README's banner: the splash made as wide as the page (1280 × 300,
+//!   drawn at twice that), the logo 1.25 times and the name 1.9 times as big, with the same flags.
+//!   Its 3-D logo is its own render (`node render.js --banner`), sharp at that size.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -413,7 +416,7 @@ fn code_group(body: &str) -> &str {
 /// orange halos of growing width spilling past the strokes and over the sheet's edge, and the
 /// sheet's face lit around them.
 ///
-/// It comes in three layers, each a whole 520 × 300 picture: what is behind the logo, the logo
+/// It comes in three layers, each a whole picture (520 × 300 for the splash): what is behind the logo, the logo
 /// (drawn flat; the 3-D splash puts tools/splash3d's render in its place) and the name in front.
 struct Splash {
     back: String,
@@ -421,23 +424,41 @@ struct Splash {
     front: String,
 }
 
+/// Where things are on the picture, in its pixels (it is 300 tall): its width, the logo's middle
+/// and size, the name's left edge and size.
+#[derive(Clone, Copy)]
+struct Layout {
+    w: f32,
+    logo_x: f32,
+    logo_y: f32,
+    logo_px: f32,
+    name_x: f32,
+    name_px: f32,
+}
+
+/// The splash: rustyfiles' places and sizes.
+const SPLASH: Layout = Layout { w: 520.0, logo_x: 150.0, logo_y: 146.0, logo_px: 172.0, name_x: 268.0, name_px: 50.0 };
+
+/// The README's banner: the splash made as wide as the page, the logo 1.25 times as big and the name
+/// 1.9 times, the name as far from the logo as on the splash for the logo's size. The two together
+/// are centred: from the 3-D logo's left edge (x 334) to the name's right edge (x 946), measured on
+/// the picture; the code behind them stays where it is. tools/splash3d/render.js has the logo's
+/// place and size too (its BANNER).
+const BANNER: Layout =
+    Layout { w: 1280.0, logo_x: 428.0, logo_y: 146.0, logo_px: 172.0 * 1.25, name_x: 428.0 + (268.0 - 150.0) * 1.25, name_px: 50.0 * 1.9 };
+
 /// `flat`: the flat logo, which has an ember glow drawn behind it; the 3-D render brings its own
 /// (its bloom), and with both the background around the logo was lit far more than rustyfiles'.
-fn splash(font: &Font, bold: &Font, mono: &Font, logo: &str, flat: bool, sparks: Sparks) -> Splash {
-    const W: f32 = 520.0;
+fn splash(font: &Font, bold: &Font, mono: &Font, logo: &str, flat: bool, sparks: Sparks, at: &Layout) -> Splash {
     const H: f32 = 300.0;
-    const LOGO_X: f32 = 150.0;
-    const LOGO_Y: f32 = 146.0;
-    const LOGO_PX: f32 = 172.0;
-    const NAME_X: f32 = 268.0;
-    const NAME_PX: f32 = 50.0;
+    let Layout { w, logo_x, logo_y, logo_px, name_x, name_px } = *at;
     let (body, view) = logo_body(logo);
-    let (top, left) = (LOGO_Y - LOGO_PX / 2.0, LOGO_X - LOGO_PX / 2.0);
+    let (top, left) = (logo_y - logo_px / 2.0, logo_x - logo_px / 2.0);
     // rustyfiles' splash sets the name 1 px tight; its baseline follows the wordmark's rule (the
     // x-height of the wordmark's font, so that the name sits where it did in SemiBold)
-    let baseline = (top + LOGO_PX * CODE_CENTRE_Y + font.x_height(NAME_PX) / 2.0).round();
-    let (name, _) = bold.name(NAME_PX, NAME_X, baseline, -1.0 / NAME_PX, INK, INK);
-    let (halo, _) = bold.name(NAME_PX, NAME_X, baseline, -1.0 / NAME_PX, "#000", "#000");
+    let baseline = (top + logo_px * CODE_CENTRE_Y + font.x_height(name_px) / 2.0).round();
+    let (name, _) = bold.name(name_px, name_x, baseline, -1.0 / name_px, INK, INK);
+    let (halo, _) = bold.name(name_px, name_x, baseline, -1.0 / name_px, "#000", "#000");
     let code = code_back(mono, sparks);
 
     // the glowing `</>`, in the logo's 1024 square: halos from the widest and faintest to the core
@@ -471,24 +492,26 @@ fn splash(font: &Font, bold: &Font, mono: &Font, logo: &str, flat: bool, sparks:
     );
     let layer = |content: String| {
         format!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}">
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {H}">
   <defs>
-    <radialGradient id="sp-glow" cx="{LOGO_X}" cy="{LOGO_Y}" r="150" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="{EMBER}" stop-opacity="0.3"/><stop offset="1" stop-color="{EMBER}" stop-opacity="0"/></radialGradient>
+    <radialGradient id="sp-glow" cx="{logo_x}" cy="{logo_y}" r="{glow_r}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="{EMBER}" stop-opacity="0.3"/><stop offset="1" stop-color="{EMBER}" stop-opacity="0"/></radialGradient>
     <filter id="sp-light" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="3"/></filter>
     <filter id="sp-flare" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="0.3"/></filter>
     <filter id="sp-tail-blur" x="-150%" y="-20%" width="400%" height="140%"><feGaussianBlur stdDeviation="1.1"/></filter>
     <linearGradient id="sp-tail" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffe6c4"/><stop offset="0.3" stop-color="#ffb070" stop-opacity="0.55"/><stop offset="1" stop-color="{EMBER}" stop-opacity="0"/></linearGradient>
     <linearGradient id="sp-tail-glow" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="{EMBER}" stop-opacity="0.8"/><stop offset="0.5" stop-color="{EMBER}" stop-opacity="0.25"/><stop offset="1" stop-color="{EMBER}" stop-opacity="0"/></linearGradient>
-    <filter id="sp-halo" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="sp-halo" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="{halo_blur}"/></filter>
   </defs>
   {content}
-</svg>"##
+</svg>"##,
+            glow_r = 150.0 * logo_px / 172.0,
+            halo_blur = 8.0 * name_px / 50.0
         )
     };
-    let glow_behind = if flat { format!("\n  <rect width=\"{W}\" height=\"{H}\" fill=\"url(#sp-glow)\"/>") } else { String::new() };
+    let glow_behind = if flat { format!("\n  <rect width=\"{w}\" height=\"{H}\" fill=\"url(#sp-glow)\"/>") } else { String::new() };
     Splash {
         back: layer(format!(
-            r##"<rect width="{W}" height="{H}" fill="#000"/>
+            r##"<rect width="{w}" height="{H}" fill="#000"/>
   {text}{glow_behind}
   <g fill="{EMBER}" filter="url(#sp-light)">{glow}</g>
   {flares}
@@ -499,7 +522,7 @@ fn splash(font: &Font, bold: &Font, mono: &Font, logo: &str, flat: bool, sparks:
             flares = code.flares
         )),
         logo: layer(format!(
-            r##"<svg x="{left}" y="{top}" width="{LOGO_PX}" height="{LOGO_PX}" viewBox="{view}" overflow="visible">{lit}</svg>"##
+            r##"<svg x="{left}" y="{top}" width="{logo_px}" height="{logo_px}" viewBox="{view}" overflow="visible">{lit}</svg>"##
         )),
         front: layer(format!(
             r##"<g filter="url(#sp-halo)" opacity="0.95">{halo}{halo}{halo}</g>
@@ -508,30 +531,49 @@ fn splash(font: &Font, bold: &Font, mono: &Font, logo: &str, flat: bool, sparks:
     }
 }
 
-/// Draws an SVG layer over the pixmap.
-fn draw(svg: &str, pixmap: &mut resvg::tiny_skia::Pixmap) {
+/// Draws an SVG layer over the pixmap, `scale` pixels to a unit.
+fn draw(svg: &str, pixmap: &mut resvg::tiny_skia::Pixmap, scale: f32) {
     let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).expect("splash svg");
-    resvg::render(&tree, resvg::tiny_skia::Transform::identity(), &mut pixmap.as_mut());
+    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
 }
 
 /// Puts tools/splash3d's render of the logo on the background: the render (the logo and its
 /// bloom on black, which only adds light) plus the background where the mask says the logo is not.
-/// Both pictures are the splash at twice its size.
-fn put_3d_logo(pixmap: &mut resvg::tiny_skia::Pixmap, dir: &Path) {
-    let load = |name: &str| {
-        let img = image::open(dir.join(name))
-            .unwrap_or_else(|e| panic!("{name}: {e} (render it with tools/splash3d, or pass --splash-2d)"))
+/// The pictures (`{name}.png` and `{name}-mask.png`) are the picture at twice its size.
+fn put_3d_logo(pixmap: &mut resvg::tiny_skia::Pixmap, dir: &Path, name: &str) {
+    let (w, h) = (pixmap.width(), pixmap.height());
+    let load = |file: String| {
+        let img = image::open(dir.join(&file))
+            .unwrap_or_else(|e| panic!("{file}: {e} (render it with tools/splash3d, or pass --splash-2d)"))
             .to_rgb8();
-        image::imageops::resize(&img, pixmap.width(), pixmap.height(), image::imageops::FilterType::Lanczos3)
+        if img.dimensions() == (w, h) { img } else { image::imageops::resize(&img, w, h, image::imageops::FilterType::Lanczos3) }
     };
-    let (logo, mask) = (load("logo-3d.png"), load("logo-3d-mask.png"));
+    let (logo, mask) = (load(format!("{name}.png")), load(format!("{name}-mask.png")));
     for (i, px) in pixmap.data_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let (x, y) = (i as u32 % logo.width(), i as u32 / logo.width());
+        let (x, y) = (i as u32 % w, i as u32 / w);
         let (l, m) = (logo.get_pixel(x, y).0, mask.get_pixel(x, y).0[0] as f32 / 255.0);
         for c in 0..3 {
             px[c] = (l[c] as f32 + px[c] as f32 * (1.0 - m)).round().min(255.0) as u8;
         }
         px[3] = 255;
+    }
+}
+
+/// Rounds the picture's corners (`r` pixels), leaving them transparent, for the README.
+fn round_corners(pixmap: &mut resvg::tiny_skia::Pixmap, r: f32) {
+    let (w, h) = (pixmap.width() as f32, pixmap.height() as f32);
+    let width = pixmap.width();
+    for (i, px) in pixmap.data_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (x, y) = ((i as u32 % width) as f32 + 0.5, (i as u32 / width) as f32 + 0.5);
+        // the distance into the corner's quarter circle, if the pixel is in a corner square
+        let (cx, cy) = (x.clamp(r, w - r), y.clamp(r, h - r));
+        let cover = (r + 0.5 - ((x - cx).powi(2) + (y - cy).powi(2)).sqrt()).clamp(0.0, 1.0);
+        if cover < 1.0 {
+            // premultiplied: every channel goes down with the alpha
+            for c in px.iter_mut() {
+                *c = (*c as f32 * cover).round() as u8;
+            }
+        }
     }
 }
 
@@ -558,29 +600,40 @@ fn main() {
 
     let bold_data = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts/BricolageGrotesque96pt-Bold.otf")).expect("font");
     let bold = Font { face: rustybuzz::Face::from_slice(&bold_data, 0).expect("parse font") };
-    // the logo on the splash: the 3-D render (tools/splash3d), or flat with --splash-2d or while
-    // there is no render yet
-    let renders = Path::new(env!("CARGO_MANIFEST_DIR")).join("splash");
-    let rendered = renders.join("logo-3d.png").exists() && renders.join("logo-3d-mask.png").exists();
-    if !rendered {
-        eprintln!("note: no 3-D logo in {} (tools/splash3d renders it): the splash gets the flat one", renders.display());
-    }
-    let flat = !rendered || std::env::args().any(|a| a == "--splash-2d");
     let mono_data = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts/CascadiaMono-Regular.otf")).expect("font");
     let mono = Font { face: rustybuzz::Face::from_slice(&mono_data, 0).expect("parse font") };
     let sparks = if std::env::args().any(|a| a == "--splash-falling") { Sparks::Falling } else { Sparks::Twinkle };
-    let splash = splash(&font, &bold, &mono, &big, flat, sparks);
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(520, 300).expect("pixmap");
-    draw(&splash.back, &mut pixmap);
-    if flat {
-        draw(&splash.logo, &mut pixmap);
-    } else {
-        put_3d_logo(&mut pixmap, &renders);
-    }
-    draw(&splash.front, &mut pixmap);
-    pixmap.save_png(dir.join("splash.png")).expect("splash");
+    let flat_asked = std::env::args().any(|a| a == "--splash-2d");
+    // the logo: the 3-D render (tools/splash3d), or flat with --splash-2d or while there is no
+    // render yet; `scale` pixels to a unit, `render` the 3-D pictures' name
+    let renders = Path::new(env!("CARGO_MANIFEST_DIR")).join("splash");
+    let picture = |at: &Layout, scale: f32, render: &str| {
+        let rendered = renders.join(format!("{render}.png")).exists() && renders.join(format!("{render}-mask.png")).exists();
+        if !rendered && !flat_asked {
+            eprintln!("note: no {render}.png in {} (tools/splash3d renders it): the flat logo instead", renders.display());
+        }
+        let flat = flat_asked || !rendered;
+        let layers = splash(&font, &bold, &mono, &big, flat, sparks, at);
+        let mut pixmap = resvg::tiny_skia::Pixmap::new((at.w * scale) as u32, (300.0 * scale) as u32).expect("pixmap");
+        draw(&layers.back, &mut pixmap, scale);
+        if flat {
+            draw(&layers.logo, &mut pixmap, scale);
+        } else {
+            put_3d_logo(&mut pixmap, &renders, render);
+        }
+        draw(&layers.front, &mut pixmap, scale);
+        (pixmap, flat)
+    };
+    let (splash, flat) = picture(&SPLASH, 1.0, "logo-3d");
+    splash.save_png(dir.join("splash.png")).expect("splash");
+
+    // the README's banner, drawn at twice its size for sharp screens, the corners rounded as
+    // GitHub's boxes are
+    let (mut banner, _) = picture(&BANNER, 2.0, "banner-3d");
+    round_corners(&mut banner, 24.0);
+    banner.save_png(dir.join("rustypad-banner.png")).expect("banner");
     println!(
-        "wrote rustypad.ico, rustypad.png, rustypad-wordmark(-on-light).svg and splash.png ({}) in {}",
+        "wrote rustypad.ico, rustypad.png, rustypad-wordmark(-on-light).svg, splash.png and rustypad-banner.png ({}) in {}",
         if flat { "2-D logo" } else { "3-D logo" },
         dir.display()
     );
