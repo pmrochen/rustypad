@@ -305,7 +305,9 @@ release build and a start-up check (PORTING.md).
   - `vendor/velopack` (1.2.161, the same copy as rustyfiles'): update checks trust the Windows
     certificate store (ureq's platform verifier), so they work behind proxies and company networks
     that add their own root certificate (rustyfiles issue 121). A delta's download progress is
-    passed on instead of 0 % until it arrives. Moving to a newer Velopack means vendoring it again
+    passed on instead of 0 % until it arrives. On Linux, UpdateNix runs from a copy outside the
+    AppImage's mount, so that the old version's mount can go (PORTING.md, "Self-update"; rustypad's
+    change only). Moving to a newer Velopack means vendoring it again
     with the same changes, keeping `VPK_VERSION` in `release.yml` in step.
   - `vendor/accesskit_windows` (0.34.0, through gpui-pre-windows 0.3.14), two changes. 1)
     `keyboard_shortcut` and `access_key` reach UIA's AcceleratorKey and AccessKey properties, which

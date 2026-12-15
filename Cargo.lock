@@ -5948,6 +5948,7 @@ dependencies = [
  "futures",
  "image",
  "ksni",
+ "libc",
  "log",
  "parking_lot",
  "raw-window-handle",
