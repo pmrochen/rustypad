@@ -28,6 +28,9 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 # protocols are in the build through GPUI, with the same features)
 wayland-client = { version = "0.31", features = ["system", "dlopen"] }
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+# inherited descriptors (an AppImage's mount and its keepalive pipe) made close-on-exec (desktop.rs;
+# already in the build)
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 # the tray thread's queue

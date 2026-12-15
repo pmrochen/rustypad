@@ -697,9 +697,33 @@ impl UpdateManager {
         }
 
         let update_path = self.inner.locator.get_update_path();
+        // rustypad: on Linux, a copy of UpdateNix outside the AppImage's mount (see `updater_outside_mount`)
+        #[cfg(target_os = "linux")]
+        let update_path = updater_outside_mount(&update_path, &self.inner.locator.get_packages_dir())?;
         crate::process::run_process(&update_path, args, update_path.parent(), false, None)?;
         Ok(())
     }
+}
+
+/// rustypad: UpdateNix is inside the AppImage's mount, which lasts only while a process holds the read end of the
+/// AppImage runtime's keepalive pipe. Upstream, UpdateNix inherits it from the app and passes it on to the updated app,
+/// so the old version's runtime and mount stayed for as long as the new version ran (and one more after each update);
+/// and the updated app inherited UpdateNix's working folder, inside the old mount. rustypad does not pass that pipe on
+/// (`rp_win::desktop::release_appimage_mounts`), so UpdateNix runs from a copy beside the packages instead
+/// (`/var/tmp/velopack/<id>/updater/usr/bin`: it finds its `sq.version` beside it and needs `/usr/bin/` in its path).
+#[cfg(target_os = "linux")]
+fn updater_outside_mount(update_path: &Path, packages_dir: &Path) -> Result<PathBuf, Error> {
+    let from = update_path.parent().unwrap_or(Path::new("/"));
+    let to = packages_dir.parent().unwrap_or(packages_dir).join("updater").join("usr").join("bin");
+    std::fs::create_dir_all(&to)?;
+    for name in ["UpdateNix", "sq.version"] {
+        // a copy beside it first, then renamed: an UpdateNix still running keeps its old file
+        let temp = to.join(format!("{name}.new"));
+        std::fs::copy(from.join(name), &temp)?;
+        std::fs::rename(&temp, to.join(name))?;
+    }
+    info!("UpdateNix copied to {}", to.display());
+    Ok(to.join("UpdateNix"))
 }
 
 /// Converts a local manifest and path into a VelopackAsset.

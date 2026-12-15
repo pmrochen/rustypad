@@ -45,6 +45,8 @@ pub struct OpenPath(pub String);
 
 pub fn main() {
     init_logging();
+    // before anything starts another process (Velopack's updater at start-up included)
+    rp_win::desktop::release_appimage_mounts();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // the elevated helper of "Replace Notepad": write the registry value and leave
     let set_prefix = format!("{}=", rp_win::notepad::SET_ARG);

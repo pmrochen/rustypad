@@ -132,6 +132,28 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
   only the rebuilt, empty `mimeinfo.cache` was left. A default the user set for a file type in
   `mimeapps.list` stays there, naming an entry that is gone, which the desktops skip. A tar.gz copy
   has no such button: its menu entry hides itself (`TryExec`) once the folder is deleted.
+- **Self-update** (checked in the sandbox, December 2026). The released 0.6.0-beta.1 AppImage updated
+  itself to 0.7.0-beta.1 through About ("Check for updates", the full package, as a first update has
+  no base for a delta; "Restart and update"): UpdateNix replaced the AppImage in place and started
+  it again. A copy marked 0.6.9 also found and downloaded 0.7.0-beta.1 by itself, 30 s after start
+  (no copy with `RUSTYPAD_CONFIG_DIR` set checks: `installer::spawn_checks`), and one with a
+  package in Velopack's folder applied it at start-up. UpdateNix logs "Failed to show progress
+  dialog: NoBackendAvailable" where no dialog tool is installed; the update goes on.
+  The update left the old version's AppImage runtime and mount behind for as long as the new
+  version ran (and one more after each update). The AppImage runtime serves its mount until no
+  process holds the read end of a keepalive pipe it gives the app (the app also gets a handle on the
+  mount, fd 1023). Both were inherited by every process the app started; UpdateNix, which runs from
+  inside the mount, kept the mount alive with them while it worked, then passed them on to the new
+  version and its runtime. And UpdateNix works in its own folder, `<mount>/usr/bin`, which the new
+  version inherited as its working folder. Now `rp_win::desktop::release_appimage_mounts`, first
+  thing at start-up, marks inherited descriptors close-on-exec (rustypad hands none to the programs
+  it starts) and moves a restarted app (`VELOPACK_RESTART`) or one working in another AppImage's
+  mount to the home folder; the vendored Velopack runs a copy of UpdateNix (with its `sq.version`)
+  from `/var/tmp/velopack/rustypad/updater/usr/bin`, outside the mount, which "Remove rustypad"
+  deletes with the rest of that folder. Checked with test AppImages: updates at start-up and through
+  "Restart and update" leave one runtime and one mount, the app in the home folder. An update from
+  0.7.0 or earlier to a fixed version still leaves the old runtime until that run quits (the old
+  updater passed its pipe on to the new runtime), once.
 
 ### Testing in the cloud sandbox
 
@@ -141,7 +163,11 @@ its own D-Bus session (`dbus-launch`), `XDG_CONFIG_HOME` / `XDG_DATA_HOME` and
 `kwin_x11 --replace` (Plasma's panel was not installed), XFCE as `xfce4-panel`, Cinnamon as
 `cinnamon --replace` with `xapp-sn-watcher` for the tray, and Nemo for FileManager1. Driven with
 `xdotool`, screenshots with `import -window root`. An AppImage runs without FUSE with
-`APPIMAGE_EXTRACT_AND_RUN=1`. Packages installed with apt are gone after a container restart.
+`APPIMAGE_EXTRACT_AND_RUN=1`; the sandbox also has `/dev/fuse`, so AppImages run mounted as on a
+desktop. Test AppImages for updates: `--appimage-extract` a release, change the binary and the
+version in `usr/bin/sq.version`, pack it again with appimagetool; a package for a start-up update is
+the release's `.nupkg` (a zip) with `lib/app/rustypad.AppImage` replaced, put in
+`/var/tmp/velopack/rustypad/packages`. Packages installed with apt are gone after a container restart.
 
 ### Yet to be built
 
@@ -169,7 +195,7 @@ Everything so far ran in the sandbox: virtual displays and software rendering on
 - The AppImage on a fresh Ubuntu: some systems need `libfuse2` for AppImages; not checked for
   Velopack's.
 - The ARM64 AppImage: built and published, never run.
-- A Linux self-update: possible for the first time from 0.6.0-beta.1 to the next release.
+- A Linux self-update on a desktop (checked in the sandbox only, see "Self-update").
 - The tray in KDE Plasma's own panel and in GNOME with the AppIndicator extension (checked in
   Cinnamon and the XFCE panel only).
 - AppImageLauncher, if installed, may add a second menu entry beside rustypad's own.

@@ -74,6 +74,23 @@ pub fn appimage() -> Option<PathBuf> {
     std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file())
 }
 
+/// Linux: lets go of AppImage mounts that this process would keep alive for others, so that their
+/// runtimes can unmount them and end. Call it first thing at start-up, before any other process is
+/// started. After a self-update the old version's runtime and mount stayed for as long as the new
+/// version ran (December 2026). An AppImage's runtime serves its mount until no process holds the
+/// read end of a pipe it gives the app (and it also gives the app a handle on the mount, fd 1023);
+/// both were inherited by every process the app started, Velopack's updater among them, which
+/// passed the old ones on to the restarted app. So descriptors this process inherited are no
+/// longer passed on (rustypad hands none to the programs it starts; Rust's own are close-on-exec
+/// already), and the vendored Velopack runs the updater from a copy outside the mount. The updater
+/// works in its own folder, which the restarted app inherits as its working folder (inside the old
+/// mount when the old version is 0.7.0 or earlier): a restarted app, or one working in another
+/// AppImage's mount, works in the home folder instead.
+pub fn release_appimage_mounts() {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    imp::release_appimage_mounts();
+}
+
 /// Removes what an AppImage of rustypad put on this computer: the menu entry (and with it "Open
 /// with"), its icons, the start at sign-in, the updates Velopack downloaded and its log, and the
 /// AppImage itself. The settings, the session and the copies of unsaved text stay, as Windows'
@@ -172,6 +189,37 @@ pub(crate) mod imp {
 
     /// The package id the release gives Velopack (`vpk pack -u rustypad` in release.yml).
     const VELOPACK_ID: &str = "rustypad";
+
+    /// The AppImage mount a path is in: the folder named `.mount_…` (the AppImage runtime makes
+    /// `$TMPDIR/.mount_<name><random>`) that holds it.
+    fn appimage_mount(path: &Path) -> Option<PathBuf> {
+        path.ancestors().find(|a| a.file_name().is_some_and(|n| n.to_string_lossy().starts_with(".mount_"))).map(Path::to_path_buf)
+    }
+
+    pub fn release_appimage_mounts() {
+        let ours = std::env::var_os("APPDIR").map(PathBuf::from);
+        let restarted = std::env::var_os("VELOPACK_RESTART").is_some();
+        if let Ok(cwd) = std::env::current_dir()
+            && (restarted || appimage_mount(&cwd).is_some_and(|mount| ours.as_ref() != Some(&mount)))
+            && let Some(home) = std::env::var_os("HOME")
+        {
+            log::info!("leaving {} for the home folder", cwd.display());
+            if let Err(e) = std::env::set_current_dir(&home) {
+                log::warn!("could not leave {}: {e}", cwd.display());
+            }
+        }
+        let Ok(fds) = std::fs::read_dir("/proc/self/fd") else { return };
+        let fds: Vec<i32> = fds.flatten().filter_map(|e| e.file_name().to_str()?.parse().ok()).filter(|&fd| fd >= 3).collect();
+        for fd in fds {
+            // SAFETY: fcntl on a descriptor number only reads or changes its flags; the one
+            // read_dir used is closed by now and gives EBADF, which is ignored.
+            let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+            if flags >= 0 && flags & libc::FD_CLOEXEC == 0 {
+                unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) };
+                log::debug!("fd {fd} is no longer passed on");
+            }
+        }
+    }
 
     pub fn remove_appimage() -> anyhow::Result<()> {
         // the start at sign-in first: it names the AppImage
