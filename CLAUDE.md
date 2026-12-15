@@ -123,8 +123,9 @@ vendor/          temporary patched copies of crates.io crates (velopack, accessk
                  gpui-component), see each
                  VENDORED.md and "Vendored crates" below
 tools/make-icon  renders the SVGs into rustypad.ico, rustypad.png, splash.png and the README's banner
-                 (rustypad-banner.png: the splash made 1280 × 300, drawn at 2×, the logo and the name in
-                 the middle, the code in two panes, rounded corners), and writes the wordmark
+                 (rustypad-banner.png: the splash made 1280 × 300, drawn at 2×, the logo 1.25 and the name
+                 1.9 times as big, rounded corners; its 3-D logo is banner-3d.png from
+                 `node render.js --banner`), and writes the wordmark
                  (the logo beside the name, as rustyfiles': Bricolage Grotesque 96pt SemiBold as outlines,
                  "rusty" #f2f0ec / #1b1a1f, "pad" #ff6a1a; the splash's name in Bold and one colour, on a
                  background of dim Rust code (from rp_core::text_ops, in Cascadia Mono) with sparkling
@@ -136,8 +137,8 @@ tools/make-icon  renders the SVGs into rustypad.ico, rustypad.png, splash.png an
                  flag puts the 3-D logo back, so to keep the flat splash, pass the flag every time
 tools/splash3d   the splash's 3-D logo, as rustyfiles' splash scene (three.js in headless Chrome, software
                  WebGL): extruded sheets with bevels, the `</>` glowing in slots. After changing the logo:
-                 `cd tools/splash3d && npm install && node render.js` (CHROME=path if Chrome is elsewhere),
-                 then `cargo run -p make-icon`
+                 `cd tools/splash3d && npm install && node render.js && node render.js --banner`
+                 (CHROME=path if Chrome is elsewhere), then `cargo run -p make-icon`
 scripts/         i18n_source.py, i18n_check.py, i18n_merge.py; smoke_linux.sh (CI's start-up check on Linux)
 PORTING.md       the Linux and macOS ports
 ```
@@ -156,7 +157,7 @@ cargo fmt --all                             # rustfmt.toml: max_width 140
 cargo build --profile fast -p rp-app        # optimized without LTO, for quick perf checks
 cargo run -p make-icon                      # after editing assets/rustypad*.svg (icon, wordmark, 3-D splash)
 cargo run -p make-icon -- --splash-2d       # the same, with the flat logo on the splash instead of the 3-D one
-cd tools/splash3d && npm install && node render.js   # redraw the splash's 3-D logo (Node + Chrome), then make-icon
+cd tools/splash3d && npm install && node render.js && node render.js --banner   # redraw the 3-D logo (Node + Chrome), then make-icon
 python3 scripts/i18n_source.py              # after adding/changing UI strings
 python3 scripts/i18n_check.py [--strict]    # translation coverage and placeholder check
 ```

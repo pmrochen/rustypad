@@ -17,8 +17,8 @@
 //!   With `--splash-falling` the lit letters are sparks that have just dropped onto the code, each
 //!   with a tail dissolving upward, instead of twinkling. The flags can be combined.
 //! * `rustypad-banner.png`, the README's banner: the splash made as wide as the page (1280 × 300,
-//!   drawn at twice that), the logo and the name in the middle, the code in two panes behind them,
-//!   with the same flags.
+//!   drawn at twice that), the logo 1.25 times and the name 1.9 times as big, with the same flags.
+//!   Its 3-D logo is its own render (`node render.js --banner`), sharp at that size.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -198,48 +198,6 @@ pub fn delete_lines(text: &str, sel: Range<usize>) -> Edit {
 /// The first line's number in the gutter (where it is in text_ops.rs).
 const SPLASH_CODE_LINE: usize = 17;
 
-/// The README banner's second pane: the code a little further down text_ops.rs.
-const BANNER_CODE: &str = r##"/// Moves the selected lines one line up (`up`) or down; `None` at the top / bottom.
-pub fn move_lines(text: &str, sel: Range<usize>, up: bool) -> Option<Edit> {
-    let span = line_span(text, &sel);
-    let block = &text[span.clone()];
-    if up {
-        if span.start == 0 {
-            return None;
-        }
-        let prev_start = text[..span.start - 1].rfind('\n').map_or(0, |i| i + 1);
-        let prev = &text[prev_start..span.start - 1];
-        let shift = prev.len() + 1;
-        Some(Edit { range: prev_start..span.end, replacement: format!("{block}\n{prev}"), selection: sel.start - shift..sel.end - shift })
-    } else {
-        if span.end >= text.len() {
-            return None;
-        }
-        let next_end = text[span.end + 1..].find('\n').map_or(text.len(), |i| span.end + 1 + i);
-        let next = &text[span.end + 1..next_end];
-        let shift = next.len() + 1;
-        Some(Edit { range: span.start..next_end, replacement: format!("{next}\n{block}"), selection: sel.start + shift..sel.end + shift })
-    }
-}
-
-/// Comments the selected lines out with `prefix` ("//", "#"), or back in when all of them
-/// already are. Blank lines are left alone. With no line comment the block delimiters wrap
-/// the lines.
-pub fn toggle_comment(text: &str, sel: Range<usize>, prefix: &str, block: (&str, &str)) -> Option<Edit> {
-    let span = line_span(text, &sel);
-    let lines: Vec<&str> = text[span.clone()].split('\n').collect();
-    if prefix.is_empty() {"##;
-const BANNER_CODE_LINE: usize = 51;
-
-/// A column of code, as an editor pane: its left edge and width (the code is cut off at its right
-/// edge), its lines and the first one's number.
-struct Pane {
-    x: f32,
-    w: f32,
-    code: &'static str,
-    first_line: usize,
-}
-
 /// What a piece of code is, for its colour.
 #[derive(Clone, Copy, PartialEq)]
 enum Token {
@@ -346,7 +304,7 @@ enum Sparks {
     Falling,
 }
 
-fn code_back(mono: &Font, sparks: Sparks, panes: &[Pane]) -> CodeBack {
+fn code_back(mono: &Font, sparks: Sparks) -> CodeBack {
     const SIZE: f32 = 9.0;
     const LINE: f32 = 14.0;
     const LEFT: f32 = 36.0;
@@ -368,93 +326,74 @@ fn code_back(mono: &Font, sparks: Sparks, panes: &[Pane]) -> CodeBack {
         speck_seed as f32 / 2_147_483_647.0
     };
     let (mut text, mut glow, mut lit, mut flares) = (String::new(), String::new(), String::new(), String::new());
-    for (n, pane) in panes.iter().enumerate() {
-        // each pane's code is cut off at its right edge (the last one's by the picture's); the next
-        // pane has a thin line on its left
-        let open = if n + 1 < panes.len() {
-            let _ = write!(text, "<clipPath id=\"sp-pane{n}\"><rect x=\"{}\" width=\"{}\" height=\"10000\"/></clipPath>", pane.x, pane.w);
-            format!("<g clip-path=\"url(#sp-pane{n})\">")
-        } else {
-            "<g>".to_string()
-        };
-        if n > 0 {
-            let _ = write!(text, "<rect x=\"{:.1}\" width=\"1\" height=\"10000\" fill=\"#1c1c1f\"/>", pane.x - 0.5);
-        }
-        for part in [&mut text, &mut glow, &mut lit, &mut flares] {
-            part.push_str(&open);
-        }
-        for (row, line) in pane.code.lines().enumerate() {
-            let baseline = TOP + row as f32 * LINE;
-            let number = (pane.first_line + row).to_string();
-            let (d, _) = mono.shape(&number, SIZE, pane.x + LEFT - 10.0 - number.len() as f32 * advance, baseline, 0.0);
-            let _ = write!(text, "<path fill=\"#2a2a2e\" d=\"{d}\"/>");
-            for (col, piece, kind) in tokens(line) {
-                let x = pane.x + LEFT + col as f32 * advance;
-                let (d, _) = mono.shape(&piece, SIZE, x, baseline, 0.0);
-                let (fill, opacity) = kind.paint();
-                let _ = write!(text, "<path fill=\"{fill}\" fill-opacity=\"{opacity}\" d=\"{d}\"/>");
-                // now and then a letter of it sparkles: mostly faintly, a few strongly
-                for (k, c) in piece.chars().enumerate() {
-                    if c.is_whitespace() || rnd() > 0.08 {
-                        continue;
-                    }
-                    let strength = rnd().powf(1.6);
-                    let cx = x + (k as f32 + 0.5) * advance;
-                    let cy = baseline - SIZE * 0.36;
-                    let (d, _) = mono.shape(&c.to_string(), SIZE, x + k as f32 * advance, baseline, 0.0);
+    for (row, line) in SPLASH_CODE.lines().enumerate() {
+        let baseline = TOP + row as f32 * LINE;
+        let number = (SPLASH_CODE_LINE + row).to_string();
+        let (d, _) = mono.shape(&number, SIZE, LEFT - 10.0 - number.len() as f32 * advance, baseline, 0.0);
+        let _ = write!(text, "<path fill=\"#2a2a2e\" d=\"{d}\"/>");
+        for (col, piece, kind) in tokens(line) {
+            let x = LEFT + col as f32 * advance;
+            let (d, _) = mono.shape(&piece, SIZE, x, baseline, 0.0);
+            let (fill, opacity) = kind.paint();
+            let _ = write!(text, "<path fill=\"{fill}\" fill-opacity=\"{opacity}\" d=\"{d}\"/>");
+            // now and then a letter of it sparkles: mostly faintly, a few strongly
+            for (k, c) in piece.chars().enumerate() {
+                if c.is_whitespace() || rnd() > 0.08 {
+                    continue;
+                }
+                let strength = rnd().powf(1.6);
+                let cx = x + (k as f32 + 0.5) * advance;
+                let cy = baseline - SIZE * 0.36;
+                let (d, _) = mono.shape(&c.to_string(), SIZE, x + k as f32 * advance, baseline, 0.0);
+                let _ = write!(
+                    glow,
+                    "<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{:.1}\" fill-opacity=\"{:.2}\"/>",
+                    3.0 + 3.5 * strength,
+                    0.2 + 0.6 * strength
+                );
+                let fill = if strength > 0.5 { "#fff0dc" } else { "#ffc58f" };
+                let _ = write!(lit, "<path fill=\"{fill}\" fill-opacity=\"{:.2}\" d=\"{d}\"/>", 0.4 + 0.6 * strength);
+                if sparks == Sparks::Falling {
+                    // the tail: a soft ember streak and a thin bright one in it, both narrowing and
+                    // fading to nothing upward, then specks scattered over its upper part and past
+                    // its end, fainter higher up; and a hot point where the spark landed
+                    let len = 6.0 + 40.0 * strength;
+                    let top = cy - len;
+                    let taper = |w: f32| format!("M{:.2} {cy:.1}L{:.2} {cy:.1}L{cx:.2} {top:.1}Z", cx - w / 2.0, cx + w / 2.0);
                     let _ = write!(
-                        glow,
-                        "<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{:.1}\" fill-opacity=\"{:.2}\"/>",
-                        3.0 + 3.5 * strength,
-                        0.2 + 0.6 * strength
-                    );
-                    let fill = if strength > 0.5 { "#fff0dc" } else { "#ffc58f" };
-                    let _ = write!(lit, "<path fill=\"{fill}\" fill-opacity=\"{:.2}\" d=\"{d}\"/>", 0.4 + 0.6 * strength);
-                    if sparks == Sparks::Falling {
-                        // the tail: a soft ember streak and a thin bright one in it, both narrowing and
-                        // fading to nothing upward, then specks scattered over its upper part and past
-                        // its end, fainter higher up; and a hot point where the spark landed
-                        let len = 6.0 + 40.0 * strength;
-                        let top = cy - len;
-                        let taper = |w: f32| format!("M{:.2} {cy:.1}L{:.2} {cy:.1}L{cx:.2} {top:.1}Z", cx - w / 2.0, cx + w / 2.0);
-                        let _ = write!(
-                            flares,
-                            "<path d=\"{}\" fill=\"url(#sp-tail-glow)\" fill-opacity=\"{:.2}\" filter=\"url(#sp-tail-blur)\"/>\
+                        flares,
+                        "<path d=\"{}\" fill=\"url(#sp-tail-glow)\" fill-opacity=\"{:.2}\" filter=\"url(#sp-tail-blur)\"/>\
                          <path d=\"{}\" fill=\"url(#sp-tail)\" fill-opacity=\"{:.2}\"/>\
                          <circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{:.1}\" fill=\"#ffb070\" fill-opacity=\"{:.2}\" filter=\"url(#sp-tail-blur)\"/>",
-                            taper(4.5 + 2.0 * strength),
-                            0.35 + 0.65 * strength,
-                            taper(1.4 + 1.2 * strength),
-                            0.55 + 0.45 * strength,
-                            2.0 + 2.0 * strength,
-                            0.3 + 0.6 * strength
-                        );
-                        for _ in 0..(3.0 + 9.0 * strength) as usize {
-                            let up = 0.45 + 0.85 * speck();
-                            let (sx, sy) = (cx + (speck() - 0.5) * (1.0 + 4.0 * up), cy - len * up);
-                            let _ = write!(
-                                flares,
-                                "<circle cx=\"{sx:.1}\" cy=\"{sy:.1}\" r=\"{:.2}\" fill=\"#ffc890\" fill-opacity=\"{:.2}\"/>",
-                                0.4 + 0.35 * speck(),
-                                (1.45 - up).clamp(0.1, 0.8) * (0.45 + 0.55 * strength)
-                            );
-                        }
-                    } else if strength > 0.7 {
-                        // a thin four-pointed star, its sides curving in to the letter's middle
-                        let r = 4.0 + 8.0 * strength;
-                        let (l, t, rt, b) = (cx - r, cy - r, cx + r, cy + r);
-                        let q = format!("C{cx:.1} {cy:.1} {cx:.1} {cy:.1}");
+                        taper(4.5 + 2.0 * strength),
+                        0.35 + 0.65 * strength,
+                        taper(1.4 + 1.2 * strength),
+                        0.55 + 0.45 * strength,
+                        2.0 + 2.0 * strength,
+                        0.3 + 0.6 * strength
+                    );
+                    for _ in 0..(3.0 + 9.0 * strength) as usize {
+                        let up = 0.45 + 0.85 * speck();
+                        let (sx, sy) = (cx + (speck() - 0.5) * (1.0 + 4.0 * up), cy - len * up);
                         let _ = write!(
                             flares,
-                            "<path fill=\"#fff4e6\" fill-opacity=\"{:.2}\" filter=\"url(#sp-flare)\" d=\"M{l:.1} {cy:.1}{q} {cx:.1} {t:.1}{q} {rt:.1} {cy:.1}{q} {cx:.1} {b:.1}{q} {l:.1} {cy:.1}Z\"/>",
-                            0.55 + 0.45 * strength
+                            "<circle cx=\"{sx:.1}\" cy=\"{sy:.1}\" r=\"{:.2}\" fill=\"#ffc890\" fill-opacity=\"{:.2}\"/>",
+                            0.4 + 0.35 * speck(),
+                            (1.45 - up).clamp(0.1, 0.8) * (0.45 + 0.55 * strength)
                         );
                     }
+                } else if strength > 0.7 {
+                    // a thin four-pointed star, its sides curving in to the letter's middle
+                    let r = 4.0 + 8.0 * strength;
+                    let (l, t, rt, b) = (cx - r, cy - r, cx + r, cy + r);
+                    let q = format!("C{cx:.1} {cy:.1} {cx:.1} {cy:.1}");
+                    let _ = write!(
+                        flares,
+                        "<path fill=\"#fff4e6\" fill-opacity=\"{:.2}\" filter=\"url(#sp-flare)\" d=\"M{l:.1} {cy:.1}{q} {cx:.1} {t:.1}{q} {rt:.1} {cy:.1}{q} {cx:.1} {b:.1}{q} {l:.1} {cy:.1}Z\"/>",
+                        0.55 + 0.45 * strength
+                    );
                 }
             }
-        }
-        for part in [&mut text, &mut glow, &mut lit, &mut flares] {
-            part.push_str("</g>");
         }
     }
     CodeBack { text, glow, lit, flares }
@@ -477,7 +416,7 @@ fn code_group(body: &str) -> &str {
 /// orange halos of growing width spilling past the strokes and over the sheet's edge, and the
 /// sheet's face lit around them.
 ///
-/// It comes in three layers, each a whole 520 × 300 picture: what is behind the logo, the logo
+/// It comes in three layers, each a whole picture (520 × 300 for the splash): what is behind the logo, the logo
 /// (drawn flat; the 3-D splash puts tools/splash3d's render in its place) and the name in front.
 struct Splash {
     back: String,
@@ -485,27 +424,40 @@ struct Splash {
     front: String,
 }
 
+/// Where things are on the picture, in its pixels (it is 300 tall): its width, the logo's middle
+/// and size, the name's left edge and size.
+#[derive(Clone, Copy)]
+struct Layout {
+    w: f32,
+    logo_x: f32,
+    logo_y: f32,
+    logo_px: f32,
+    name_x: f32,
+    name_px: f32,
+}
+
+/// The splash: rustyfiles' places and sizes.
+const SPLASH: Layout = Layout { w: 520.0, logo_x: 150.0, logo_y: 146.0, logo_px: 172.0, name_x: 268.0, name_px: 50.0 };
+
+/// The README's banner: the splash made as wide as the page, the logo 1.25 times as big and the name
+/// 1.9 times, the name as far from the logo as on the splash for the logo's size and growing to the
+/// right. tools/splash3d/render.js has the logo's place and size too (its BANNER).
+const BANNER: Layout =
+    Layout { w: 1280.0, logo_x: 522.0, logo_y: 146.0, logo_px: 172.0 * 1.25, name_x: 522.0 + (268.0 - 150.0) * 1.25, name_px: 50.0 * 1.9 };
+
 /// `flat`: the flat logo, which has an ember glow drawn behind it; the 3-D render brings its own
 /// (its bloom), and with both the background around the logo was lit far more than rustyfiles'.
-///
-/// The README's banner is the same picture made wider: `w` wide, the logo and the name moved `dx`
-/// to the right (to the middle), and the code in `panes` side by side.
-#[allow(clippy::too_many_arguments)]
-fn splash(font: &Font, bold: &Font, mono: &Font, logo: &str, flat: bool, sparks: Sparks, w: f32, dx: f32, panes: &[Pane]) -> Splash {
+fn splash(font: &Font, bold: &Font, mono: &Font, logo: &str, flat: bool, sparks: Sparks, at: &Layout) -> Splash {
     const H: f32 = 300.0;
-    const LOGO_X: f32 = 150.0;
-    const LOGO_Y: f32 = 146.0;
-    const LOGO_PX: f32 = 172.0;
-    const NAME_X: f32 = 268.0;
-    const NAME_PX: f32 = 50.0;
+    let Layout { w, logo_x, logo_y, logo_px, name_x, name_px } = *at;
     let (body, view) = logo_body(logo);
-    let (top, left) = (LOGO_Y - LOGO_PX / 2.0, LOGO_X - LOGO_PX / 2.0);
+    let (top, left) = (logo_y - logo_px / 2.0, logo_x - logo_px / 2.0);
     // rustyfiles' splash sets the name 1 px tight; its baseline follows the wordmark's rule (the
     // x-height of the wordmark's font, so that the name sits where it did in SemiBold)
-    let baseline = (top + LOGO_PX * CODE_CENTRE_Y + font.x_height(NAME_PX) / 2.0).round();
-    let (name, _) = bold.name(NAME_PX, NAME_X, baseline, -1.0 / NAME_PX, INK, INK);
-    let (halo, _) = bold.name(NAME_PX, NAME_X, baseline, -1.0 / NAME_PX, "#000", "#000");
-    let code = code_back(mono, sparks, panes);
+    let baseline = (top + logo_px * CODE_CENTRE_Y + font.x_height(name_px) / 2.0).round();
+    let (name, _) = bold.name(name_px, name_x, baseline, -1.0 / name_px, INK, INK);
+    let (halo, _) = bold.name(name_px, name_x, baseline, -1.0 / name_px, "#000", "#000");
+    let code = code_back(mono, sparks);
 
     // the glowing `</>`, in the logo's 1024 square: halos from the widest and faintest to the core
     let strokes = code_group(body);
@@ -540,17 +492,18 @@ fn splash(font: &Font, bold: &Font, mono: &Font, logo: &str, flat: bool, sparks:
         format!(
             r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {H}">
   <defs>
-    <radialGradient id="sp-glow" cx="{}" cy="{LOGO_Y}" r="150" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="{EMBER}" stop-opacity="0.3"/><stop offset="1" stop-color="{EMBER}" stop-opacity="0"/></radialGradient>
+    <radialGradient id="sp-glow" cx="{logo_x}" cy="{logo_y}" r="{glow_r}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="{EMBER}" stop-opacity="0.3"/><stop offset="1" stop-color="{EMBER}" stop-opacity="0"/></radialGradient>
     <filter id="sp-light" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="3"/></filter>
     <filter id="sp-flare" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="0.3"/></filter>
     <filter id="sp-tail-blur" x="-150%" y="-20%" width="400%" height="140%"><feGaussianBlur stdDeviation="1.1"/></filter>
     <linearGradient id="sp-tail" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffe6c4"/><stop offset="0.3" stop-color="#ffb070" stop-opacity="0.55"/><stop offset="1" stop-color="{EMBER}" stop-opacity="0"/></linearGradient>
     <linearGradient id="sp-tail-glow" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="{EMBER}" stop-opacity="0.8"/><stop offset="0.5" stop-color="{EMBER}" stop-opacity="0.25"/><stop offset="1" stop-color="{EMBER}" stop-opacity="0"/></linearGradient>
-    <filter id="sp-halo" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="sp-halo" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="{halo_blur}"/></filter>
   </defs>
   {content}
 </svg>"##,
-            LOGO_X + dx
+            glow_r = 150.0 * logo_px / 172.0,
+            halo_blur = 8.0 * name_px / 50.0
         )
     };
     let glow_behind = if flat { format!("\n  <rect width=\"{w}\" height=\"{H}\" fill=\"url(#sp-glow)\"/>") } else { String::new() };
@@ -567,12 +520,11 @@ fn splash(font: &Font, bold: &Font, mono: &Font, logo: &str, flat: bool, sparks:
             flares = code.flares
         )),
         logo: layer(format!(
-            r##"<svg x="{}" y="{top}" width="{LOGO_PX}" height="{LOGO_PX}" viewBox="{view}" overflow="visible">{lit}</svg>"##,
-            left + dx
+            r##"<svg x="{left}" y="{top}" width="{logo_px}" height="{logo_px}" viewBox="{view}" overflow="visible">{lit}</svg>"##
         )),
         front: layer(format!(
-            r##"<g transform="translate({dx} 0)"><g filter="url(#sp-halo)" opacity="0.95">{halo}{halo}{halo}</g>
-  {name}</g>"##
+            r##"<g filter="url(#sp-halo)" opacity="0.95">{halo}{halo}{halo}</g>
+  {name}"##
         )),
     }
 }
@@ -585,32 +537,21 @@ fn draw(svg: &str, pixmap: &mut resvg::tiny_skia::Pixmap, scale: f32) {
 
 /// Puts tools/splash3d's render of the logo on the background: the render (the logo and its
 /// bloom on black, which only adds light) plus the background where the mask says the logo is not.
-/// Both pictures are the splash (520 × 300) at twice its size; they are scaled to `scale` and put
-/// `dx` units from the left.
-fn put_3d_logo(pixmap: &mut resvg::tiny_skia::Pixmap, dir: &Path, scale: f32, dx: f32) {
-    let (w, h) = ((520.0 * scale) as u32, (300.0 * scale) as u32);
-    let load = |name: &str| {
-        let img = image::open(dir.join(name))
-            .unwrap_or_else(|e| panic!("{name}: {e} (render it with tools/splash3d, or pass --splash-2d)"))
+/// The pictures (`{name}.png` and `{name}-mask.png`) are the picture at twice its size.
+fn put_3d_logo(pixmap: &mut resvg::tiny_skia::Pixmap, dir: &Path, name: &str) {
+    let (w, h) = (pixmap.width(), pixmap.height());
+    let load = |file: String| {
+        let img = image::open(dir.join(&file))
+            .unwrap_or_else(|e| panic!("{file}: {e} (render it with tools/splash3d, or pass --splash-2d)"))
             .to_rgb8();
         if img.dimensions() == (w, h) { img } else { image::imageops::resize(&img, w, h, image::imageops::FilterType::Lanczos3) }
     };
-    let (logo, mask) = (load("logo-3d.png"), load("logo-3d-mask.png"));
-    let left = (dx * scale).round() as u32;
-    let width = pixmap.width();
-    // On a picture wider than the render, its bloom would end in a straight edge where the render
-    // does (still faintly lit on its left side): it fades out over the render's outer 60 units
-    // instead. The logo is well inside them.
-    let fade = if width > w { 60.0 * scale } else { 0.0 };
+    let (logo, mask) = (load(format!("{name}.png")), load(format!("{name}-mask.png")));
     for (i, px) in pixmap.data_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let (x, y) = ((i as u32 % width).wrapping_sub(left), i as u32 / width);
-        if x < w && y < h {
-            let (l, m) = (logo.get_pixel(x, y).0, mask.get_pixel(x, y).0[0] as f32 / 255.0);
-            let t = if fade > 0.0 { ((x.min(w - 1 - x) as f32 + 0.5) / fade).min(1.0) } else { 1.0 };
-            let light = t * t * (3.0 - 2.0 * t);
-            for c in 0..3 {
-                px[c] = (l[c] as f32 * light + px[c] as f32 * (1.0 - m)).round().min(255.0) as u8;
-            }
+        let (x, y) = (i as u32 % w, i as u32 / w);
+        let (l, m) = (logo.get_pixel(x, y).0, mask.get_pixel(x, y).0[0] as f32 / 255.0);
+        for c in 0..3 {
+            px[c] = (l[c] as f32 + px[c] as f32 * (1.0 - m)).round().min(255.0) as u8;
         }
         px[3] = 255;
     }
@@ -657,44 +598,36 @@ fn main() {
 
     let bold_data = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts/BricolageGrotesque96pt-Bold.otf")).expect("font");
     let bold = Font { face: rustybuzz::Face::from_slice(&bold_data, 0).expect("parse font") };
-    // the logo on the splash: the 3-D render (tools/splash3d), or flat with --splash-2d or while
-    // there is no render yet
-    let renders = Path::new(env!("CARGO_MANIFEST_DIR")).join("splash");
-    let rendered = renders.join("logo-3d.png").exists() && renders.join("logo-3d-mask.png").exists();
-    if !rendered {
-        eprintln!("note: no 3-D logo in {} (tools/splash3d renders it): the splash gets the flat one", renders.display());
-    }
-    let flat = !rendered || std::env::args().any(|a| a == "--splash-2d");
     let mono_data = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts/CascadiaMono-Regular.otf")).expect("font");
     let mono = Font { face: rustybuzz::Face::from_slice(&mono_data, 0).expect("parse font") };
     let sparks = if std::env::args().any(|a| a == "--splash-falling") { Sparks::Falling } else { Sparks::Twinkle };
-    let splash_pane = [Pane { x: 0.0, w: 520.0, code: SPLASH_CODE, first_line: SPLASH_CODE_LINE }];
-    let picture = |w: f32, dx: f32, panes: &[Pane], scale: f32| {
-        let layers = splash(&font, &bold, &mono, &big, flat, sparks, w, dx, panes);
-        let mut pixmap = resvg::tiny_skia::Pixmap::new((w * scale) as u32, (300.0 * scale) as u32).expect("pixmap");
+    let flat_asked = std::env::args().any(|a| a == "--splash-2d");
+    // the logo: the 3-D render (tools/splash3d), or flat with --splash-2d or while there is no
+    // render yet; `scale` pixels to a unit, `render` the 3-D pictures' name
+    let renders = Path::new(env!("CARGO_MANIFEST_DIR")).join("splash");
+    let picture = |at: &Layout, scale: f32, render: &str| {
+        let rendered = renders.join(format!("{render}.png")).exists() && renders.join(format!("{render}-mask.png")).exists();
+        if !rendered && !flat_asked {
+            eprintln!("note: no {render}.png in {} (tools/splash3d renders it): the flat logo instead", renders.display());
+        }
+        let flat = flat_asked || !rendered;
+        let layers = splash(&font, &bold, &mono, &big, flat, sparks, at);
+        let mut pixmap = resvg::tiny_skia::Pixmap::new((at.w * scale) as u32, (300.0 * scale) as u32).expect("pixmap");
         draw(&layers.back, &mut pixmap, scale);
         if flat {
             draw(&layers.logo, &mut pixmap, scale);
         } else {
-            put_3d_logo(&mut pixmap, &renders, scale, dx);
+            put_3d_logo(&mut pixmap, &renders, render);
         }
         draw(&layers.front, &mut pixmap, scale);
-        pixmap
+        (pixmap, flat)
     };
-    picture(520.0, 0.0, &splash_pane, 1.0).save_png(dir.join("splash.png")).expect("splash");
+    let (splash, flat) = picture(&SPLASH, 1.0, "logo-3d");
+    splash.save_png(dir.join("splash.png")).expect("splash");
 
-    // the README's banner: the splash made wide, the logo and the name in the middle, two panes of
-    // code behind them; drawn at twice its size for sharp screens, the corners rounded as GitHub's
-    // boxes are
-    const BANNER_W: f32 = 1280.0;
-    // the second pane starts right of the name, so that the line between them stays clear of it
-    const SPLIT: f32 = 896.0;
-    let banner_panes = [
-        Pane { x: 0.0, w: SPLIT, code: SPLASH_CODE, first_line: SPLASH_CODE_LINE },
-        Pane { x: SPLIT, w: BANNER_W - SPLIT, code: BANNER_CODE, first_line: BANNER_CODE_LINE },
-    ];
-    // the splash's logo and name span x 64 to about 473: their middle goes to the banner's
-    let mut banner = picture(BANNER_W, (BANNER_W / 2.0 - 268.0).round(), &banner_panes, 2.0);
+    // the README's banner, drawn at twice its size for sharp screens, the corners rounded as
+    // GitHub's boxes are
+    let (mut banner, _) = picture(&BANNER, 2.0, "banner-3d");
     round_corners(&mut banner, 24.0);
     banner.save_png(dir.join("rustypad-banner.png")).expect("banner");
     println!(
