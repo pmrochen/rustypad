@@ -440,10 +440,12 @@ struct Layout {
 const SPLASH: Layout = Layout { w: 520.0, logo_x: 150.0, logo_y: 146.0, logo_px: 172.0, name_x: 268.0, name_px: 50.0 };
 
 /// The README's banner: the splash made as wide as the page, the logo 1.25 times as big and the name
-/// 1.9 times, the name as far from the logo as on the splash for the logo's size and growing to the
-/// right. tools/splash3d/render.js has the logo's place and size too (its BANNER).
+/// 1.9 times, the name as far from the logo as on the splash for the logo's size. The two together
+/// are centred: from the 3-D logo's left edge (x 334) to the name's right edge (x 946), measured on
+/// the picture; the code behind them stays where it is. tools/splash3d/render.js has the logo's
+/// place and size too (its BANNER).
 const BANNER: Layout =
-    Layout { w: 1280.0, logo_x: 522.0, logo_y: 146.0, logo_px: 172.0 * 1.25, name_x: 522.0 + (268.0 - 150.0) * 1.25, name_px: 50.0 * 1.9 };
+    Layout { w: 1280.0, logo_x: 428.0, logo_y: 146.0, logo_px: 172.0 * 1.25, name_x: 428.0 + (268.0 - 150.0) * 1.25, name_px: 50.0 * 1.9 };
 
 /// `flat`: the flat logo, which has an ember glow drawn behind it; the 3-D render brings its own
 /// (its bloom), and with both the background around the logo was lit far more than rustyfiles'.

@@ -29,7 +29,7 @@ const types = { ".html": "text/html", ".js": "text/javascript", ".svg": "image/s
 
 // the banner: its width, the logo's middle and how much bigger the logo is than on the splash
 // (tools/make-icon's BANNER, in the splash's pixels)
-const BANNER = { w: 1280, x: 522, y: 146, zoom: 1.25 };
+const BANNER = { w: 1280, x: 428, y: 146, zoom: 1.25 };
 const banner = process.argv.includes("--banner");
 const prefix = banner ? "banner-3d" : "logo-3d";
 const query = banner ? `?${new URLSearchParams(BANNER)}` : "";
