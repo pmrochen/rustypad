@@ -29,6 +29,10 @@ pub struct Args {
     pub cwd: Option<String>,
     /// `--settings`: open the settings page.
     pub settings: bool,
+    /// The launch's XDG activation token (`XDG_ACTIVATION_TOKEN`, Wayland), handed to the running
+    /// instance with the rest: a window there comes to the front only with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activation_token: Option<String>,
 }
 
 /// Parses `args` (without the program name). `exists` tells whether a path is a file.
@@ -131,5 +135,18 @@ mod tests {
         let a = parse(&args(&["/A", "f.txt"]), &|_| true);
         assert_eq!(a.files.len(), 1);
         assert_eq!(a.files[0].path, "f.txt");
+    }
+
+    #[test]
+    fn activation_token_is_optional_between_versions() {
+        // a launch of an older copy sends no token; a launch without one sends no field
+        let old: Args =
+            serde_json::from_str(r#"{"files":[],"new_window":false,"background":false,"encoding":null,"cwd":null,"settings":false}"#)
+                .unwrap();
+        assert_eq!(old.activation_token, None);
+        assert!(!serde_json::to_string(&Args::default()).unwrap().contains("activation_token"));
+        let with = Args { activation_token: Some("t".into()), ..Args::default() };
+        let back: Args = serde_json::from_str(&serde_json::to_string(&with).unwrap()).unwrap();
+        assert_eq!(back.activation_token.as_deref(), Some("t"));
     }
 }
