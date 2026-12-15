@@ -44,7 +44,7 @@ Notepad and like rustyfiles**.
 | rustyfiles companion | same look & settings layout; CLI/single-instance hooks so rustyfiles can use rustypad as its editor; "Open containing folder" opens the folder in rustyfiles when it is installed (`rustyfiles.exe --select <file>`: a new tab, the file selected), else Explorer; same Velopack/update/About setup. No "Match rustyfiles" option: rustypad never reads rustyfiles' settings (removed at the owner's request) |
 | App icon | graphite notepad sheet with orange `</>` brackets, rustyfiles' palette (`#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) |
 | Wordmark | the icon beside the name, made like rustyfiles' (`tools/make_wordmark.py` there): its font (Bricolage Grotesque 96pt SemiBold), sizes and colours, "rusty" in ink and "pad" in ember. At the top of About, on the installer splash (placed as rustyfiles' splash, the logo in 3-D as there; the flat one with `--splash-2d`). The README opens with a banner made the same way as the splash, the full width of the page |
-| Defaults | system theme and language; the editor font is the first installed of `ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', 'Ubuntu Mono', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', Consolas, 'Courier New', monospace` (the universal list, as a reference across systems); word wrap on; line numbers on; minimap off; Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only) |
+| Defaults | system theme and language; the editor font is the first installed of `ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', 'Ubuntu Mono', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', Consolas, 'Courier New', monospace` (the universal list, as a reference across systems); word wrap on; line numbers on; minimap off; Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only); compact context menu toolbar on (icon-only buttons) |
 | Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; code files are checked in comments and strings only. Ports: NSSpellChecker (macOS), Hunspell (Linux) |
 | Versions | below 1.0.0 until the owner decides otherwise (start: 0.1.0) |
 | Platforms | Windows x64 + ARM64; Linux x64 + ARM64 in progress (beta since 0.6.0-beta.1, December 2026); macOS planned, so keep code portable. What is not ported yet is hidden, not shown disabled. Details: PORTING.md |
@@ -93,10 +93,12 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       a file (PDF, XPS) get the app's own save prompt, then print in the background
   src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu)
   src/ctx_menu.rs     the app's menus, like rustyfiles' modern menu (its sizes): the editor's right-click
-                      menu (a row of icon buttons with their names; Undo and Redo side by side on one row when both
-                      names fit in the UI's language, else one above the other; `ctx_menu::NAMED_BUTTONS = false`
-                      brings back the look before December 2026, icon-only buttons with Undo and Redo among them;
-                      both looks leave a separator's gap under the buttons' line; `ctx_menu::WIDEN_TO_FIT`, on since
+                      menu (a row of buttons on top whose look is the setting Appearance › Compact context menu
+                      toolbar, `compact_context_menu`, read when the menu opens (`ctx_menu::QuickLook`). On, the
+                      default: icon-only buttons with Undo and Redo among them. Off: each button with its name, and
+                      Undo and Redo on a row of their own, side by side when both names fit in the UI's language,
+                      else one above the other. Both looks leave a separator's gap under the buttons' line;
+                      with names, `ctx_menu::WIDEN_TO_FIT`, on since
                       December 2026, widens the menu when a name would be cut short, every button as wide as the
                       longest name, up to 600 px; `false` keeps 300 px and ends long names in "…"), the menu bar's File/Edit/View,
                       the status bar's lists and the tab's right-click menu (icon rows, submenus, ticks,

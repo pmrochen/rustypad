@@ -88,6 +88,7 @@ gpui_kit::assets::icon_assets!(
         Menu,
         MessageSquare,
         Minimize2,
+        MouseRight,
         Palette,
         PanelBottom,
         Pilcrow,
