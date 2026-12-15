@@ -65,6 +65,31 @@ pub fn integrates() -> bool {
         }
 }
 
+/// The AppImage this process runs from, if it does: what "Remove rustypad from this computer"
+/// deletes, as an AppImage has no uninstaller of its own.
+pub fn appimage() -> Option<PathBuf> {
+    if !cfg!(all(unix, not(target_os = "macos"))) {
+        return None;
+    }
+    std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file())
+}
+
+/// Removes what an AppImage of rustypad put on this computer: the menu entry (and with it "Open
+/// with"), its icons, the start at sign-in, the updates Velopack downloaded and its log, and the
+/// AppImage itself. The settings, the session and the copies of unsaved text stay, as Windows'
+/// uninstaller leaves them. Every item is tried; the first failure is returned. Reads and deletes
+/// files: call it off the UI thread. The running process goes on from its mount until it quits.
+pub fn remove_appimage() -> anyhow::Result<()> {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        imp::remove_appimage()
+    }
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    {
+        anyhow::bail!("not available on this system")
+    }
+}
+
 /// Whether the menu entry lists the text MIME types (rustypad in "Open with").
 pub fn lists_mime_types() -> bool {
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -145,17 +170,69 @@ pub(crate) mod imp {
         Ok(())
     }
 
+    /// The package id the release gives Velopack (`vpk pack -u rustypad` in release.yml).
+    const VELOPACK_ID: &str = "rustypad";
+
+    pub fn remove_appimage() -> anyhow::Result<()> {
+        // the start at sign-in first: it names the AppImage
+        let mut first_error = crate::startup::set_enabled(false, Path::new("")).err();
+        let mut note = |r: std::io::Result<()>, what: &Path| {
+            if let Err(e) = r
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                log::warn!("removing {}: {e}", what.display());
+                first_error.get_or_insert_with(|| anyhow::anyhow!("{}: {e}", what.display()));
+            }
+        };
+        let image = appimage();
+        let entry = entry_path();
+        let had_mime = current_entry().is_some_and(|e| desktop_entry::lists_mime_types(&e));
+        if let Some(path) = &entry {
+            note(std::fs::remove_file(path), path);
+            // the folder's MIME cache still lists the types the entry opened
+            if had_mime && let Some(dir) = path.parent() {
+                run_and_wait("update-desktop-database", &[dir.as_os_str()]);
+            }
+        }
+        if let Some(hicolor) = rp_core::paths::hicolor_dir() {
+            for icon in ["256x256/apps/rustypad.png", "scalable/apps/rustypad.svg"] {
+                let path = hicolor.join(icon);
+                note(std::fs::remove_file(&path), &path);
+            }
+            if hicolor.join("icon-theme.cache").exists() {
+                run_and_wait("gtk-update-icon-cache", &["-q".as_ref(), "-t".as_ref(), hicolor.as_os_str()]);
+            }
+        }
+        // Velopack keeps downloaded updates under /var/tmp/velopack/<app id> (its locator) and
+        // logs to the temporary folder
+        let velopack = Path::new("/var/tmp/velopack").join(VELOPACK_ID);
+        note(std::fs::remove_dir_all(&velopack), &velopack);
+        let log = std::env::temp_dir().join(format!("velopack_{VELOPACK_ID}.log"));
+        note(std::fs::remove_file(&log), &log);
+        if let Some(image) = &image {
+            note(std::fs::remove_file(image), image);
+        }
+        match first_error {
+            Some(e) => Err(e),
+            None => {
+                log::info!("removed from this computer: {}", image.as_deref().unwrap_or(Path::new("?")).display());
+                Ok(())
+            }
+        }
+    }
+
     /// Runs a desktop tool when it is installed, on a thread of its own (the caller may be the UI
     /// thread), ignoring its result: the desktops that need it ship it; elsewhere the files alone
     /// are enough.
     fn run_quietly(program: &'static str, args: &[&std::ffi::OsStr]) {
         let args: Vec<std::ffi::OsString> = args.iter().map(|a| a.to_os_string()).collect();
-        let _ = std::thread::Builder::new().name(program.into()).spawn(move || {
-            let _ = std::process::Command::new(program)
-                .args(args)
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status();
-        });
+        let _ = std::thread::Builder::new().name(program.into()).spawn(move || run_and_wait(program, &args));
+    }
+
+    /// The same, waiting for the tool: for a caller already off the UI thread whose process may
+    /// end right after (the removal, which closes rustypad).
+    fn run_and_wait(program: &str, args: &[impl AsRef<std::ffi::OsStr>]) {
+        let _ =
+            std::process::Command::new(program).args(args).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
     }
 }

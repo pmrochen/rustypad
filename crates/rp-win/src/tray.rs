@@ -126,6 +126,11 @@ mod imp {
         post(Cmd::Notify { title: title.to_string(), body: body.to_string() });
     }
 
+    /// The activation token of the last click (Wayland only; Windows lets the app come forward).
+    pub fn take_activation_token() -> Option<String> {
+        None
+    }
+
     fn copy_into(dst: &mut [u16], s: &str) {
         let v: Vec<u16> = s.encode_utf16().take(dst.len() - 1).collect();
         dst[..v.len()].copy_from_slice(&v);
@@ -414,6 +419,19 @@ mod imp_other {
     /// Nothing calls it off Windows yet; a desktop notification would go through
     /// org.freedesktop.Notifications.
     pub fn notify(_: &str, _: &str) {}
+
+    /// The XDG activation token that came with the last click on the icon or its menu, if the
+    /// panel gave one: a Wayland window comes to the front only with it (`crate::activation`).
+    pub fn take_activation_token() -> Option<String> {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            super::sni::take_activation_token()
+        }
+        #[cfg(not(all(unix, not(target_os = "macos"))))]
+        {
+            None
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -445,10 +463,22 @@ mod sni {
         *HANDLER.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
     }
 
+    /// The token of the last event, kept for the app to take with the event.
+    static TOKEN: Mutex<Option<String>> = Mutex::new(None);
+
+    /// Hands an event to the app, with its activation token. The panel sends the token in a call
+    /// of its own; ksni pairs it with the event when it comes first or while the event runs;
+    /// one that arrives after the event is handled is missed: the window then only asks for
+    /// attention.
     fn emit(e: TrayEvent) {
+        *TOKEN.lock().unwrap_or_else(|e| e.into_inner()) = ksni::current_xdg_activation_token();
         if let Some(f) = HANDLER.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             f(e);
         }
+    }
+
+    pub fn take_activation_token() -> Option<String> {
+        TOKEN.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
     pub fn show(labels: Labels) {

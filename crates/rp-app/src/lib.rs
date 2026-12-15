@@ -72,6 +72,7 @@ pub fn main() {
         }
     }
     parsed.cwd = cwd.map(|c| c.display().to_string());
+    parsed.activation_token = rp_win::activation::token_from_environment();
     let listener = match single_instance::claim(&parsed) {
         single_instance::Role::Forwarded => return,
         single_instance::Role::Primary(l) => l,
@@ -152,9 +153,20 @@ pub fn apply_layout_direction(cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// The first start's windows: the last session (when "Continue where you left off"), with the
-/// files from the command line added to it.
-fn start(args: Args, cx: &mut App) {
+/// The first start's windows, then the front one brought forward with the launch's activation
+/// token (Wayland). GPUI hands the token to its first window as soon as it is made, which GNOME
+/// ignores for a window not shown yet; `activate_with_token` waits until it is.
+fn start(mut args: Args, cx: &mut App) {
+    let token = args.activation_token.take();
+    open_start_windows(args, cx);
+    if let Some(token) = token {
+        activate_with_token(0, &token, cx);
+    }
+}
+
+/// The last session (when "Continue where you left off"), with the files from the command line
+/// added to it.
+fn open_start_windows(args: Args, cx: &mut App) {
     let s = settings::get(cx).clone();
     let session = if s.startup == StartupPref::Continue { Session::load() } else { Session::default() };
     {
@@ -187,8 +199,41 @@ fn start(args: Args, cx: &mut App) {
     }
 }
 
-/// A later launch's command line (or the tray's "Open").
-fn handle_args(args: Args, cx: &mut App) {
+/// A later launch's command line (or the tray's "Open"), then its window brought to the front with
+/// the launch's activation token (Wayland).
+fn handle_args(mut args: Args, cx: &mut App) {
+    let token = args.activation_token.take();
+    let before = app::state(cx).windows.len();
+    open_args(args, cx);
+    if let Some(token) = token {
+        activate_with_token(before, &token, cx);
+    }
+}
+
+/// Brings forward the window just opened (when there are more than `before`), else the front one,
+/// with an XDG activation token: on Wayland GPUI's `activate_window` alone only asks for attention.
+/// A new window is activated once it has drawn twice, so that it is on screen: GNOME ignores the
+/// token for a window that is not shown yet ("not showing, not focusing after all").
+pub fn activate_with_token(before: usize, token: &str, cx: &mut App) {
+    let windows = app::state(cx).windows.clone();
+    let new = windows.len() > before;
+    let target = if new { windows.last().copied() } else { front_workspace(cx).map(|(h, _)| h) };
+    let Some(handle) = target else { return };
+    let token = token.to_string();
+    let _ = handle.update(cx, move |_, window, _| {
+        if new {
+            window.on_next_frame(move |window, _| {
+                window.on_next_frame(move |window, _| {
+                    rp_win::activation::activate(window, &token);
+                })
+            });
+        } else {
+            rp_win::activation::activate(window, &token);
+        }
+    });
+}
+
+fn open_args(args: Args, cx: &mut App) {
     let enc = args.encoding.as_deref().and_then(rp_core::encoding::TextEncoding::from_label);
     let target = front_workspace(cx);
     if args.files.is_empty() {

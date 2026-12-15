@@ -1381,6 +1381,16 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             }))
             .into_any_element(),
     ));
+    // an AppImage has no uninstaller: this takes away what it put on the computer, and itself
+    if let Some(image) = rp_win::desktop::appimage() {
+        v.push(card!(
+            p,
+            L::Trash,
+            t!("Remove rustypad from this computer"),
+            Some(t!("Deletes this AppImage, its menu entry, Open with, the start at sign-in and downloaded updates. Settings, tabs and unsaved text stay.")),
+            button("remove-appimage", p, t!("Remove…"), move |window, cx| confirm_remove_appimage(image.clone(), window, cx)),
+        ));
+    }
     if !cfg!(windows) {
         return v;
     }
@@ -1405,6 +1415,38 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
         }),
     ));
     v
+}
+
+/// Asks, then removes the AppImage and what it put on the computer (`rp_win::desktop`) off the UI
+/// thread, and closes rustypad: the session is saved as at any exit, so unsaved text is kept for
+/// a later copy.
+fn confirm_remove_appimage(image: std::path::PathBuf, window: &mut Window, cx: &mut App) {
+    let answer = crate::prompt::ask(
+        t!("Remove rustypad from this computer?"),
+        Some(crate::i18n::tf(
+            "{file} is deleted, with rustypad's entry in the applications menu. rustypad closes afterwards.",
+            &[("file", &image.display().to_string())],
+        )),
+        vec![(t!("Remove").into(), crate::prompt::Kind::Danger), (t!("Cancel").into(), crate::prompt::Kind::Normal)],
+        window,
+        cx,
+    );
+    window
+        .spawn(cx, async move |cx| {
+            if answer.await != Ok(0) {
+                return;
+            }
+            let result = cx.background_spawn(async { rp_win::desktop::remove_appimage() }).await;
+            let _ = cx.update(|window, cx| match result {
+                Ok(()) => {
+                    cfg::update(cx, |s| s.start_with_windows = false);
+                    // outside this window's update: quitting goes through every window
+                    cx.defer(crate::quit_all);
+                }
+                Err(e) => window.push_notification(gpui_kit::component::notification::Notification::error(e.to_string()), cx),
+            });
+        })
+        .detach();
 }
 
 /// The extensions "Open with rustypad" registers: every language's, plus a few common text ones.

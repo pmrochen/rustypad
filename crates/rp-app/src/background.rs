@@ -25,11 +25,19 @@ pub fn init(cx: &mut App) {
     cx.spawn(async move |cx| {
         use futures::StreamExt as _;
         while let Some(e) = rx.next().await {
-            cx.update(|cx| match e {
-                rp_win::tray::TrayEvent::Open => crate::open_or_focus(cx),
-                rp_win::tray::TrayEvent::NewWindow => crate::open_window(crate::workspace::WindowInit::Empty, cx),
-                rp_win::tray::TrayEvent::Settings => crate::open_window(crate::workspace::WindowInit::Settings, cx),
-                rp_win::tray::TrayEvent::Quit => crate::quit_all(cx),
+            cx.update(|cx| {
+                let token = rp_win::tray::take_activation_token();
+                let before = crate::app::state(cx).windows.len();
+                match e {
+                    rp_win::tray::TrayEvent::Open => crate::open_or_focus(cx),
+                    rp_win::tray::TrayEvent::NewWindow => crate::open_window(crate::workspace::WindowInit::Empty, cx),
+                    rp_win::tray::TrayEvent::Settings => crate::open_window(crate::workspace::WindowInit::Settings, cx),
+                    rp_win::tray::TrayEvent::Quit => return crate::quit_all(cx),
+                }
+                // on Wayland the window comes to the front only with the panel's token
+                if let Some(token) = token {
+                    crate::activate_with_token(before, &token, cx);
+                }
             });
         }
     })
