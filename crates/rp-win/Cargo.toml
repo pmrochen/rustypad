@@ -11,6 +11,9 @@ anyhow.workspace = true
 log.workspace = true
 # the print layout's types (paper, positioned text)
 rp-core.workspace = true
+# a window's Wayland surface and display, to bring it to the front with an activation token (in the
+# build through GPUI)
+raw-window-handle = "0.6"
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 # the desktop's accent colour from the XDG settings portal, the file manager over D-Bus (both already
@@ -21,6 +24,10 @@ futures = "0.3"
 # the build through GPUI), and its picture decoded from the app's PNG
 ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
+# XDG activation on the Wayland connection GPUI made (libwayland, loaded at run time, and the
+# protocols are in the build through GPUI, with the same features)
+wayland-client = { version = "0.31", features = ["system", "dlopen"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 
 [target.'cfg(windows)'.dependencies]
 # the tray thread's queue

@@ -2,6 +2,7 @@
 //! Windows the functions are stubs that report "not available", so the app compiles and runs on
 //! Linux and macOS (the planned ports) without `cfg` at each call site.
 
+pub mod activation;
 pub mod assoc;
 pub mod desktop;
 pub mod notepad;

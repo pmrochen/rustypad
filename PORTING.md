@@ -97,6 +97,42 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
   without the AppIndicator extension; the process stays all the same and a second launch opens a
   window. `rp_win::tray::notify` is a no-op off Windows (nothing calls it yet).
 
+### After the first beta (December 2026)
+
+- **Raising the window on Wayland** (`rp_win::activation`). A compositor lets an app take the
+  focus only with an XDG activation token from what the user clicked. A second launch reads
+  `XDG_ACTIVATION_TOKEN` before GPUI starts and hands it to the running instance with its command
+  line (`cli::Args::activation_token`, optional both ways, so copies of different versions still
+  understand each other); the tray takes the token the panel sends with a click
+  (`ksni::current_xdg_activation_token`, kept for the app by `tray::take_activation_token`). The
+  running instance passes it to `xdg_activation_v1` on GPUI's own connection: a guest
+  `wayland-client` connection on GPUI's `wl_display` (from the window's raw handles) with its own
+  event queue, made once and kept. `wayland-client` and `wayland-protocols` are direct Linux
+  dependencies at the versions and features GPUI already uses (libwayland loaded at run time), so
+  nothing new is built. GNOME 46 ignores a token for a window not shown yet ("not showing, not
+  focusing after all" in mutter's log), which is what GPUI does with its own token for its first
+  window, so a new window is activated after it has drawn twice (`activate_with_token`); the first
+  start re-uses its own token the same way. X11 needs none of this (`_NET_ACTIVE_WINDOW`).
+  Checked on GNOME Shell 46 (headless, Wayland) with launches made by the shell itself
+  (`Gio.DesktopAppInfo.launch` with the shell's launch context, through `--unsafe-mode`'s `Eval`;
+  `global.get_current_time()` is 0 there, so the context needs
+  `global.display.get_current_time_roundtrip()`) while another app had the focus: a second launch
+  with a file, one that opens a new window, a fresh start, a tray click with the window behind and
+  one with the window closed (the panel's `ProvideXdgActivationToken` and `Activate` sent with
+  `gdbus`, the token from the shell's launch context). Each took the focus with its token and left
+  it where it was without one.
+- **Removing an AppImage** (`rp_win::desktop::remove_appimage`). An AppImage has no uninstaller.
+  Settings › Files and saving › Desktop has "Remove rustypad from this computer" when rustypad runs
+  from an AppImage (`$APPIMAGE`); it asks first (the AppImage's path in the question), then deletes,
+  off the UI thread: the start at sign-in, the menu entry (and so Open with; the folder's MIME
+  cache is rebuilt), the icons (and the icon cache, where there is one), Velopack's downloads
+  (`/var/tmp/velopack/rustypad`) and log (`$TMPDIR/velopack_rustypad.log`), and the AppImage itself.
+  Then rustypad quits as at any exit (the session saved). The settings, the session and the copies
+  of unsaved text stay, as on Windows. Checked with a copy of the binary as `$APPIMAGE` on X11:
+  only the rebuilt, empty `mimeinfo.cache` was left. A default the user set for a file type in
+  `mimeapps.list` stays there, naming an entry that is gone, which the desktops skip. A tar.gz copy
+  has no such button: its menu entry hides itself (`TryExec`) once the folder is deleted.
+
 ### Testing in the cloud sandbox
 
 The sandbox is an Ubuntu 24.04 container without a display. Each desktop ran on its own Xvfb with
@@ -111,17 +147,13 @@ its own D-Bus session (`dbus-launch`), `XDG_CONFIG_HOME` / `XDG_DATA_HOME` and
 
 - Spell checking: Hunspell with the system's dictionaries (CLAUDE.md, Spelling).
 - Printing: no Linux printing yet (CUPS, or a GTK/portal print dialog, is to be decided).
-- **Removing the AppImage's traces.** An AppImage has no uninstaller: deleting it leaves the menu
-  entry, the icons, the autostart entry and the "Open with" registration (the menu hides the entry
-  through `TryExec`). A "Remove from the applications menu" button in Settings would clean up.
-- **Raising the window on Wayland.** A second launch or the tray icon asks for a window, but Wayland
-  lets an app take the focus only with an XDG activation token, which rustypad does not pass on
-  (ksni offers `current_xdg_activation_token` for tray events). GNOME may show "rustypad is ready"
-  instead of raising the window. Not checked.
 - AppStream metainfo (`metainfo.xml`) for GNOME Software and KDE Discover; it matters once distro or
   Flatpak packages exist.
 - Other formats: .deb, .rpm, Flatpak/Flathub, AUR (later).
-- Desktop notifications (`org.freedesktop.Notifications`) once something calls `tray::notify`.
+- Desktop notifications (`org.freedesktop.Notifications`) once something calls `tray::notify`
+  (nothing does, on Windows either; left for later by the owner in December 2026).
+- An AppImage deleted by hand, not through Settings, still leaves its traces (the entry is hidden
+  through `TryExec`); nothing of rustypad runs then to clean up.
 - "Open containing folder" in rustyfiles once rustyfiles has a Linux build (as on Windows).
 
 ### To check on a real Linux machine
@@ -141,6 +173,11 @@ Everything so far ran in the sandbox: virtual displays and software rendering on
 - The tray in KDE Plasma's own panel and in GNOME with the AppIndicator extension (checked in
   Cinnamon and the XFCE panel only).
 - AppImageLauncher, if installed, may add a second menu entry beside rustypad's own.
+- Raising the window on Wayland with real launchers and panels: KDE Plasma (KWin; its tray sends
+  the token after the click, which ksni may miss), GNOME with the AppIndicator extension, the file
+  manager's "Open with", and GNOME versions after 46 (which may activate a window before it shows).
+- "Remove rustypad from this computer" from a real AppImage (FUSE-mounted): the running copy goes
+  on from its mount until it quits.
 - Long wrapped Arabic and Hebrew lines are misplaced by GPUI's Linux text backend, in the editor and
   in the Markdown preview (short lines are right); the fix is upstream.
 - When it is stable: CLAUDE.md's Platforms row can say Linux is released, not in progress.
