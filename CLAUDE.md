@@ -71,7 +71,9 @@ crates/rp-win    Windows integration with the same API everywhere (stubs where n
                  corners, Mica / Mica Alt / Acrylic backdrop),
                  printing (printers and their papers via winspool, GDI output, the system print dialog).
                  On Linux: the tray as a StatusNotifierItem (ksni), file types and start at sign-in
-                 through the user's desktop entries (desktop.rs), the file manager over D-Bus
+                 through the user's desktop entries (desktop.rs, which also removes an AppImage and
+                 its traces), the file manager over D-Bus, raising a window on Wayland with an XDG
+                 activation token (activation.rs)
 crates/rp-app    the GPUI app (binary `rustypad`)
   src/lib.rs          start-up order: Velopack hooks → elevated helper → single instance → GPUI
   src/app.rs          windows, session saving, settings side effects, quit/background
