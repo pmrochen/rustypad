@@ -893,9 +893,11 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
     v.push(card!(
         p,
         L::MouseRight,
-        t!("Compact context menu toolbar"),
-        Some(t!("The buttons at the top of the right-click menu show icons only, with Undo and Redo among them. When off, each button shows its name.")),
-        sw("compact-menu", p, s.compact_context_menu, |s, v| s.compact_context_menu = v),
+        t!("Large icon buttons in the context menu"),
+        Some(t!(
+            "Each button at the top of the right-click menu shows its name under its icon, and Undo and Redo move to a row of their own."
+        )),
+        sw("large-menu-buttons", p, s.large_context_menu_buttons, |s, v| s.large_context_menu_buttons = v),
     ));
     v.push(card!(
         p,

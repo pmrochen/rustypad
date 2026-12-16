@@ -1,7 +1,7 @@
 //! The app's own menus, drawn like rustyfiles' modern (Fluent) menu: the editor's right-click menu
-//! (a row of icon buttons with their names on top: cut, copy, paste, select all, delete; then
-//! Undo and Redo side by side on one row; or, with Compact context menu toolbar, the default,
-//! icon-only buttons with Undo and Redo among them: `QuickLook`), the menu
+//! (a row of small icon buttons on top: cut, copy, paste, select all, delete, undo, redo; or, with
+//! Large icon buttons in the context menu, each with its name, and Undo and Redo side by side on a
+//! row of their own: `QuickLook`), the menu
 //! bar's File, Edit and View, and the status bar's lists. Rows of icon, label and shortcut, with cascading submenus; an item
 //! that is on shows a tick in place of its icon; a level taller than the window scrolls.
 //!
@@ -110,10 +110,10 @@ const EDGE: f32 = 8.;
 /// How long the pointer rests on another row before an open submenu gives way (rustyfiles').
 const HOVER_DELAY: Duration = Duration::from_millis(220);
 
-/// The look of the row of buttons on top, from the setting Compact context menu toolbar. Named
-/// (the setting off): each button shows its name under its icon, the buttons share the menu's
+/// The look of the row of buttons on top, from the setting Large icon buttons in the context menu.
+/// Named (the setting on): each button shows its name under its icon, the buttons share the menu's
 /// width, and Undo and Redo are a row of their own under them (side by side when both fit, see
-/// `pair_fits`). Compact (the default): small icon-only buttons with Undo and Redo among them.
+/// `pair_fits`). Compact (off, the default): small icon-only buttons with Undo and Redo among them.
 /// Everything that differs between the two follows from `named`.
 #[derive(Clone, Copy)]
 struct QuickLook {
@@ -122,7 +122,7 @@ struct QuickLook {
 
 impl QuickLook {
     fn from_settings(cx: &App) -> Self {
-        Self { named: !crate::settings::get(cx).compact_context_menu }
+        Self { named: crate::settings::get(cx).large_context_menu_buttons }
     }
 
     /// The row's own height (the line and the room under it come after).
@@ -416,33 +416,50 @@ impl ContextMenu {
         }
         self.hl = Some((lv, ix));
         if lv == 0 {
-            // pointing at a submenu's row opens it; at another row of the first level closes it.
-            // With a submenu open that waits a moment (rustyfiles' 220 ms), so that moving the
-            // pointer across other rows on the way into the submenu does not close it.
+            // pointing at a submenu's row opens it; at another row of the first level closes it
             let open = matches!(self.items.get(ix), Some(Item::Sub { enabled: true, .. })).then_some(ix);
-            self.hover_gen += 1;
-            if self.open.is_none() {
-                self.open = open;
-                self.scroll[1] = ScrollHandle::new();
-            } else if open != self.open {
-                let generation = self.hover_gen;
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(HOVER_DELAY).await;
-                    let _ = this.update(cx, |m, cx| {
-                        if m.hover_gen == generation {
-                            m.open = open;
-                            m.scroll[1] = ScrollHandle::new();
-                            cx.notify();
-                        }
-                    });
-                })
-                .detach();
-            }
+            self.point_first_level(open, cx);
         } else {
             // (back in the submenu: a pending switch is off)
             self.hover_gen += 1;
         }
         cx.notify();
+    }
+
+    /// The pointer on the buttons on top: no row stays highlighted (the button under the pointer
+    /// shows its own hover), and an open submenu closes as when another row is pointed at.
+    fn hover_quick(&mut self, cx: &mut Context<Self>) {
+        if self.hl.is_none() && self.open.is_none() {
+            return;
+        }
+        self.hl = None;
+        self.point_first_level(None, cx);
+        cx.notify();
+    }
+
+    /// The pointer moved to another place on the first level, where submenu `open` belongs (none
+    /// for a plain row or the buttons on top). With a submenu open the switch waits a moment
+    /// (rustyfiles' 220 ms), so that moving the pointer across other rows on the way into the
+    /// submenu does not close it.
+    fn point_first_level(&mut self, open: Option<usize>, cx: &mut Context<Self>) {
+        self.hover_gen += 1;
+        if self.open.is_none() {
+            self.open = open;
+            self.scroll[1] = ScrollHandle::new();
+        } else if open != self.open {
+            let generation = self.hover_gen;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(HOVER_DELAY).await;
+                let _ = this.update(cx, |m, cx| {
+                    if m.hover_gen == generation {
+                        m.open = open;
+                        m.scroll[1] = ScrollHandle::new();
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -559,7 +576,16 @@ impl ContextMenu {
     fn render_quick(&self, me: &Entity<Self>, via: Option<AnyWindowHandle>, p: &Palette) -> AnyElement {
         let look = self.look;
         let w = look.button_w(self.quick.len(), self.width);
-        let mut row = crate::i18n::row().h(px(look.row_h())).px(px(look.inset())).gap(px(look.gap())).items_center();
+        // (the whole row, gaps included: the pointer on it takes the highlight off the rows)
+        let mut row =
+            crate::i18n::row().id("cm-quick-row").h(px(look.row_h())).px(px(look.inset())).gap(px(look.gap())).items_center().on_hover({
+                let me = me.clone();
+                move |on: &bool, _, cx| {
+                    if *on {
+                        me.update(cx, |m, cx| m.hover_quick(cx));
+                    }
+                }
+            });
         for (i, q) in self.quick.iter().enumerate() {
             let tip = q.tip.clone();
             let action = q.action.boxed_clone();
