@@ -182,9 +182,13 @@ pub struct Settings {
     pub tabs_fit_names: bool,
     pub animations: AnimPref,
     pub compact_window: bool,
-    /// The buttons on top of the editor's right-click menu as small icons, with Undo and Redo among
-    /// them; off, each button shows its name and Undo and Redo get a row of their own.
-    pub compact_context_menu: bool,
+    /// The buttons on top of the editor's right-click menu large, each with its name under its icon,
+    /// and Undo and Redo on a row of their own; off, small icon-only buttons with Undo and Redo among them.
+    pub large_context_menu_buttons: bool,
+    /// The same choice the other way round, as 0.7.0-beta.1 and 0.7.1-beta.1 saved it ("Compact
+    /// context menu toolbar": `false` meant large buttons). Read once by `sanitized`, never written.
+    #[serde(skip_serializing)]
+    pub compact_context_menu: Option<bool>,
     pub smooth_scroll: bool,
     pub status_bar: bool,
     /// The Notepad menu (File, Edit, View) under the tabs.
@@ -283,7 +287,8 @@ impl Default for Settings {
             tabs_fit_names: false,
             animations: AnimPref::System,
             compact_window: false,
-            compact_context_menu: true,
+            large_context_menu_buttons: false,
+            compact_context_menu: None,
             smooth_scroll: true,
             status_bar: true,
             menu_bar: true,
@@ -428,6 +433,10 @@ impl Settings {
         if self.font_family.trim().is_empty() || self.font_family == "Cascadia Mono" {
             self.font_family = DEFAULT_FONT.into();
         }
+        // the betas' compact toolbar switched off is the large buttons switched on
+        if self.compact_context_menu.take() == Some(false) {
+            self.large_context_menu_buttons = true;
+        }
         self
     }
 
@@ -474,6 +483,17 @@ mod tests {
         // the old default becomes the stack; another family stays
         assert_eq!(Settings::parse_lenient("font_family = \"Cascadia Mono\"\n").font_family, DEFAULT_FONT);
         assert_eq!(Settings::parse_lenient("font_family = \"Fira Code\"\n").font_family, "Fira Code");
+    }
+
+    #[test]
+    fn context_menu_buttons_from_the_betas() {
+        // off by default; the betas' "compact toolbar" key carries over the other way round, and is not written back
+        assert!(!Settings::default().large_context_menu_buttons);
+        let large = Settings::parse_lenient("compact_context_menu = false\n");
+        assert!(large.large_context_menu_buttons);
+        assert!(!large.to_toml().contains("compact_context_menu"));
+        assert!(!Settings::parse_lenient("compact_context_menu = true\n").large_context_menu_buttons);
+        assert!(Settings::parse_lenient("large_context_menu_buttons = true\n").large_context_menu_buttons);
     }
 
     #[test]
