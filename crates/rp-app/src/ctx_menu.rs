@@ -1419,12 +1419,9 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
     items.push(toggle(t!("Syntax highlighting"), L::Highlighter, s.syntax_highlighting, |s, v| s.syntax_highlighting = v));
     // spelling: Windows' dictionaries, with its corrections; on Linux the Hunspell dictionaries, when
     // one is installed (Settings says why there is none), without Autocorrect; not on macOS yet. The
-    // submenu stays even with one item on Linux: the dictionary's language is to join it
-    if rp_win::spell::PORTED && (cfg!(windows) || !crate::spelling::languages().is_empty()) {
-        let mut sub = vec![toggle(t!("Spell checking"), L::SpellCheck, s.spell_check, |s, v| s.spell_check = v)];
-        if rp_win::spell::AUTOCORRECT {
-            sub.push(toggle(t!("Autocorrect"), L::WandSparkles, s.auto_correct, |s, v| s.auto_correct = v));
-        }
+    // same items open from the status bar's spelling part
+    if crate::spelling::offered(cx) {
+        let sub = crate::spelling::menu_items(&s, cx);
         items.push(Item::Sub { label: t!("Spelling").into(), icon: Some(L::SpellCheck), enabled: true, items: sub });
     }
     let restore = window.focused(cx);

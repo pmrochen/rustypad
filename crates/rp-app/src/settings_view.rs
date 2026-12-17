@@ -1259,10 +1259,7 @@ fn spelling_card(p: &Palette, s: &Settings) -> Row {
 
 fn spell_language_card(p: &Palette, s: &Settings) -> Row {
     let langs = crate::spelling::languages().to_vec();
-    let name = |tag: &str| {
-        let native = crate::i18n::native_name(tag);
-        if native == "?" { tag.to_string() } else { format!("{native} ({tag})") }
-    };
+    let name = crate::spelling::dictionary_name;
     let current = s.spell_language.clone();
     let desc = if cfg!(windows) {
         t!("The dictionary to check with. The list shows the languages installed in Windows.")
