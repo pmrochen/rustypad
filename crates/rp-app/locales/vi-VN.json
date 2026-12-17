@@ -293,6 +293,7 @@
  "Save": "Lưu",
  "Save all": "Lưu tất cả",
  "Save as…": "Lưu thành…",
+ "Save to PDF": "Lưu dưới dạng PDF",
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "Tự động lưu tệp, như trong VS Code: sau một khoảng trễ, khi bạn chuyển sang tab hoặc ứng dụng khác, hoặc khi cửa sổ mất tiêu điểm. Các tab chưa đặt tên thay vào đó được giữ bởi tính năng khôi phục.",
  "Saving": "Lưu",
  "Scale": "Tỷ lệ",

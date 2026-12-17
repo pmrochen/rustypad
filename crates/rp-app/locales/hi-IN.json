@@ -293,6 +293,7 @@
  "Save": "सहेजें",
  "Save all": "सभी सहेजें",
  "Save as…": "इस रूप में सहेजें…",
+ "Save to PDF": "PDF के रूप में सहेजें",
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "VS Code की तरह फ़ाइलें अपने आप सहेजता है: कुछ देर बाद, जब आप किसी दूसरे टैब या ऐप पर जाते हैं, या जब विंडो का फ़ोकस हट जाता है। बिना शीर्षक वाले टैब इसके बजाय पुनर्प्राप्ति द्वारा रखे जाते हैं।",
  "Saving": "सहेजना",
  "Scale": "स्केल",

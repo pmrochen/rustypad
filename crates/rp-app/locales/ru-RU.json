@@ -293,6 +293,7 @@
  "Save": "Сохранить",
  "Save all": "Сохранить все",
  "Save as…": "Сохранить как…",
+ "Save to PDF": "Сохранить в PDF",
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "Сохраняет файлы сам, как VS Code: после задержки, при переходе на другую вкладку или в другое приложение, или когда окно теряет фокус. Вкладки без имени сохраняет восстановление.",
  "Saving": "Сохранение",
  "Scale": "Масштаб",

@@ -293,6 +293,7 @@
  "Save": "حفظ",
  "Save all": "حفظ الكل",
  "Save as…": "حفظ باسم…",
+ "Save to PDF": "حفظ بتنسيق PDF",
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "يحفظ الملفات تلقائيًا كما في VS Code: بعد مهلة، أو عند الانتقال إلى علامة تبويب أو تطبيق آخر، أو عندما تفقد النافذة التركيز. أما علامات التبويب بلا عنوان فيحتفظ بها الاسترداد.",
  "Saving": "الحفظ",
  "Scale": "المقياس",

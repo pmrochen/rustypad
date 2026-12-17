@@ -293,6 +293,7 @@
  "Save": "Kaydet",
  "Save all": "Tümünü kaydet",
  "Save as…": "Farklı kaydet…",
+ "Save to PDF": "PDF olarak kaydet",
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "Dosyaları VS Code gibi kendiliğinden kaydeder: bir süre sonra, başka bir sekmeye ya da uygulamaya geçince veya pencere odağı kaybedince. Adsız sekmeler bunun yerine kurtarma ile korunur.",
  "Saving": "Kaydetme",
  "Scale": "Ölçek",

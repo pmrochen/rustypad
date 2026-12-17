@@ -480,7 +480,7 @@ fn file_items(b: &Build, ws: &WeakEntity<Workspace>, st: &DocState) -> Vec<Item>
         b.cmd_if(t!("Save all"), L::SaveAll, a(SaveAll), st.any_dirty),
         Item::Separator,
     ];
-    // printing is not ported yet (rp_win::print has stubs elsewhere)
+    // printing is not ported to macOS yet (rp_win::print has stubs there)
     if rp_win::print::AVAILABLE {
         items.push(b.cmd_if(t!("Print…"), L::Printer, a(Print), st.doc));
     }

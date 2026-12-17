@@ -293,6 +293,7 @@
  "Save": "保存",
  "Save all": "すべて保存",
  "Save as…": "名前を付けて保存…",
+ "Save to PDF": "PDF に保存",
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "VS Code のようにファイルを自動で保存します: 一定時間後、別のタブやアプリに切り替えたとき、またはウィンドウがフォーカスを失ったとき。無題のタブは代わりに復元機能で保持されます。",
  "Saving": "保存",
  "Scale": "倍率",

@@ -293,6 +293,7 @@
  "Save": "저장",
  "Save all": "모두 저장",
  "Save as…": "다른 이름으로 저장…",
+ "Save to PDF": "PDF로 저장",
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "VS Code처럼 파일을 자동으로 저장합니다. 일정 시간 후, 다른 탭이나 앱으로 전환할 때, 또는 창이 포커스를 잃을 때 저장합니다. 제목 없는 탭은 대신 복구 기능이 보관합니다.",
  "Saving": "저장",
  "Scale": "배율",

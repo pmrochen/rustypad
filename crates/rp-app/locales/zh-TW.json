@@ -293,6 +293,7 @@
  "Save": "儲存",
  "Save all": "全部儲存",
  "Save as…": "另存新檔…",
+ "Save to PDF": "另存為 PDF",
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "像 VS Code 一樣自動儲存檔案：延遲之後、切換到其他索引標籤或應用程式時，或視窗失去焦點時。未命名的索引標籤改由復原功能保留。",
  "Saving": "儲存",
  "Scale": "縮放",

@@ -1,0 +1,154 @@
+*PPD-Adobe: "4.3"
+*FormatVersion: "4.3"
+*FileVersion: "2.4"
+*LanguageVersion: English
+*LanguageEncoding: ISOLatin1
+*PSVersion: "(3010.000) 0"
+*LanguageLevel: "3"
+*FileSystem: False
+*PCFileName: "ippeve.ppd"
+*Manufacturer: "Example"
+*ModelName: "Printer"
+*Product: "(Printer)"
+*NickName: "Printer - IPP Everywhere"
+*ShortNickName: "Printer - IPP Everywhere"
+*ColorDevice: False
+*cupsVersion: 2.4
+*cupsSNMPSupplies: False
+*cupsLanguages: "en_US en"
+*APSupplies: "https://localhost:8631/"
+*cupsFilter2: "application/vnd.cups-pdf application/pdf 10 -"
+*cupsFilter2: "image/pwg-raster image/pwg-raster 100 -"
+*OpenUI *PageSize: PickOne
+*OrderDependency: 10 AnySetup *PageSize
+*DefaultPageSize: Letter
+*PageSize A4: "<</PageSize[595.275590551181 841.889763779528]>>setpagedevice"
+*PageSize Env10: "<</PageSize[296.985826771654 684]>>setpagedevice"
+*PageSize EnvDL: "<</PageSize[311.811023622047 623.622047244094]>>setpagedevice"
+*PageSize Legal: "<</PageSize[612 1008]>>setpagedevice"
+*PageSize Letter: "<</PageSize[612 792]>>setpagedevice"
+*CloseUI: *PageSize
+*OpenUI *PageRegion: PickOne
+*OrderDependency: 10 AnySetup *PageRegion
+*DefaultPageRegion: Letter
+*PageRegion A4: "<</PageSize[595.275590551181 841.889763779528]>>setpagedevice"
+*PageRegion Env10: "<</PageSize[296.985826771654 684]>>setpagedevice"
+*PageRegion EnvDL: "<</PageSize[311.811023622047 623.622047244094]>>setpagedevice"
+*PageRegion Legal: "<</PageSize[612 1008]>>setpagedevice"
+*PageRegion Letter: "<</PageSize[612 792]>>setpagedevice"
+*CloseUI: *PageRegion
+*DefaultImageableArea: Letter
+*DefaultPaperDimension: Letter
+*ImageableArea A4: "9.637795275591 18 585.637795275591 823.889763779528"
+*PaperDimension A4: "595.275590551181 841.889763779528"
+*ImageableArea Env10: "18 18 278.985826771654 666"
+*PaperDimension Env10: "296.985826771654 684"
+*ImageableArea EnvDL: "18 18 293.811023622047 605.622047244094"
+*PaperDimension EnvDL: "311.811023622047 623.622047244094"
+*ImageableArea Legal: "18 18 594 990"
+*PaperDimension Legal: "612 1008"
+*ImageableArea Letter: "18 18 594 774"
+*PaperDimension Letter: "612 792"
+*OpenUI *InputSlot: PickOne
+*OrderDependency: 10 AnySetup *InputSlot
+*DefaultInputSlot: Main
+*InputSlot Auto: "<</MediaPosition 0>>setpagedevice"
+*en_US.InputSlot Auto/Automatic: ""
+*InputSlot Main: "<</MediaPosition 1>>setpagedevice"
+*en_US.InputSlot Main/Main: ""
+*InputSlot Manual: "<</MediaPosition 4>>setpagedevice"
+*en_US.InputSlot Manual/Manual: ""
+*InputSlot ByPassTray: "<</MediaPosition 19>>setpagedevice"
+*en_US.InputSlot ByPassTray/By-pass Tray: ""
+*CloseUI: *InputSlot
+*OpenUI *MediaType: PickOne
+*OrderDependency: 10 AnySetup *MediaType
+*DefaultMediaType: Stationery
+*MediaType Auto: "<</MediaType(Auto)>>setpagedevice"
+*en_US.MediaType Auto/Automatic: ""
+*MediaType Cardstock: "<</MediaType(Cardstock)>>setpagedevice"
+*en_US.MediaType Cardstock/Cardstock: ""
+*MediaType Envelope: "<</MediaType(Envelope)>>setpagedevice"
+*en_US.MediaType Envelope/Envelope: ""
+*MediaType Labels: "<</MediaType(Labels)>>setpagedevice"
+*en_US.MediaType Labels/Labels: ""
+*MediaType Other: "<</MediaType(Other)>>setpagedevice"
+*en_US.MediaType Other/Other: ""
+*MediaType Stationery: "<</MediaType(Stationery)>>setpagedevice"
+*en_US.MediaType Stationery/Stationery: ""
+*MediaType StationeryLetterhead: "<</MediaType(StationeryLetterhead)>>setpagedevice"
+*en_US.MediaType StationeryLetterhead/Letterhead: ""
+*MediaType Transparency: "<</MediaType(Transparency)>>setpagedevice"
+*en_US.MediaType Transparency/Transparency: ""
+*CloseUI: *MediaType
+*DefaultResolution: 600dpi
+*OpenUI *cupsPrintQuality: PickOne
+*OrderDependency: 10 AnySetup *cupsPrintQuality
+*en_US.Translation cupsPrintQuality/Print Quality: ""
+*DefaultcupsPrintQuality: Normal
+*cupsPrintQuality Draft: "<</HWResolution[300 300]>>setpagedevice"
+*en_US.cupsPrintQuality Draft/Draft: ""
+*cupsPrintQuality Normal: "<</HWResolution[600 600]>>setpagedevice"
+*en_US.cupsPrintQuality Normal/Normal: ""
+*cupsPrintQuality High: "<</HWResolution[600 600]>>setpagedevice"
+*en_US.cupsPrintQuality High/High: ""
+*CloseUI: *cupsPrintQuality
+*% ColorModel from pwg-raster-document-type-supported
+*OpenUI *ColorModel: PickOne
+*OrderDependency: 10 AnySetup *ColorModel
+*en_US.Translation ColorModel/Color Mode: ""
+*ColorModel FastGray: "<</cupsColorSpace 3/cupsBitsPerColor 1/cupsColorOrder 0/cupsCompression 0>>setpagedevice"
+*en_US.ColorModel FastGray/Fast Grayscale: ""
+*ColorModel Gray: "<</cupsColorSpace 18/cupsBitsPerColor 8/cupsColorOrder 0/cupsCompression 0>>setpagedevice"
+*en_US.ColorModel Gray/Grayscale: ""
+*DefaultColorModel: Gray
+*CloseUI: *ColorModel
+*APPrinterPreset Gray_with_Paper_Auto-Detect_-_Draft/Draft B&W: "
+  *cupsPrintQuality Draft *ColorModel Gray
+  com.apple.print.preset.graphicsType General
+  com.apple.print.preset.quality low
+  com.apple.print.preset.media-front-coating autodetect
+  com.apple.print.preset.output-mode monochrome"
+*End
+*APPrinterPreset Gray_with_Paper_Auto-Detect/Black and White: "
+  *cupsPrintQuality Normal *ColorModel Gray
+  com.apple.print.preset.graphicsType General
+  com.apple.print.preset.quality mid
+  com.apple.print.preset.media-front-coating autodetect
+  com.apple.print.preset.output-mode monochrome"
+*End
+*APPrinterPreset Photo_with_Paper_Auto-Detect/Photo: "
+  *cupsPrintQuality High *ColorModel Gray
+  com.apple.print.preset.graphicsType Photo
+  com.apple.print.preset.quality high
+  com.apple.print.preset.media-front-coating autodetect
+  com.apple.print.preset.output-mode color"
+*End
+*OpenUI *Duplex: PickOne
+*OrderDependency: 10 AnySetup *Duplex
+*en_US.Translation Duplex/2-Sided Printing: ""
+*DefaultDuplex: None
+*Duplex None: "<</Duplex false>>setpagedevice"
+*en_US.Duplex None/Off (1-Sided): ""
+*Duplex DuplexNoTumble: "<</Duplex true/Tumble false>>setpagedevice"
+*en_US.Duplex DuplexNoTumble/Long-Edge (Portrait): ""
+*Duplex DuplexTumble: "<</Duplex true/Tumble true>>setpagedevice"
+*en_US.Duplex DuplexTumble/Short-Edge (Landscape): ""
+*CloseUI: *Duplex
+*cupsBackSide: Normal
+*OpenUI *OutputBin: PickOne
+*OrderDependency: 10 AnySetup *OutputBin
+*DefaultOutputBin: FaceDown
+*DefaultOutputOrder: Normal
+*OutputBin FaceDown: ""
+*en_US.OutputBin FaceDown/Face Down: ""
+*PageStackOrder FaceDown: Normal
+*CloseUI: *OutputBin
+*OpenUI *cupsFinishingTemplate: PickOne
+*OrderDependency: 10 AnySetup *cupsFinishingTemplate
+*en_US.Translation cupsFinishingTemplate/Finishing Preset: ""
+*DefaultcupsFinishingTemplate: none
+*cupsFinishingTemplate none: ""
+*en_US.cupsFinishingTemplate none/None: ""
+*CloseUI: *cupsFinishingTemplate
+*cupsSingleFile: true

@@ -293,6 +293,7 @@
  "Save",
  "Save all",
  "Save as…",
+ "Save to PDF",
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.",
  "Saving",
  "Scale",

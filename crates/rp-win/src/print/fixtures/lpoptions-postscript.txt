@@ -1,0 +1,4 @@
+PageSize/Media Size: Letter Legal Executive Tabloid A3 A4 A5 B5 EnvISOB5 Env10 EnvC5 EnvDL EnvMonarch
+InputSlot/Media Source: *Default Upper Manual
+Duplex/2-Sided Printing: *None DuplexNoTumble DuplexTumble
+Option1/Duplexer: *False True
