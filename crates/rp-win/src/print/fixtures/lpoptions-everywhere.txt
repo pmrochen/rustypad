@@ -1,0 +1,8 @@
+PageSize/Media Size: A4 Env10 EnvDL Legal *Letter
+InputSlot/Media Source: Auto *Main Manual ByPassTray
+MediaType/Media Type: Auto Cardstock Envelope Labels Other *Stationery StationeryLetterhead Transparency
+cupsPrintQuality/cupsPrintQuality: Draft *Normal High
+ColorModel/Output Mode: FastGray *Gray
+Duplex/Duplex: *None DuplexNoTumble DuplexTumble
+OutputBin/OutputBin: *FaceDown
+cupsFinishingTemplate/cupsFinishingTemplate: *none

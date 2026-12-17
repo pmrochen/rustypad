@@ -69,7 +69,8 @@ crates/rp-win    Windows integration with the same API everywhere (stubs where n
                  (ISpellChecker on its own COM thread), whether rustypad runs inside another app's
                  package (package.rs), the menus' popup windows (no activation on click, rounded
                  corners, Mica / Mica Alt / Acrylic backdrop),
-                 printing (printers and their papers via winspool, GDI output, the system print dialog).
+                 printing (printers and their papers via winspool, GDI output, the system print dialog;
+                 on Linux the pages as a PDF, print/pdf.rs, sent to CUPS through its tools, print/cups.rs).
                  On Linux: the tray as a StatusNotifierItem (ksni), file types and start at sign-in
                  through the user's desktop entries (desktop.rs, which also removes an AppImage and
                  its traces), the file manager over D-Bus, raising a window on Wayland with an XDG
@@ -90,7 +91,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/find_bar.rs     find/replace bar (match case, whole word, regex), match highlights
   src/print_dialog.rs the Print dialog (Ctrl+P), Firefox's layout in rustyfiles' look: preview left,
                       options right, the window dimmed (0.35, as rustyfiles' prompts); printers that save
-                      a file (PDF, XPS) get the app's own save prompt, then print in the background
+                      a file (PDF, XPS, and Linux's "Save to PDF") get the app's own save prompt, then print
+                      in the background
   src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu)
   src/ctx_menu.rs     the app's menus, like rustyfiles' modern menu (its sizes): the editor's right-click
                       menu (a row of buttons on top whose look is the setting Appearance › Large icon buttons in
@@ -273,7 +275,7 @@ release build and a start-up check (PORTING.md).
   "Fit to page width" (the default, as in Firefox) shrinks the text so the longest line fits, down
   to half size, then wraps; "Scale" keeps the size and wraps. The header and footer keep the
   editor's size × 0.85 whatever the scale. Two-sided printing on paper is not checked yet. Printing
-  elsewhere than Windows: PORTING.md.
+  on Linux (CUPS and Save to PDF, December 2026; not on macOS yet): PORTING.md, "Printing".
 - **Known issue: unsaved text can end up in another app's private storage** (found December 2026, not
   fixed). A program inside an MSIX package (seen with the Claude desktop app) can start rustypad inside
   that package. Windows can then redirect what rustypad writes under `%LOCALAPPDATA%` and `%APPDATA%`
@@ -442,7 +444,9 @@ release build and a start-up check (PORTING.md).
   CSV/TSV, JSON), printing should be able to print what the preview shows: rendered Markdown
   (headings, lists, tables, code blocks, alerts, pictures), the CSV table, the JSON tree. That needs
   a page layout of the rendered blocks for the print preview and for `rp_win::print`, and a choice
-  in the Print dialog (the text or the preview).
+  in the Print dialog (the text or the preview). On Linux it also means turning on `subsetter`'s
+  `variable-fonts` feature in `rp-win` (owner's decision, December 2026): the PDF embeds only a
+  variable font's default instance today, so bold and other weights need it (PORTING.md, "Printing").
 - **Possible future enhancements** (not done; ask the owner first):
   - Task-list checkboxes in the Markdown preview that tick `[ ]` / `[x]` in the source (gpui-base's
     `on_task_toggle`), as an edit of the document that Undo can take back.

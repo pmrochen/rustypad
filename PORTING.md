@@ -63,10 +63,10 @@ the settings portal, live switches.
 - The accent colour and reduced motion come from the settings portal (`rp_win::system::watch_desktop`,
   ashpd on a thread of its own). XFCE has no Settings portal, so it stays light with the default
   accent.
-- Hidden on Linux until ported: Print (`keymap::WINDOWS_ONLY`, `rp_win::print::AVAILABLE`; the
-  dialog would show its preview but has no printers, the `rp_win::print` stubs), spelling (Settings
-  and the context menu; the settings would say "not available"), window and menu materials (Mica,
-  Mica Alt, Acrylic; Linux has no common equivalent), and the Notepad redirect (Windows only).
+- Hidden on Linux until ported: spelling (Settings and the context menu; the settings would say
+  "not available"), window and menu materials (Mica, Mica Alt, Acrylic; Linux has no common
+  equivalent), and the Notepad redirect (Windows only). Print was hidden too until it was ported
+  (see "Printing"); it is hidden on macOS (`keymap::NOT_ON_MACOS`, `rp_win::print::AVAILABLE`).
 - Menus are drawn inside the window (the popup-window menus are Windows only,
   `ctx_menu::popup_menus`), so a long menu in a small window scrolls instead of reaching past the
   window's edge.
@@ -155,6 +155,95 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
   0.7.0 or earlier to a fixed version still leaves the old runtime until that run quits (the old
   updater passed its pipe on to the new runtime), once.
 
+### Printing (December 2026)
+
+File › Print… (Ctrl+P) on Linux is the same Print dialog as on Windows (`print_dialog.rs`, Firefox's
+layout): the owner chose it over GTK's dialog. Its destinations are the CUPS printers, the default
+one first, and "Save to PDF" (as Firefox's on Linux), which works without CUPS. "Print using the
+system dialog…" stays Windows only.
+
+- **The pages as a PDF** (`rp_win::print::pdf`, with `pdf-writer` and `subsetter`, both new, approved
+  by the owner). One PDF page per sheet, of the paper's size as it lies (a landscape sheet is a
+  landscape page). The text is in the editor's font, found through fontconfig at the editor's weight
+  (`print/fonts.rs`; the library GPUI already links), embedded as a subset (TrueType outlines as
+  CIDFontType2, CFF as a bare CIDFontType0C). A character the font lacks comes from the first font
+  in fontconfig's fallback order that has it (`FcFontSort` with the character), so CJK, Arabic and
+  Hebrew print when such a font is installed. Each run is put in visual order with `unicode-bidi`
+  (the paragraph's direction from its first strong character, as the preview) and shaped with
+  `rustybuzz` (Arabic joining, ligatures, marks), and glyphs keep the font's own advances, as the
+  preview draws them. A ToUnicode map makes the text selectable and searchable; the document's name
+  is the PDF's title (shown by viewers, `DisplayDocTitle`); line numbers, header and footer are grey
+  (`0.376`, Windows' `#606060`) in colour, black otherwise. Fonts that have no bold of their own get a
+  stroke when the editor's weight is 600 or more. `subsetter` is built without its variable-font
+  feature (that would bring a second set of font crates, `skrifa`/`write-fonts` of other versions),
+  so a variable font prints its default instance. That matters because Cascadia Mono, in the default
+  font list, is a variable font on Linux (`fonts-cascadia-code`): checked, its Regular prints right
+  and Bold gets the stroke (it looks bold, but is not the font's own Bold design); a light weight
+  prints as Regular. **To do with printing the rendered Markdown preview** (owner's decision,
+  December 2026): turn on `subsetter`'s `variable-fonts` feature then (headings and bold text need
+  real weights), embedding the instance fontconfig names (the upper 16 bits of `FC_INDEX`, dropped in
+  `print/fonts.rs` today) with `subsetter::subset_with_variations`.
+- **CUPS without libcups** (`rp_win::print::cups`). Printers from `lpstat -e`, the default from
+  `lpstat -d`; papers, two-sided printing and colour models from `lpoptions -p NAME -l`, which has the
+  user's own defaults (`~/.cups/lpoptions`). The PPD, which CUPS serves at `/printers/NAME.ppd` (the
+  file itself is root's only), adds each paper's size, printable area and name, and `ColorDevice`;
+  it is read over HTTP from `CUPS_SERVER`, client.conf's ServerName or the local socket. Without it
+  (a remote server that wants TLS, say), papers of known names get their sizes from a table and
+  "Minimum" margins the defaults. Papers keep Windows' `DMPAPER_*` numbers (the settings' `paper`),
+  others a number made from the name (`0x8000` up), the same at every start. The job goes through
+  `lp -d NAME -t TITLE -n COPIES -o collate=true -o media=… -o sides=… -o print-color-mode=…` (and
+  the PPD's own `ColorModel` choice when it has one) with a temporary PDF (mode 0600, removed after
+  `lp`). Every tool runs in the C locale, off the UI thread, with a 15 s limit.
+- **Margins**: "Minimum" is the PPD's printable area of the paper (`ImageableArea`), and 0 for Save to
+  PDF. A landscape sheet is a landscape PDF page, which CUPS' pdftopdf turns onto the paper the way
+  the PPD's `*LandscapeOrientation` says (libppd turns it into `landscape-orientation-requested-preferred`
+  for libcupsfilters): counter-clockwise for `Plus90`, the page's top on the paper's left edge;
+  clockwise for `Minus90` and for a PPD without the keyword (libppd's default, as in the PPDs CUPS
+  makes for driverless printers). So the landscape margins are the paper's turned that way
+  (`cups::landscape_margins`); only without a PPD does each side keep clear of both edges it could
+  land on. Checked: the HP, generic PostScript and cups-pdf PPDs (`Plus90`), the same PPDs changed
+  to `Minus90`, and the driverless queue each turned the page as their keyword says; with a PPD of a
+  lopsided printable area on A4 (10 pt at the sides, 52 at the top, 60 at the bottom), `Plus90` and
+  `Minus90`, a landscape page full of text printed with "Minimum" margins stayed inside it on the
+  paper (measured on the output with `pdftotext -bbox`), where the other turn would have put text
+  10 pt from the 60 pt edge.
+- **Checked in the sandbox** (see "Testing in the cloud sandbox" for the set-up): four queues, a
+  cups-pdf printer, an HP Color LaserJet CM3530 PPD and the generic PostScript PPD writing to files,
+  and a driverless IPP Everywhere printer (`ippeveprinter`, queue made with `-m everywhere`). The app
+  was driven under Xvfb: the printers listed with the default first, each printer's own papers (the
+  IPP printer's five, the HP's with the borderless variants left out), a monochrome printer forcing
+  "Black and white", "Minimum" margins from the PPD, a job on each queue, Save to PDF through the
+  desktop's save dialog (xdg-desktop-portal-gtk), the error when a printer is deleted between
+  choosing it and printing ("Couldn't print: lp: Error - The printer or class does not exist.", no
+  crash), and only "Save to PDF" with cupsd stopped or `lpstat` missing. CUPS' log showed the options
+  arriving (`media=A5`, `sides=two-sided-short-edge` turned into `Duplex=DuplexTumble`,
+  `print-color-mode=monochrome` with `ColorModel=Gray`, two copies collated: 24 pages for 12 sheets).
+  The PDFs were checked with `qpdf --check` (no errors), `pdfinfo` (page sizes A4, Letter, A5 and
+  landscape, page count, title), `pdffonts` (embedded subsets with ToUnicode), `pdftotext` (Polish,
+  Russian, Greek, Japanese, Chinese, Korean, Arabic and Hebrew text extracted; tabs; wrapped long
+  lines) and renders: pages per sheet (6), page ranges ("2-3,5" gives those pages with their own page
+  numbers), Fit to page width against Scale 150 %, an empty document (one page with header and
+  footer). The preview and the PDF were compared side by side at 200 %: the same lines, wraps and
+  right-to-left order. Also checked: a remote CUPS server (a second cupsd listening only on TCP,
+  `CUPS_SERVER=127.0.0.1:6631`: its printers, its PPD over TCP, a job with its options); a network
+  printer found over DNS-SD with no queue (the driverless printer with its queue deleted, listed by
+  `lpstat -e`): `lpoptions` makes CUPS create a temporary queue, so its papers and margins come as for
+  any other, and the job arrived. Through a remote server CUPS refuses to make such a queue ("Only local
+  users can create a local printer"; plain `lp` fails the same way), and the error is shown. Save to PDF
+  with the save dialogs of KDE's portal (X11) and of GNOME's (GNOME Shell 46, headless, Wayland).
+  Unit tests: the CUPS parsers on real `lpstat`, `lpoptions` and PPD output
+  (`print/fixtures`) and the PDF writer (pages, fonts, ToUnicode, fallbacks, right-to-left order).
+- **Timings** (sandbox, `--profile fast`): a 1 MB text (240 pages): the dialog opens in about 0.2 s;
+  Print places the sheets on the UI thread in 28 ms, then makes the PDF (611 KB) in the background in
+  0.4 s; typing in the editor right after Print went on without a pause. A page of mixed scripts takes
+  about 25 ms.
+- **What differs from Windows**: copies are CUPS' (`-n`, collated); Save to PDF writes one copy;
+  Hebrew next to DejaVu Sans Mono comes out in FreeMono (fontconfig's monospace fallback), where
+  GPUI's own fallback list (the preview, the editor) picks a sans font.
+- **Possible later**: the desktop's own print dialog through the XDG print portal
+  (`org.freedesktop.portal.Print`, which takes a PDF), as a link like Windows' "Print using the
+  system dialog…"; Flatpak would need it, as `lp` is not reachable from its sandbox.
+
 ### Testing in the cloud sandbox
 
 The sandbox is an Ubuntu 24.04 container without a display. Each desktop ran on its own Xvfb with
@@ -169,10 +258,34 @@ version in `usr/bin/sq.version`, pack it again with appimagetool; a package for 
 the release's `.nupkg` (a zip) with `lib/app/rustypad.AppImage` replaced, put in
 `/var/tmp/velopack/rustypad/packages`. Packages installed with apt are gone after a container restart.
 
+Printing: `apt-get install cups cups-client cups-bsd printer-driver-cups-pdf cups-ipp-utils
+poppler-utils qpdf fonts-noto-cjk fonts-noto-core`, then `cupsd`, and queues with `lpadmin -p NAME -E
+-v URI -m PPD` (`lpinfo -m` lists the PPDs): `cups-pdf:/` with `lsb/usr/cups-pdf/CUPS-PDF_opt.ppd`
+(PDFs in `~/PDF`), and `file:///tmp/cups-out/NAME.out` with another PPD, which needs `FileDevice Yes`
+in `/etc/cups/cups-files.conf` and an existing, writable file (cupsd cannot reach the session's
+scratch folder). `ippeveprinter` needs Avahi (`dbus-daemon --system`, `avahi-daemon -D`) and an IPv6
+listener, which this kernel lacks: an `LD_PRELOAD` shim that answers `socket(AF_INET6)` with an unused
+Unix socket (and `bind`/`listen`/`setsockopt` on it with success) lets it start;
+`ippeveprinter -2 -k -p 8631 -d DIR -f application/pdf,image/pwg-raster -n localhost NAME`, then
+`lpadmin -p NAME -E -v ipp://localhost:8631/ipp/print -m everywhere`. `cupsctl --debug-logging` puts
+each job's options in `/var/log/cups/error_log`. The save prompt needs xdg-desktop-portal with its GTK
+backend on the session bus (`portals.conf` with `default=gtk`; `kde` with xdg-desktop-portal-kde
+works under Xvfb too). GNOME's backend serves file dialogs only with GNOME Shell running: `gnome-shell
+--headless --wayland --unsafe-mode --virtual-monitor 1600x1000` needs `xwayland`, and
+`/run/systemd/seats` moved away while it runs (without it the shell uses a dummy login manager instead
+of asking logind, which the sandbox has not). With `--unsafe-mode`, `org.gnome.Shell.Eval` drives it:
+`Main.overview.hide()`, input through a Clutter virtual device
+(`get_default_seat().create_virtual_device`, `notify_keyval`, `notify_absolute_motion`,
+`notify_button`), and screenshots through `org.gnome.Shell.Screenshot.Screenshot`. A second cupsd for
+a "remote" server: its own `cupsd.conf` (`Listen 127.0.0.1:6631`) and `cups-files.conf` (its own
+ServerRoot, spool, cache, state and log folders), started with `cupsd -c … -s …`; do not copy
+`/etc/cups`' `printers.conf*`, or it serves the local queues too.
+
 ### Yet to be built
 
 - Spell checking: Hunspell with the system's dictionaries (CLAUDE.md, Spelling).
-- Printing: no Linux printing yet (CUPS, or a GTK/portal print dialog, is to be decided).
+- Printing through the desktop's own print dialog (the XDG print portal, `org.freedesktop.portal.Print`),
+  as a link like Windows' "Print using the system dialog…": possible later, not planned (see "Printing").
 - AppStream metainfo (`metainfo.xml`) for GNOME Software and KDE Discover; it matters once distro or
   Flatpak packages exist.
 - Other formats: .deb, .rpm, Flatpak/Flathub, AUR (later).
@@ -206,6 +319,12 @@ Everything so far ran in the sandbox: virtual displays and software rendering on
   on from its mount until it quits.
 - Long wrapped Arabic and Hebrew lines are misplaced by GPUI's Linux text backend, in the editor and
   in the Markdown preview (short lines are right); the fix is upstream.
+- Printing on real printers (checked with virtual ones only, "Printing"): paper actually coming out,
+  two-sided printing, colour against black and white, the printable area of drivers that report it
+  wrong, a remote CUPS server that requires TLS (the PPD is then not read: papers from the table,
+  default margins), and CUPS 3 (not packaged for Ubuntu 24.04; it has no PPDs, so the same fallback
+  applies, and its `lpoptions` was never seen). PAPPL printer applications are driverless IPP
+  printers to CUPS 2, as the sandbox's `ippeveprinter`.
 - When it is stable: CLAUDE.md's Platforms row can say Linux is released, not in progress.
 
 ## macOS (planned)
@@ -252,7 +371,8 @@ rustyfiles looks native, so that rule cannot hold there. The owner decides betwe
      `activateFileViewerSelectingURLs`, or `open -R`), or rustyfiles' Mac app when installed;
    - accent colour and dark mode from the system;
    - spell checking: NSSpellChecker (CLAUDE.md, Spelling);
-   - printing: macOS's print system, or the existing Print dialog;
+   - printing: the Linux path may serve as it is (macOS has CUPS and its `lp` tools), with the
+     fonts found through Core Text instead of fontconfig; or macOS's own print system;
    - window vibrancy in place of Mica;
    - the editor font: `ui-monospace` resolves to SF Mono there, `monospace` to Menlo.
 4. **Accessibility**: VoiceOver; GPUI's accessibility support on macOS is to be confirmed first.

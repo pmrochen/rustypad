@@ -2,8 +2,9 @@
 //! the left with buttons to page through them, the choices on the right (printer, copies,
 //! orientation, pages, colour; "More settings": paper, scale, pages per sheet, margins, two-sided
 //! printing, header and footer, line numbers, the selection only), Windows' own print dialog a
-//! link away. It is drawn in the window over the dimmed editor, in rustyfiles' dialog look (its
-//! veil, card, footer and buttons).
+//! link away (on Windows). It is drawn in the window over the dimmed editor, in rustyfiles' dialog
+//! look (its veil, card, footer and buttons). On Linux the destinations are the CUPS printers and
+//! "Save to PDF" (as Firefox's), which asks for the file with the app's own save prompt.
 //!
 //! The pages come from `rp_core::print` (the same layout is drawn here and sent to the printer,
 //! `rp_win::print`), measured with the editor font through GPUI's text system. Printers answer
@@ -258,6 +259,7 @@ impl PrintDialog {
             return;
         }
         self.prefs.printer = name.clone();
+        self.copies = self.copies.min(self.max_copies());
         self.caps_task = Some(cx.spawn(async move |this, cx| {
             let caps = cx.background_spawn(async move { rp_win::print::capabilities(&name) }).await;
             let _ = this.update(cx, |this, cx| this.set_caps(caps, cx));
@@ -276,7 +278,7 @@ impl PrintDialog {
             if !c.color {
                 self.prefs.color = false;
             }
-            self.copies = self.copies.min(9999);
+            self.copies = self.copies.min(self.max_copies());
         }
         self.caps = caps;
         self.load_min_margins(cx);
@@ -299,6 +301,16 @@ impl PrintDialog {
                 }
             });
         }));
+    }
+
+    /// "Save to PDF" writes one file: copies of it would be the same file.
+    fn max_copies(&self) -> u16 {
+        if self.prefs.printer == rp_win::print::SAVE_TO_PDF { 1 } else { 999 }
+    }
+
+    /// A destination's name as shown ("Save to PDF" in the UI's language).
+    fn printer_name(name: &str) -> String {
+        if name == rp_win::print::SAVE_TO_PDF { t!("Save to PDF").to_string() } else { name.to_string() }
     }
 
     fn papers(&self) -> Vec<Paper> {
@@ -407,6 +419,7 @@ impl PrintDialog {
             duplex: self.prefs.duplex,
             font: self.font.clone(),
             font_weight: self.font_weight,
+            sheet_mm: self.setup.sheet_mm,
             devmode,
             output: None,
         }
@@ -450,7 +463,9 @@ impl PrintDialog {
 
     /// Prints the selected sheets in the background and closes the dialog.
     fn send(&mut self, job: Job, window: &mut Window, cx: &mut Context<Self>) {
+        let started = std::time::Instant::now();
         let sheets: Vec<Vec<Text>> = (0..self.sheets.len()).map(|i| self.sheet_texts(i)).collect();
+        log::info!("print: {} sheets placed in {:?}", sheets.len(), started.elapsed());
         let prefs = self.prefs.clone();
         crate::settings::update_quiet(cx, |s| s.print = prefs);
         let handle = window.window_handle();
@@ -1014,7 +1029,7 @@ impl PrintDialog {
         } else if self.prefs.printer.is_empty() {
             t!("No printers").to_string()
         } else {
-            self.prefs.printer.clone()
+            Self::printer_name(&self.prefs.printer)
         };
         let has_printers = self.printers.as_ref().is_some_and(|l| !l.is_empty());
         let field = select_field(p, "pr-printer", Some(L::Printer), printer_label.clone(), has_printers);
@@ -1028,8 +1043,8 @@ impl PrintDialog {
                     let opts = list
                         .into_iter()
                         .map(|pr| {
-                            let label =
-                                if pr.default { crate::i18n::tf("{name} (default)", &[("name", &pr.name)]) } else { pr.name.clone() };
+                            let shown = Self::printer_name(&pr.name);
+                            let label = if pr.default { crate::i18n::tf("{name} (default)", &[("name", &shown)]) } else { shown };
                             (pr.name, label, true)
                         })
                         .collect();
@@ -1043,7 +1058,7 @@ impl PrintDialog {
 
         // Copies
         let copies = self.copies;
-        let max_copies = 999;
+        let max_copies = self.max_copies();
         body = body.child(
             v_flex().child(label(p, t!("Copies"))).child(
                 h_flex()
