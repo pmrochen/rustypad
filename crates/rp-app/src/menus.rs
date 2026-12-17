@@ -13,6 +13,7 @@ use std::rc::Rc;
 
 use crate::actions::*;
 use crate::ctx_menu::{Anchor, ContextMenu, Item, Run};
+use crate::menu_metrics::MenuMetrics;
 use crate::t;
 use crate::theme::Palette;
 use crate::workspace::{OnPress as _, Workspace, a11y_listener};
@@ -25,8 +26,9 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
     let s = crate::settings::get(cx);
     let hidden = s.toolbar_hidden.clone();
     let preview_on = s.preview;
-    // rustyfiles' command bar: 44 high, 38 in the compact window
-    let bar_h = if s.compact_window { 38. } else { 44. };
+    // rustyfiles' command bar (44 high, 38 in the compact window), or the compact menus' (32)
+    let m = MenuMetrics::get(cx);
+    let bar_h = m.bar_h(s.compact_window);
     let editor = ws.active_doc().map(|d| d.read(cx).editor.clone());
     let has_selection = editor.as_ref().is_some_and(|e| !e.read(cx).selected_range().is_empty());
     let on_doc = editor.is_some();
@@ -122,17 +124,16 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
         .text_sm()
         .child(menus)
         .when(!tools.is_empty(), |d| {
-            d.child(div().w(px(1.)).h(px(20.)).mx_1().bg(p.divider))
+            d.child(div().w(px(1.)).h(px(m.tool_divider_h)).mx_1().bg(p.divider))
                 .child(crate::i18n::row().id("toolbar").role(Role::Toolbar).gap_0p5().items_center().children(tools))
         })
         .child(div().flex_1())
         .when(!hidden.iter().any(|h| h == "preview"), |d| d.child(preview_button(p, previewable, preview_on, cx)))
         .child(
-            // (rustyfiles' Settings button: 32 × 32, as its command buttons are high)
-            bar_button(p, "menu-settings", L::Settings, true)
+            // (as wide as the toolbar's buttons, so that it lines up with Preview beside it)
+            bar_button(p, &m, "menu-settings", L::Settings, true)
                 .aria_label(t!("Settings"))
                 .when_some(crate::ctx_menu::hint("OpenSettings", cx), |d, keys| d.aria_keyshortcuts(keys))
-                .w(px(32.))
                 .tooltip(|window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(t!("Settings")).action(&OpenSettings, None).build(window, cx)
                 })
@@ -145,7 +146,7 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
 /// document that has one (Markdown, CSV, TSV, JSON); the setting itself stays as it is on others.
 fn preview_button(p: &Palette, previewable: bool, on: bool, cx: &mut Context<Workspace>) -> AnyElement {
     let shown = previewable && on;
-    bar_button(p, "tool-preview", L::Eye, previewable)
+    bar_button(p, &MenuMetrics::get(cx), "tool-preview", L::Eye, previewable)
         .aria_label(t!("Preview"))
         .aria_toggled(if shown { Toggled::True } else { Toggled::False })
         .when_some(crate::ctx_menu::hint("TogglePreview", cx), |d, keys| d.aria_keyshortcuts(keys))
@@ -158,7 +159,7 @@ fn preview_button(p: &Palette, previewable: bool, on: bool, cx: &mut Context<Wor
 /// A toolbar button: its settings key, icon, words, action, and whether it can be used now.
 type ToolButton = (&'static str, L, &'static str, Box<dyn Action>, bool);
 
-/// One button of the bar: rustyfiles' command button (36 × 32, a 16 px icon, rounded 6). It runs
+/// One button of the bar: rustyfiles' command button (see `bar_button`). It runs
 /// an editor action on the active document, as its menu item does.
 #[allow(clippy::too_many_arguments)]
 fn tool_button(
@@ -174,7 +175,7 @@ fn tool_button(
     let tip_action = action.boxed_clone();
     // ("input::Undo" is the command "Undo", as in the menus)
     let keys = crate::ctx_menu::hint(action.name().rsplit("::").next().unwrap_or_default(), cx);
-    bar_button(p, SharedString::from(format!("tool-{key}")), icon, enabled)
+    bar_button(p, &MenuMetrics::get(cx), SharedString::from(format!("tool-{key}")), icon, enabled)
         .aria_label(label)
         .when_some(keys, |d, keys| d.aria_keyshortcuts(keys))
         .tooltip(move |window, cx| {
@@ -192,16 +193,17 @@ fn tool_button(
         .into_any_element()
 }
 
-/// rustyfiles' command button: 36 × 32, a 16 px icon, rounded 6, a hover and a pressed shade.
-/// A button for screen readers too (the caller names it); a disabled one says so.
-fn bar_button(p: &Palette, id: impl Into<ElementId>, icon: L, enabled: bool) -> Stateful<Div> {
+/// rustyfiles' command button: 36 × 32 (30 × 26 with Compact menus, see `menu_metrics`), a 16 px
+/// icon, rounded 6, a hover and a pressed shade. A button for screen readers too (the caller names
+/// it); a disabled one says so.
+fn bar_button(p: &Palette, m: &MenuMetrics, id: impl Into<ElementId>, icon: L, enabled: bool) -> Stateful<Div> {
     let (hover, pressed) = (p.hover, p.pressed);
     div()
         .id(id)
         .role(Role::Button)
         .when(!enabled, |d| d.a11y_synthetic_children(|b| b.parent_node().set_disabled()))
-        .w(px(36.))
-        .h(px(32.))
+        .w(px(m.tool_w))
+        .h(px(m.tool_h))
         .flex_shrink_0()
         .flex()
         .items_center()
@@ -209,7 +211,7 @@ fn bar_button(p: &Palette, id: impl Into<ElementId>, icon: L, enabled: bool) -> 
         .rounded(crate::theme::RADIUS_SM)
         .text_color(if enabled { p.text } else { p.text_tertiary })
         .when(enabled, |d| d.hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed)))
-        .child(Icon::new(icon).size(px(16.)))
+        .child(Icon::new(icon).size(px(m.tool_icon)))
 }
 
 /// Opens menu `ix` of the bar (replacing the menu that is open), or closes the menus (`None`).

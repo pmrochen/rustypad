@@ -14,6 +14,7 @@ pub mod editor_view;
 pub mod find_bar;
 pub mod i18n;
 pub mod installer;
+pub mod menu_metrics;
 pub mod menus;
 pub mod minimap;
 pub mod palette;

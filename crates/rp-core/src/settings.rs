@@ -182,6 +182,10 @@ pub struct Settings {
     pub tabs_fit_names: bool,
     pub animations: AnimPref,
     pub compact_window: bool,
+    /// Smaller menus: the menu bar and its buttons, the menus' rows, padding and separators (the
+    /// sizes are `rp-app`'s `menu_metrics`). Off on Windows, where the menus match rustyfiles', on
+    /// elsewhere. While on, the large buttons on top of the right-click menu are off.
+    pub compact_menus: bool,
     /// The buttons on top of the editor's right-click menu large, each with its name under its icon,
     /// and Undo and Redo on a row of their own; off, small icon-only buttons with Undo and Redo among them.
     pub large_context_menu_buttons: bool,
@@ -287,6 +291,7 @@ impl Default for Settings {
             tabs_fit_names: false,
             animations: AnimPref::System,
             compact_window: false,
+            compact_menus: !cfg!(windows),
             large_context_menu_buttons: false,
             compact_context_menu: None,
             smooth_scroll: true,
@@ -489,6 +494,9 @@ mod tests {
     fn context_menu_buttons_from_the_betas() {
         // off by default; the betas' "compact toolbar" key carries over the other way round, and is not written back
         assert!(!Settings::default().large_context_menu_buttons);
+        assert_eq!(Settings::default().compact_menus, !cfg!(windows));
+        assert!(Settings::parse_lenient("compact_menus = true\n").compact_menus);
+        assert!(!Settings::parse_lenient("compact_menus = false\n").compact_menus);
         let large = Settings::parse_lenient("compact_context_menu = false\n");
         assert!(large.large_context_menu_buttons);
         assert!(!large.to_toml().contains("compact_context_menu"));
