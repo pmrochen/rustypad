@@ -1,6 +1,6 @@
 //! Notepad's status bar: position, words (plain text and Markdown), characters, zoom, line ending,
-//! encoding, plus the language and, at the far right, the spelling dictionary's language (two letters,
-//! underlined while spell checking is on). Each part is a button: position opens Go to line, zoom
+//! encoding, plus the language and, at the far right, the spelling dictionary's tag ("en-US", with a red
+//! wavy underline while spell checking is on). Each part is a button: position opens Go to line, zoom
 //! shows a slider, the others open their lists, drawn like the app's other menus (`ctx_menu`) and
 //! rising from the part; the spelling part opens the right-click menu's Spelling submenu.
 
@@ -61,7 +61,7 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
     let spelling = if crate::spelling::offered(cx) {
         let s = crate::settings::get(cx);
         let (setting, on) = (s.spell_language.clone(), s.spell_check);
-        crate::spelling::short_code(&setting, cx).map(|code| (code, on))
+        crate::spelling::current_tag(&setting, cx).map(|code| (code, on))
     } else {
         None
     };
@@ -130,15 +130,16 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
         .child(list(2, "st-eol", eol.display_name().to_string(), cx))
         .child(sep())
         .child(list(3, "st-enc", crate::menus::encoding_label(enc), cx))
-        .when_some(spelling, |el, (code, on)| el.child(sep()).child(spelling_part(ws, code, on, cx)))
+        .when_some(spelling, |el, (code, on)| el.child(sep()).child(spelling_part(p, ws, code, on, cx)))
         .into_any_element()
 }
 
-/// The spelling part: the dictionary's two letters, underlined while spell checking is on (as the
-/// misspelled words are), opening the Spelling submenu's items. Screen readers hear "Spelling: EN"
-/// and whether spell checking is on.
-fn spelling_part(ws: &Workspace, code: String, on: bool, cx: &mut Context<Workspace>) -> impl IntoElement {
+/// The spelling part: the dictionary's tag as the Spelling submenu shows it ("en-US"), with the
+/// misspelled words' red wavy underline while spell checking is on, opening the Spelling submenu's
+/// items. Screen readers hear "Spelling: en-US" and whether spell checking is on.
+fn spelling_part(p: &Palette, ws: &Workspace, code: String, on: bool, cx: &mut Context<Workspace>) -> impl IntoElement {
     let anchors = ws.status_anchors.clone();
+    let red = crate::spelling::underline_color(p.dark);
     let state = if on { t!("On") } else { t!("Off") };
     let name = format!("{}: {code}, {} {}", t!("Spelling"), t!("Spell checking"), state.to_lowercase());
     div()
@@ -160,7 +161,7 @@ fn spelling_part(ws: &Workspace, code: String, on: bool, cx: &mut Context<Worksp
                 .ghost()
                 .xsmall()
                 .accessibility_label(name)
-                .child(div().when(on, |d| d.underline()).child(code))
+                .child(div().when(on, |d| d.text_decoration_1().text_decoration_wavy().text_decoration_color(red)).child(code))
                 .on_click(cx.listener(|this, _, window, cx| open_list(this, SPELLING, window, cx))),
         )
 }

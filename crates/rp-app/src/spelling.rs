@@ -70,11 +70,10 @@ pub fn dictionary_name(tag: &str) -> String {
     if native == "?" { tag.to_string() } else { format!("{native} ({tag})") }
 }
 
-/// The dictionary in use as two letters for the status bar ("EN", "PL"), once the list is known.
-pub fn short_code(setting: &str, cx: &mut App) -> Option<String> {
-    let langs = loaded_languages(cx)?;
-    let tag = pick(setting, crate::i18n::current_code(), langs)?;
-    Some(tag.split('-').next().unwrap_or(&tag).to_ascii_uppercase())
+/// The dictionary in use, as its tag in the Spelling submenu ("en-US", "pl-PL"), for the status bar
+/// once the list is known.
+pub fn current_tag(setting: &str, cx: &mut App) -> Option<String> {
+    pick(setting, crate::i18n::current_code(), loaded_languages(cx)?)
 }
 
 /// The items of the Spelling submenu: Spell checking, Autocorrect where the system has it (Windows),
@@ -140,9 +139,14 @@ fn pick(setting: &str, ui_code: &str, available: &[String]) -> Option<String> {
     has(ui).or_else(|| same_language(ui)).or_else(|| has("en-US")).or_else(|| same_language("en")).or_else(|| available.first().cloned())
 }
 
+/// The red of the wavy underlines (misspelled words, and the status bar's spelling part).
+pub fn underline_color(dark: bool) -> Hsla {
+    rgb(if dark { 0xFF6B6B } else { 0xD13438 }).into()
+}
+
 /// The wavy red underline of a misspelled word.
 pub fn underline(dark: bool) -> HighlightStyle {
-    let red: Hsla = rgb(if dark { 0xFF6B6B } else { 0xD13438 }).into();
+    let red = underline_color(dark);
     HighlightStyle { underline: Some(UnderlineStyle { thickness: px(1.), color: Some(red), wavy: true }), ..Default::default() }
 }
 

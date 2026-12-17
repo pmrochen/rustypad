@@ -99,8 +99,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       and the Spelling submenu's items (`menu_items`: Spell checking, Autocorrect on Windows,
                       then the dictionary's language under a heading, inline as the app's menus open one level
                       of submenus), shared by the editor's right-click menu and the status bar's spelling part
-                      (at its far right: the dictionary's two letters, "EN", underlined while spell checking is
-                      on; shown once the dictionaries are read in the background, `loaded_languages`)
+                      (at its far right: the dictionary's tag, "en-US", with the red wavy underline of misspelled
+                      words while spell checking is on; shown once the dictionaries are read in the background, `loaded_languages`)
   src/ctx_menu.rs     the app's menus, like rustyfiles' modern menu (its sizes): the editor's right-click
                       menu (a row of buttons on top whose look is the setting Appearance › Large icon buttons in
                       the context menu, `large_context_menu_buttons`, read when the menu opens (`ctx_menu::QuickLook`).
