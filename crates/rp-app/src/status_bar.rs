@@ -1,6 +1,8 @@
 //! Notepad's status bar: position, words (plain text and Markdown), characters, zoom, line ending,
-//! encoding, plus the language. Each part is a button: position opens Go to line, zoom shows a slider, the others open their
-//! lists, drawn like the app's other menus (`ctx_menu`) and rising from the part.
+//! encoding, plus the language and, at the far right, the spelling dictionary's tag ("en-US", with a red
+//! wavy underline while spell checking is on). Each part is a button: position opens Go to line, zoom
+//! shows a slider, the others open their lists, drawn like the app's other menus (`ctx_menu`) and
+//! rising from the part; the spelling part opens the right-click menu's Spelling submenu.
 
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -55,6 +57,14 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
         count = crate::i18n::tf("{characters} ({count} selected)", &[("characters", &count), ("count", &selected.to_string())]);
     }
     let _ = me;
+    // (the dictionary in use; nothing where spelling is not offered, or while the list is read)
+    let spelling = if crate::spelling::offered(cx) {
+        let s = crate::settings::get(cx);
+        let (setting, on) = (s.spell_language.clone(), s.spell_check);
+        crate::spelling::current_tag(&setting, cx).map(|code| (code, on))
+    } else {
+        None
+    };
     // a list's field: it remembers where it is (its list rises from it) and opens the list
     let list = |which: usize, id: &'static str, label: String, cx: &mut Context<Workspace>| {
         let anchors = ws.status_anchors.clone();
@@ -120,10 +130,46 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
         .child(list(2, "st-eol", eol.display_name().to_string(), cx))
         .child(sep())
         .child(list(3, "st-enc", crate::menus::encoding_label(enc), cx))
+        .when_some(spelling, |el, (code, on)| el.child(sep()).child(spelling_part(p, ws, code, on, cx)))
         .into_any_element()
 }
 
-/// Opens list `which` (0 indentation, 1 language, 2 line ending, 3 encoding) above its part,
+/// The spelling part: the dictionary's tag as the Spelling submenu shows it ("en-US"), with the
+/// misspelled words' red wavy underline while spell checking is on, opening the Spelling submenu's
+/// items. Screen readers hear "Spelling: en-US" and whether spell checking is on.
+fn spelling_part(p: &Palette, ws: &Workspace, code: String, on: bool, cx: &mut Context<Workspace>) -> impl IntoElement {
+    let anchors = ws.status_anchors.clone();
+    let red = crate::spelling::underline_color(p.dark);
+    let state = if on { t!("On") } else { t!("Off") };
+    let name = format!("{}: {code}, {} {}", t!("Spelling"), t!("Spell checking"), state.to_lowercase());
+    div()
+        .relative()
+        .child(
+            canvas(
+                move |bounds, _, _| {
+                    let mut a = anchors.get();
+                    a[SPELLING] = bounds;
+                    anchors.set(a);
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        )
+        .child(
+            Button::new("st-spelling")
+                .ghost()
+                .xsmall()
+                .accessibility_label(name)
+                .child(div().when(on, |d| d.text_decoration_1().text_decoration_wavy().text_decoration_color(red)).child(code))
+                .on_click(cx.listener(|this, _, window, cx| open_list(this, SPELLING, window, cx))),
+        )
+}
+
+/// The status bar part whose list is the Spelling submenu.
+const SPELLING: usize = 4;
+
+/// Opens list `which` (0 indentation, 1 language, 2 line ending, 3 encoding, 4 spelling) above its part,
 /// replacing a menu that is open. Built after this update: the lists read the workspace.
 fn open_list(this: &mut Workspace, which: usize, window: &mut Window, cx: &mut Context<Workspace>) {
     let ws = cx.entity().downgrade();
@@ -135,6 +181,10 @@ fn open_list(this: &mut Workspace, which: usize, window: &mut Window, cx: &mut C
             0 => indent_items(&ws, cx),
             1 => crate::menus::choice_items(crate::menus::language_choices(&ws, cx)),
             2 => crate::menus::choice_items(crate::menus::eol_choices(&ws, cx)),
+            SPELLING => {
+                let s = crate::settings::get(cx).clone();
+                crate::spelling::menu_items(&s, cx)
+            }
             _ => crate::menus::choice_items(crate::menus::encoding_choices(&ws, false, cx)),
         };
         if items.is_empty() {
@@ -146,6 +196,7 @@ fn open_list(this: &mut Workspace, which: usize, window: &mut Window, cx: &mut C
             1 => Some(t!("Language")),
             2 => Some(t!("Line ending")),
             3 => Some(t!("Encoding")),
+            SPELLING => Some(t!("Spelling")),
             _ => None,
         };
         let menu = cx.new(|cx| {

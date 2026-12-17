@@ -203,8 +203,8 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
   Windows' Autocorrect is the system's own list of corrections (ISpellChecker reads it, with the
   user's `default.acl`). Linux has no such list and Hunspell has none (its `REP` table feeds
   suggestions, not corrections), so Autocorrect would need a list of rustypad's own, which goes
-  against "no dictionary of our own". The right-click menu's Spelling submenu then has Spell checking
-  only (kept as a submenu for the dictionary's language, to come). A setting `auto_correct = true` brought from Windows does
+  against "no dictionary of our own". The Spelling submenu (the right-click menu, and the status
+  bar's spelling part) then has Spell checking and the dictionary's language. A setting `auto_correct = true` brought from Windows does
   nothing (`spell::auto_correction` returns `None`).
 - **Timings** (sandbox, `--profile fast` for the app, release build for spellbook alone, one thread):
 
