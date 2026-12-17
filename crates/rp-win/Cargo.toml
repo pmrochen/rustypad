@@ -31,6 +31,11 @@ wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 # inherited descriptors (an AppImage's mount and its keepalive pipe) made close-on-exec (desktop.rs;
 # already in the build)
 libc = "0.2"
+# spell checking with the system's Hunspell dictionaries, in pure Rust (Helix's reader; approved by
+# the owner, December 2026), and the dictionaries' character sets (ISO 8859-2 for Polish; already in
+# the build through rp-core)
+spellbook = "0.4"
+encoding_rs = "0.8"
 
 [target.'cfg(windows)'.dependencies]
 # the tray thread's queue

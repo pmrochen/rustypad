@@ -5,10 +5,28 @@
 //! auto-corrections ("teh" → "the") are Windows' own list. Nothing is downloaded or shipped.
 //!
 //! The COM objects live on one thread of their own; the functions here send it a request and wait
-//! for the answer, so call them off the UI thread. Outside Windows they report "not available"
-//! (the macOS port will use NSSpellChecker, Linux Hunspell).
+//! for the answer, so call them off the UI thread.
+//!
+//! On Linux the system's Hunspell dictionaries are read by `spellbook` (`hunspell.rs`); there is no
+//! automatic correction there. On macOS the functions report "not available" (the port will use
+//! NSSpellChecker).
 
 use std::ops::Range;
+
+#[cfg(all(unix, not(target_os = "macos")))]
+mod hunspell;
+
+/// Whether spell checking is ported to this system (where it is, `available` says whether the
+/// system has a dictionary).
+pub const PORTED: bool = cfg!(any(windows, all(unix, not(target_os = "macos"))));
+
+/// Whether the system has a list of automatic corrections (Windows' own). Linux has none, and
+/// Hunspell neither: one of rustypad's own would be a dictionary of its own, which it never ships.
+pub const AUTOCORRECT: bool = cfg!(windows);
+
+/// Whether `check` gives each issue its suggestions. Windows' come with the check; Hunspell's
+/// take 10–200 ms a word, so there they are asked for one word at a time with `suggest`.
+pub const SUGGESTIONS_WITH_CHECK: bool = cfg!(windows);
 
 /// A word the checker flagged, as byte offsets into the text that was checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,6 +145,10 @@ mod imp {
             out
         }
 
+        pub(super) fn suggest(&mut self, lang: &str, word: &str) -> Vec<String> {
+            self.checker(lang).and_then(|c| unsafe { c.Suggest(&HSTRING::from(word)) }.ok()).map(strings).unwrap_or_default()
+        }
+
         pub(super) fn add(&mut self, lang: &str, word: &str) {
             if let Some(c) = self.checker(lang) {
                 let _ = unsafe { c.Add(&HSTRING::from(word)) };
@@ -181,39 +203,73 @@ pub fn languages() -> Vec<String> {
     {
         imp::run(|s| s.languages()).unwrap_or_default()
     }
-    #[cfg(not(windows))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        hunspell::installed().iter().map(|f| f.tag.clone()).collect()
+    }
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     {
         Vec::new()
     }
 }
 
-/// Checks `text` in `lang`. With `suggestions`, each issue carries the system's suggestions.
+/// Checks `text` in `lang`. With `suggestions`, each issue carries the system's suggestions where
+/// the check gives them (`SUGGESTIONS_WITH_CHECK`).
 pub fn check(lang: &str, text: &str, suggestions: bool) -> Vec<Issue> {
     #[cfg(windows)]
     {
         let (lang, text) = (lang.to_string(), text.to_string());
         imp::run(move |s| s.check(&lang, &text, suggestions)).unwrap_or_default()
     }
-    #[cfg(not(windows))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = suggestions;
+        hunspell::check(lang, text)
+    }
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     {
         let _ = (lang, text, suggestions);
         Vec::new()
     }
 }
 
-/// Windows' automatic correction of one word, if it has one.
+/// The system's suggestions for one misspelled word (kept on Linux, so asking again is free).
+pub fn suggest(lang: &str, word: &str) -> Vec<String> {
+    #[cfg(windows)]
+    {
+        let (lang, word) = (lang.to_string(), word.to_string());
+        imp::run(move |s| s.suggest(&lang, &word)).unwrap_or_default()
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        hunspell::suggest(lang, word)
+    }
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
+    {
+        let _ = (lang, word);
+        Vec::new()
+    }
+}
+
+/// Windows' automatic correction of one word, if it has one (none elsewhere: `AUTOCORRECT`).
 pub fn auto_correction(lang: &str, word: &str) -> Option<String> {
+    if !AUTOCORRECT {
+        return None;
+    }
     check(lang, word, false).into_iter().find(|i| i.range == (0..word.len())).and_then(|i| i.replacement)
 }
 
-/// Adds a word to the user's Windows dictionary (shared with other apps).
+/// Adds a word to the user's dictionary, shared with other apps: Windows' own; on Linux Enchant's
+/// personal word list (`~/.config/enchant/<lang>.dic`), which GNOME's apps use.
 pub fn add_to_dictionary(lang: &str, word: &str) {
     #[cfg(windows)]
     {
         let (lang, word) = (lang.to_string(), word.to_string());
         let _ = imp::run(move |s| s.add(&lang, &word));
     }
-    #[cfg(not(windows))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    hunspell::add(lang, word);
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     let _ = (lang, word);
 }
 
@@ -224,7 +280,9 @@ pub fn ignore(lang: &str, word: &str) {
         let (lang, word) = (lang.to_string(), word.to_string());
         let _ = imp::run(move |s| s.ignore(&lang, &word));
     }
-    #[cfg(not(windows))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    hunspell::ignore(lang, word);
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     let _ = (lang, word);
 }
 

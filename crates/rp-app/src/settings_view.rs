@@ -1152,13 +1152,12 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
             sw("preview", p, s.preview, |s, v| s.preview = v),
         ),
     ];
-    // spelling uses Windows' dictionaries (rp_win::spell); the ports to NSSpellChecker and Hunspell
-    // are still to come
-    if cfg!(windows) {
-        v.extend([
-            section(p, t!("Spelling")),
-            spelling_card(p, s),
-            card_with_notes!(
+    // spelling uses the system's dictionaries (rp_win::spell): Windows' own, or Hunspell's on Linux,
+    // where there is no Autocorrect (no system list of corrections); NSSpellChecker is still to come
+    if rp_win::spell::PORTED {
+        v.extend([section(p, t!("Spelling")), spelling_card(p, s)]);
+        if rp_win::spell::AUTOCORRECT {
+            v.push(card_with_notes!(
                 p,
                 L::WandSparkles,
                 t!("Autocorrect"),
@@ -1167,9 +1166,9 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
                 )),
                 sw("autocorrect", p, s.auto_correct, |s, v| s.auto_correct = v),
                 spelling_notes(),
-            ),
-            spell_language_card(p, s),
-        ]);
+            ));
+        }
+        v.push(spell_language_card(p, s));
     }
     v.extend([
         section(p, t!("Typing")),
@@ -1229,7 +1228,11 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
 /// The notes under the spelling cards where the system has no spell checker.
 fn spelling_notes() -> Vec<String> {
     if crate::spelling::languages().is_empty() {
-        vec![t!("Uses Windows' own dictionaries, as Notepad does: not available on this system.").to_string()]
+        vec![if cfg!(windows) {
+            t!("Uses Windows' own dictionaries, as Notepad does: not available on this system.").to_string()
+        } else {
+            t!("Uses the Hunspell dictionaries installed on the system, and none is. Install one for your language with your package manager (a hunspell package).").to_string()
+        }]
     } else {
         Vec::new()
     }
@@ -1240,9 +1243,15 @@ fn spelling_card(p: &Palette, s: &Settings) -> Row {
         p,
         L::SpellCheck,
         t!("Spell checking"),
-        Some(t!(
-            "Underlines misspelled words with Windows' own dictionaries, the ones Notepad uses. In code, only comments and strings are checked. Right-click a word for suggestions."
-        )),
+        Some(if cfg!(windows) {
+            t!(
+                "Underlines misspelled words with Windows' own dictionaries, the ones Notepad uses. In code, only comments and strings are checked. Right-click a word for suggestions."
+            )
+        } else {
+            t!(
+                "Underlines misspelled words with the Hunspell dictionaries installed on the system, the ones LibreOffice and GNOME's apps use. In code, only comments and strings are checked. Right-click a word for suggestions."
+            )
+        }),
         sw("spellcheck", p, s.spell_check, |s, v| s.spell_check = v),
         spelling_notes(),
     )
@@ -1255,38 +1264,29 @@ fn spell_language_card(p: &Palette, s: &Settings) -> Row {
         if native == "?" { tag.to_string() } else { format!("{native} ({tag})") }
     };
     let current = s.spell_language.clone();
+    let desc = if cfg!(windows) {
+        t!("The dictionary to check with. The list shows the languages installed in Windows.")
+    } else {
+        t!("The dictionary to check with. The list shows the Hunspell dictionaries installed on the system.")
+    };
     let label = if current.is_empty() { t!("Same as the app").to_string() } else { name(&current) };
-    let field = named(
-        t!("Spelling language"),
-        Some(t!("The dictionary to check with. The list shows the languages installed in Windows.")),
-        || {
-            select_field("spell-lang", p, label, move |mut menu| {
-                let auto = current.is_empty();
+    let field = named(t!("Spelling language"), Some(desc), || {
+        select_field("spell-lang", p, label, move |mut menu| {
+            let auto = current.is_empty();
+            menu = menu.item(
+                PopupMenuItem::new(t!("Same as the app")).checked(auto).on_click(|_, _, cx| cfg::update(cx, |s| s.spell_language.clear())),
+            );
+            for tag in langs.iter().cloned() {
+                let on = tag == current;
+                let t2 = tag.clone();
                 menu = menu.item(
-                    PopupMenuItem::new(t!("Same as the app"))
-                        .checked(auto)
-                        .on_click(|_, _, cx| cfg::update(cx, |s| s.spell_language.clear())),
+                    PopupMenuItem::new(name(&tag)).checked(on).on_click(move |_, _, cx| cfg::update(cx, |s| s.spell_language = t2.clone())),
                 );
-                for tag in langs.iter().cloned() {
-                    let on = tag == current;
-                    let t2 = tag.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(name(&tag))
-                            .checked(on)
-                            .on_click(move |_, _, cx| cfg::update(cx, |s| s.spell_language = t2.clone())),
-                    );
-                }
-                menu
-            })
-        },
-    );
-    card!(
-        p,
-        L::Languages,
-        t!("Spelling language"),
-        Some(t!("The dictionary to check with. The list shows the languages installed in Windows.")),
-        field,
-    )
+            }
+            menu
+        })
+    });
+    card!(p, L::Languages, t!("Spelling language"), Some(desc), field,)
 }
 
 fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {

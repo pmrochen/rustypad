@@ -64,9 +64,9 @@ the settings portal, live switches.
   ashpd on a thread of its own). XFCE has no Settings portal, so it stays light with the default
   accent.
 - Hidden on Linux until ported: Print (`keymap::WINDOWS_ONLY`, `rp_win::print::AVAILABLE`; the
-  dialog would show its preview but has no printers, the `rp_win::print` stubs), spelling (Settings
-  and the context menu; the settings would say "not available"), window and menu materials (Mica,
-  Mica Alt, Acrylic; Linux has no common equivalent), and the Notepad redirect (Windows only).
+  dialog would show its preview but has no printers, the `rp_win::print` stubs), Autocorrect (see
+  "Spell checking", below), window and menu materials (Mica, Mica Alt, Acrylic; Linux has no common
+  equivalent), and the Notepad redirect (Windows only).
 - Menus are drawn inside the window (the popup-window menus are Windows only,
   `ctx_menu::popup_menus`), so a long menu in a small window scrolls instead of reaching past the
   window's edge.
@@ -155,6 +155,87 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
   0.7.0 or earlier to a fixed version still leaves the old runtime until that run quits (the old
   updater passed its pipe on to the new runtime), once.
 
+### Spell checking (December 2026)
+
+- **Dictionaries**: the system's Hunspell dictionaries, read by `spellbook` 0.4 (Helix's pure-Rust
+  Hunspell reader, approved by the owner; no libhunspell or Enchant, nothing downloaded or shipped).
+  `rp_win::spell` keeps one API (`spell/hunspell.rs` behind it on Linux). It was the only crate added
+  to the build (its `hashbrown` and `foldhash` were already in it).
+- **Where they are found** (`hunspell::search_dirs`, in this order, the first of a language wins):
+  `$DICPATH` (colon-separated), `$XDG_DATA_HOME/hunspell` (`~/.local/share/hunspell`), `hunspell` in
+  each of `$XDG_DATA_DIRS` (`/usr/local/share`, `/usr/share`), `/usr/share/hunspell`,
+  `/usr/share/myspell`, `/usr/share/myspell/dicts`. A `.dic` counts only with its `.aff` beside it.
+  Names that lead to the same file are one dictionary (Debian links `de_BE` and `de_LU` to `de_DE`,
+  `fr_FR` and five more to `fr`, and `myspell/dicts` to `hunspell`): the real file's name is kept, or
+  its main region's for a name with none (`fr` is listed as `fr-FR`). File names become the tags
+  Windows gives (`en_US` → `en-US`, `sr_Latn_RS` → `sr-Latn-RS`); a variant after the region is
+  dropped (`de_DE_frami` → `de-DE`; the plain name wins if both exist). The list is read once, when
+  Settings or the first check asks for it (a few folder listings). The dictionary choice and "Same
+  as the app" work as on Windows (`spelling::pick`).
+- **Character sets**: the `.aff`'s `SET` line (`ISO8859-2` for Debian's Polish, `KOI8-R`,
+  `microsoft-cp1251`) is decoded with `encoding_rs` (already in the build); spellbook reads UTF-8
+  only. A dictionary in a set `encoding_rs` lacks (`ISCII-DEVANAGARI`) is listed but checks nothing
+  (a warning in the log).
+- **Loading**: when a text is first checked in that language, on the background thread of the
+  check (never at start-up, never on the UI thread); at most two stay loaded.
+- **Words added** (Add to dictionary): appended to Enchant's personal word list,
+  `$XDG_CONFIG_HOME/enchant/<lang>.dic` (`~/.config/enchant/en_US.dic`: one word a line, the tag in
+  Enchant's form), which GNOME's apps (gedit, GNOME Text Editor, Evolution) also read and write. It
+  is read when a dictionary loads and again when its file changes (looked at every 2 s at most), so
+  a word added in another app counts in rustypad too. As in Hunspell, a word added in lower case
+  also allows it capitalised and in capitals. Enchant's exclusion list (`<lang>.exc`) is not read.
+- **Ignore** lasts until rustypad quits, for that language, as `ISpellChecker::Ignore` on Windows.
+- **Words**: letters and digits, with `'`, `’` and `-` inside a word (`don't`, `well-known`: the
+  dictionary's `BREAK` rules check the parts); words with digits and words over 64 characters are
+  not checked; `’` is also tried as `'` for dictionaries that list only the straight one.
+  `rp_core::spell` decides what is prose and which flagged words to leave alone, as on Windows.
+- **Suggestions** are not given with the check (`SUGGESTIONS_WITH_CHECK` is false): spellbook takes
+  10–450 ms for one word. After the underlines are shown, the document asks for them one word at a
+  time (`spell::suggest`), the words nearest the cursor first, at most 100 distinct words a check
+  (`document::SUGGESTED_WORDS`); the next edit drops the job between two words. Suggestions are
+  kept per dictionary (up to 4,096 words), so later checks find them at once. A word still waiting
+  shows only Add to dictionary and Ignore in the right-click menu, not "No suggestions". Words over
+  32 characters get none.
+- **No dictionary installed**: Settings shows the cards with a note on installing one ("Uses the
+  Hunspell dictionaries installed on the system, and none is…"), as Windows shows "not available";
+  the right-click menu has no Spell checking switch then.
+- **Autocorrect is hidden on Linux** (owner's decision, December 2026; `rp_win::spell::AUTOCORRECT`).
+  Windows' Autocorrect is the system's own list of corrections (ISpellChecker reads it, with the
+  user's `default.acl`). Linux has no such list and Hunspell has none (its `REP` table feeds
+  suggestions, not corrections), so Autocorrect would need a list of rustypad's own, which goes
+  against "no dictionary of our own". The right-click menu then shows Spell checking itself instead
+  of a Spelling submenu with one item. A setting `auto_correct = true` brought from Windows does
+  nothing (`spell::auto_correction` returns `None`).
+- **Timings** (sandbox, `--profile fast` for the app, release build for spellbook alone, one thread):
+
+  | | en-US | en-GB | de-DE | fr-FR | pl-PL | ru-RU |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | Load (.aff + .dic) | 16 ms | 24 ms | 19 ms | 32 ms | 141 ms (ISO 8859-2) | 58 ms |
+  | Memory of a test process after loading (2 MB without) | 7 MB | 7 MB | 7 MB | 8 MB | 22 MB | 16 MB |
+  | Check of 80,000 words (0.7–1.7 MB) | 9 ms | 12 ms | 213 ms | 165 ms | 68 ms | 42 ms |
+  | Suggestions, 50 misspelled words | 1.0 s | 1.3 s | 1.6 s | 10.4 s | 7.9 s | 4.1 s |
+  | Slowest single word | 39 ms | 59 ms | 118 ms | 458 ms | 404 ms | 119 ms |
+
+  In the app (en-US, 3 % of the words misspelled): a 100 KB text is checked in 20 ms (279 words
+  flagged), 492 KB in 12–29 ms (1,476 flagged); setting the underlines on the UI thread took under
+  1 ms; the first suggestions for 100 words took 2.2 s in the background, later passes 32–45 ms (kept).
+  Typing during a suggestion pass stayed as fast as without one. Texts over 512 KB
+  (`rp_core::spell::MAX_BYTES`, the same on Windows) are not checked: a 1 MB file opened and typed
+  in normally with no underlines. A check of 1 MB would take about 60 ms in English, so the limit
+  could be raised on Linux if wanted.
+- **Checked in the sandbox** (Xvfb, X11, December 2026): underlines in plain text, in a Rust file's
+  comments and strings only (not identifiers), `GPUI`, `it’s` and `well-known` not flagged;
+  suggestions in the right-click menu and replacing with one; Add to dictionary (the word written to
+  `~/.config/enchant/en_US.dic`, the underline gone; a word appended to that file by hand while
+  running was accepted after the next edit); Ignore (gone for the run, back after a restart, as on
+  Windows); switching dictionaries in Settings; Polish (ISO 8859-2 dictionary) and Russian, with
+  their suggestions; a recovered unsaved file underlined after a restart; the list of dictionaries
+  (de-DE, en-GB, en-US, fr-FR, pl-PL, ru-RU from Ubuntu's packages, the aliases folded); no
+  Autocorrect in Settings (searching "autocorrect" finds nothing) or in the right-click menu; with
+  no dictionary installed, the note in Settings and no switch in the menu. Windows' code is
+  unchanged in behaviour (it gives suggestions with the check as before); it was compiled and
+  linted for `x86_64-pc-windows-gnu`, not run.
+
 ### Testing in the cloud sandbox
 
 The sandbox is an Ubuntu 24.04 container without a display. Each desktop ran on its own Xvfb with
@@ -171,7 +252,9 @@ the release's `.nupkg` (a zip) with `lib/app/rustypad.AppImage` replaced, put in
 
 ### Yet to be built
 
-- Spell checking: Hunspell with the system's dictionaries (CLAUDE.md, Spelling).
+- To consider later: **Autocorrect on Linux**. Hidden, as Linux has no system list of corrections
+  (see "Spell checking"); it would need a list of rustypad's own, against "no dictionary of our
+  own". Revisit if a desktop gains a shared list (or the owner decides otherwise).
 - Printing: no Linux printing yet (CUPS, or a GTK/portal print dialog, is to be decided).
 - AppStream metainfo (`metainfo.xml`) for GNOME Software and KDE Discover; it matters once distro or
   Flatpak packages exist.
@@ -206,6 +289,12 @@ Everything so far ran in the sandbox: virtual displays and software rendering on
   on from its mount until it quits.
 - Long wrapped Arabic and Hebrew lines are misplaced by GPUI's Linux text backend, in the editor and
   in the Markdown preview (short lines are right); the fix is upstream.
+- Spell checking: dictionaries in other places (Fedora's and Arch's packages use
+  `/usr/share/hunspell` too; NixOS and Flatpak put them elsewhere, which `$DICPATH` and
+  `$XDG_DATA_DIRS` should cover; Snap's confinement may hide them), dictionaries in character sets
+  other than UTF-8 and ISO 8859-2, KDE users (KDE's Sonnet keeps its own word list in
+  `~/.config/KDE/Sonnet.conf`, not shared with rustypad), words added in GNOME Text Editor showing in
+  rustypad and the other way round, and suggestion times on slower machines.
 - When it is stable: CLAUDE.md's Platforms row can say Linux is released, not in progress.
 
 ## macOS (planned)

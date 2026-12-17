@@ -45,7 +45,7 @@ Notepad and like rustyfiles**.
 | App icon | graphite notepad sheet with orange `</>` brackets, rustyfiles' palette (`#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) |
 | Wordmark | the icon beside the name, made like rustyfiles' (`tools/make_wordmark.py` there): its font (Bricolage Grotesque 96pt SemiBold), sizes and colours, "rusty" in ink and "pad" in ember. At the top of About, on the installer splash (placed as rustyfiles' splash, the logo in 3-D as there; the flat one with `--splash-2d`). The README opens with a banner made the same way as the splash, the full width of the page |
 | Defaults | system theme and language; the editor font is the first installed of `ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', 'Ubuntu Mono', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', Consolas, 'Courier New', monospace` (the universal list, as a reference across systems); word wrap on; line numbers on; minimap off; Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only); large icon buttons in the context menu off (small icon-only buttons) |
-| Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; code files are checked in comments and strings only. Ports: NSSpellChecker (macOS), Hunspell (Linux) |
+| Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; code files are checked in comments and strings only. Linux: the system's Hunspell dictionaries through `spellbook` (pure Rust, `rp_win::spell`'s `hunspell.rs`), added words in Enchant's personal list (`~/.config/enchant/<lang>.dic`, shared with GNOME's apps), no Autocorrect (no system list of corrections; PORTING.md). macOS: NSSpellChecker (planned) |
 | Versions | below 1.0.0 until the owner decides otherwise (start: 0.1.0) |
 | Platforms | Windows x64 + ARM64; Linux x64 + ARM64 in progress (beta since 0.6.0-beta.1, December 2026); macOS planned, so keep code portable. What is not ported yet is hidden, not shown disabled. Details: PORTING.md |
 
@@ -73,7 +73,8 @@ crates/rp-win    Windows integration with the same API everywhere (stubs where n
                  On Linux: the tray as a StatusNotifierItem (ksni), file types and start at sign-in
                  through the user's desktop entries (desktop.rs, which also removes an AppImage and
                  its traces), the file manager over D-Bus, raising a window on Wayland with an XDG
-                 activation token (activation.rs)
+                 activation token (activation.rs), spell checking with the system's Hunspell
+                 dictionaries (spell/hunspell.rs: spellbook, Enchant's personal word list)
 crates/rp-app    the GPUI app (binary `rustypad`)
   src/lib.rs          start-up order: Velopack hooks → elevated helper → single instance → GPUI
   src/app.rs          windows, session saving, settings side effects, quit/background
@@ -91,7 +92,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/print_dialog.rs the Print dialog (Ctrl+P), Firefox's layout in rustyfiles' look: preview left,
                       options right, the window dimmed (0.35, as rustyfiles' prompts); printers that save
                       a file (PDF, XPS) get the app's own save prompt, then print in the background
-  src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu)
+  src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu;
+                      on Linux they are looked for after the underlines, one word at a time, in document.rs)
   src/ctx_menu.rs     the app's menus, like rustyfiles' modern menu (its sizes): the editor's right-click
                       menu (a row of buttons on top whose look is the setting Appearance › Large icon buttons in
                       the context menu, `large_context_menu_buttons`, read when the menu opens (`ctx_menu::QuickLook`).
