@@ -6,8 +6,13 @@
 //! `DEVMODE`: the driver's own defaults (or what Windows' print dialog returned) with the paper,
 //! orientation, copies, colour and two-sided printing of rustypad's dialog on top.
 //!
+//! On Linux the pages are made into a PDF (`print/pdf.rs`) and handed to CUPS (`print/cups.rs`,
+//! through its command-line tools); a "Save to PDF" destination writes the same PDF to a file and
+//! works without CUPS. Paper numbers are Windows' (`DMPAPER_*`) there too, so the print settings
+//! mean the same everywhere.
+//!
 //! Everything here may block (a network printer can take seconds to answer): call it off the UI
-//! thread. Outside Windows there are no printers and printing reports "not available".
+//! thread. On macOS there are no printers yet and printing reports "not available".
 
 use rp_core::print::{Duplex, Paper, Text};
 
@@ -47,6 +52,8 @@ pub struct Job {
     pub duplex: Duplex,
     pub font: String,
     pub font_weight: u16,
+    /// The sheet as it lies (after the orientation), in mm: the PDF's page (Linux).
+    pub sheet_mm: (f32, f32),
     /// The `DEVMODE` Windows' print dialog returned (the driver's own options kept), if it was used.
     pub devmode: Option<Vec<u8>>,
     /// The file a printer of `Printer::to_file` writes.
@@ -67,8 +74,21 @@ pub struct SystemChoice {
     pub ranges: Option<Vec<(u32, u32)>>,
 }
 
-/// Whether printing works here: Windows only for now (the other platforms have the stubs below).
-pub const AVAILABLE: bool = cfg!(windows);
+/// Whether printing works here: Windows and Linux (macOS has the stubs below).
+pub const AVAILABLE: bool = cfg!(any(windows, all(unix, not(target_os = "macos"))));
+
+/// The name of the destination that saves a PDF file instead of printing (Linux; it cannot be a
+/// CUPS printer's, which has no spaces). The dialog shows it in the UI's language.
+pub const SAVE_TO_PDF: &str = "Save to PDF";
+
+#[cfg(all(unix, not(target_os = "macos")))]
+mod cups;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod fonts;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod linux;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod pdf;
 
 /// The installed printers, the default one first.
 pub fn printers() -> Vec<Printer> {
@@ -76,7 +96,11 @@ pub fn printers() -> Vec<Printer> {
     {
         imp::printers()
     }
-    #[cfg(not(windows))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        linux::printers()
+    }
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     Vec::new()
 }
 
@@ -85,7 +109,11 @@ pub fn capabilities(printer: &str) -> Option<Capabilities> {
     {
         imp::capabilities(printer)
     }
-    #[cfg(not(windows))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        linux::capabilities(printer)
+    }
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     {
         let _ = printer;
         None
@@ -99,7 +127,11 @@ pub fn min_margins(printer: &str, paper: u16, landscape: bool) -> Option<[f32; 4
     {
         imp::min_margins(printer, paper, landscape)
     }
-    #[cfg(not(windows))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        linux::min_margins(printer, paper, landscape)
+    }
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     {
         let _ = (printer, paper, landscape);
         None
@@ -113,7 +145,11 @@ pub fn print(job: &Job, sheets: &[Vec<Text>]) -> anyhow::Result<bool> {
     {
         imp::print(job, sheets)
     }
-    #[cfg(not(windows))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        linux::print(job, sheets)
+    }
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     {
         let _ = (job, sheets);
         anyhow::bail!("printing is not available on this system")
@@ -360,6 +396,7 @@ mod imp {
             duplex: Duplex::Off,
             font: String::new(),
             font_weight: 400,
+            sheet_mm: (0.0, 0.0),
             devmode: None,
             output: None,
         };

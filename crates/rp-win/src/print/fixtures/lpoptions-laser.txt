@@ -1,0 +1,26 @@
+PageSize/Page Size: *Letter Letter.Fullbleed A4 A4.Fullbleed A5 A5.Fullbleed A6 A6.Fullbleed ISOB5 ISOB5.Fullbleed EnvC5 EnvC5.Fullbleed Env10 Env10.Fullbleed EnvDL EnvDL.Fullbleed 5x13 5x13.Fullbleed EnvC6 EnvC6.Fullbleed Executive Executive.Fullbleed B5 B5.Fullbleed B6 B6.Fullbleed Legal Legal.Fullbleed EnvMonarch EnvMonarch.Fullbleed 69x95mm 69x95mm.Fullbleed Statement Statement.Fullbleed
+manualfeed/Manual Feed of Paper: *off on
+manualduplex/Manual duplex: *off on
+Duplex/Double-Sided Printing: *None DuplexNoTumble DuplexTumble
+Resolution/Resolution: 300dpi *600dpi 1200dpi
+colorbalanceblack/Color balance black: 0 1 2 3 *4 5 6 7 8
+colorbalancecyan/Color balance cyan: 0 1 2 3 *4 5 6 7 8
+colorbalancemagenta/Color balance magenta: 0 1 2 3 *4 5 6 7 8
+colorbalanceyellow/Color balance yellow: 0 1 2 3 *4 5 6 7 8
+colorsupplyout/On color supply out: *autocontinueblack stop
+ret/Resolution Enhancement: dark light medium *notset off
+borderless/Borderless Printing: off *on
+contentorientation/Content Orientation: landscape *notspecified portrait reverselandscape reverseportrait
+edgecontrol/Edge control: normal light *maximum off
+edgetoedge/Edge to edge: no *yes
+finish/Finisher: *none on staple
+hold/Hold Job: *off on proof store
+joboffset/Job Offset: off *on
+lowsupplies/On low supplies: *continue stop
+overridea4withletter/Override A4 with Letter: no *yes
+planesinuse/Planes in use: 1 *3
+printonbackside/Print on back side: off *on
+processingaction/Processing Action: append *replace
+processingboundary/Processing Boundary: *job mopy
+reprint/Reprint job: *auto off on
+stapleoption/Stapling Mode: default customsize five four *none one oneangled oneopposed option3 option4 option5 option6 seven six three two

@@ -293,6 +293,7 @@
  "Save": "Salva",
  "Save all": "Salva tutto",
  "Save as…": "Salva con nome…",
+ "Save to PDF": "Salva come PDF",
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "Salva i file da solo, come VS Code: dopo un ritardo, quando passi a un’altra scheda o app, o quando la finestra perde lo stato attivo. Le schede senza titolo vengono conservate dal recupero.",
  "Saving": "Salvataggio",
  "Scale": "Scala",

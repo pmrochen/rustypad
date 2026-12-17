@@ -31,6 +31,16 @@ wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 # inherited descriptors (an AppImage's mount and its keepalive pipe) made close-on-exec (desktop.rs;
 # already in the build)
 libc = "0.2"
+# printing: the pages as a PDF (pdf-writer, and subsetter to embed only the glyphs used, without its
+# variable-font support, which would build a second set of font crates), its text shaped (rustybuzz,
+# with ttf-parser), put in visual order (unicode-bidi) and compressed (flate2), in the fonts fontconfig
+# finds; all but the first two are in the build through GPUI, with the same features
+pdf-writer = "0.16"
+subsetter = { version = "0.2.6", default-features = false }
+rustybuzz = "0.20"
+unicode-bidi = "0.3"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+yeslogic-fontconfig-sys = "6"
 
 [target.'cfg(windows)'.dependencies]
 # the tray thread's queue

@@ -293,6 +293,7 @@
  "Save": "บันทึก",
  "Save all": "บันทึกทั้งหมด",
  "Save as…": "บันทึกเป็น…",
+ "Save to PDF": "บันทึกเป็น PDF",
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "บันทึกไฟล์เองโดยอัตโนมัติ เหมือนใน VS Code: หลังจากหน่วงเวลา เมื่อคุณสลับไปยังแท็บหรือแอปอื่น หรือเมื่อหน้าต่างเสียโฟกัส แท็บที่ไม่มีชื่อจะถูกเก็บไว้โดยการกู้คืนแทน",
  "Saving": "การบันทึก",
  "Scale": "มาตราส่วน",

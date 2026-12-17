@@ -293,6 +293,7 @@
  "Save": "Zapisz",
  "Save all": "Zapisz wszystko",
  "Save as…": "Zapisz jako…",
+ "Save to PDF": "Zapisz jako PDF",
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "Zapisuje pliki samodzielnie, jak VS Code: po upływie czasu, po przejściu do innej karty lub aplikacji albo gdy okno traci fokus. Karty bez nazwy są przechowywane przez odzyskiwanie.",
  "Saving": "Zapisywanie",
  "Scale": "Skala",

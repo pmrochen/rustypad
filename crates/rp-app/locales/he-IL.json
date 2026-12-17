@@ -293,6 +293,7 @@
  "Save": "שמירה",
  "Save all": "שמירת הכול",
  "Save as…": "שמירה בשם…",
+ "Save to PDF": "שמירה כ־PDF",
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "שומר קבצים בעצמו, כמו VS Code: לאחר השהיה, כשעוברים לכרטיסייה או לאפליקציה אחרת, או כשהחלון מאבד את המוקד. כרטיסיות ללא שם נשמרות במקום זאת בשחזור.",
  "Saving": "שמירה",
  "Scale": "קנה מידה",
