@@ -176,7 +176,13 @@ system dialog…" stays Windows only.
   (`0.376`, Windows' `#606060`) in colour, black otherwise. Fonts that have no bold of their own get a
   stroke when the editor's weight is 600 or more. `subsetter` is built without its variable-font
   feature (that would bring a second set of font crates, `skrifa`/`write-fonts` of other versions),
-  so a variable font prints its default instance.
+  so a variable font prints its default instance. That matters because Cascadia Mono, in the default
+  font list, is a variable font on Linux (`fonts-cascadia-code`): checked, its Regular prints right
+  and Bold gets the stroke (it looks bold, but is not the font's own Bold design); a light weight
+  prints as Regular. **To do with printing the rendered Markdown preview** (owner's decision,
+  December 2026): turn on `subsetter`'s `variable-fonts` feature then (headings and bold text need
+  real weights), embedding the instance fontconfig names (the upper 16 bits of `FC_INDEX`, dropped in
+  `print/fonts.rs` today) with `subsetter::subset_with_variations`.
 - **CUPS without libcups** (`rp_win::print::cups`). Printers from `lpstat -e`, the default from
   `lpstat -d`; papers, two-sided printing and colour models from `lpoptions -p NAME -l`, which has the
   user's own defaults (`~/.cups/lpoptions`). The PPD, which CUPS serves at `/printers/NAME.ppd` (the
@@ -189,9 +195,18 @@ system dialog…" stays Windows only.
   the PPD's own `ColorModel` choice when it has one) with a temporary PDF (mode 0600, removed after
   `lp`). Every tool runs in the C locale, off the UI thread, with a 15 s limit.
 - **Margins**: "Minimum" is the PPD's printable area of the paper (`ImageableArea`), and 0 for Save to
-  PDF. Which way a landscape page is turned onto the paper is up to the filters (the sandbox's HP
-  queue turned it one way, the IPP Everywhere one the other), so in landscape both sides get the
-  larger of the two edges they could land on.
+  PDF. A landscape sheet is a landscape PDF page, which CUPS' pdftopdf turns onto the paper the way
+  the PPD's `*LandscapeOrientation` says (libppd turns it into `landscape-orientation-requested-preferred`
+  for libcupsfilters): counter-clockwise for `Plus90`, the page's top on the paper's left edge;
+  clockwise for `Minus90` and for a PPD without the keyword (libppd's default, as in the PPDs CUPS
+  makes for driverless printers). So the landscape margins are the paper's turned that way
+  (`cups::landscape_margins`); only without a PPD does each side keep clear of both edges it could
+  land on. Checked: the HP, generic PostScript and cups-pdf PPDs (`Plus90`), the same PPDs changed
+  to `Minus90`, and the driverless queue each turned the page as their keyword says; with a PPD of a
+  lopsided printable area on A4 (10 pt at the sides, 52 at the top, 60 at the bottom), `Plus90` and
+  `Minus90`, a landscape page full of text printed with "Minimum" margins stayed inside it on the
+  paper (measured on the output with `pdftotext -bbox`), where the other turn would have put text
+  10 pt from the 60 pt edge.
 - **Checked in the sandbox** (see "Testing in the cloud sandbox" for the set-up): four queues, a
   cups-pdf printer, an HP Color LaserJet CM3530 PPD and the generic PostScript PPD writing to files,
   and a driverless IPP Everywhere printer (`ippeveprinter`, queue made with `-m everywhere`). The app
@@ -209,7 +224,14 @@ system dialog…" stays Windows only.
   lines) and renders: pages per sheet (6), page ranges ("2-3,5" gives those pages with their own page
   numbers), Fit to page width against Scale 150 %, an empty document (one page with header and
   footer). The preview and the PDF were compared side by side at 200 %: the same lines, wraps and
-  right-to-left order. Unit tests: the CUPS parsers on real `lpstat`, `lpoptions` and PPD output
+  right-to-left order. Also checked: a remote CUPS server (a second cupsd listening only on TCP,
+  `CUPS_SERVER=127.0.0.1:6631`: its printers, its PPD over TCP, a job with its options); a network
+  printer found over DNS-SD with no queue (the driverless printer with its queue deleted, listed by
+  `lpstat -e`): `lpoptions` makes CUPS create a temporary queue, so its papers and margins come as for
+  any other, and the job arrived. Through a remote server CUPS refuses to make such a queue ("Only local
+  users can create a local printer"; plain `lp` fails the same way), and the error is shown. Save to PDF
+  with the save dialogs of KDE's portal (X11) and of GNOME's (GNOME Shell 46, headless, Wayland).
+  Unit tests: the CUPS parsers on real `lpstat`, `lpoptions` and PPD output
   (`print/fixtures`) and the PDF writer (pages, fonts, ToUnicode, fallbacks, right-to-left order).
 - **Timings** (sandbox, `--profile fast`): a 1 MB text (240 pages): the dialog opens in about 0.2 s;
   Print places the sheets on the UI thread in 28 ms, then makes the PDF (611 KB) in the background in
@@ -247,7 +269,17 @@ Unix socket (and `bind`/`listen`/`setsockopt` on it with success) lets it start;
 `ippeveprinter -2 -k -p 8631 -d DIR -f application/pdf,image/pwg-raster -n localhost NAME`, then
 `lpadmin -p NAME -E -v ipp://localhost:8631/ipp/print -m everywhere`. `cupsctl --debug-logging` puts
 each job's options in `/var/log/cups/error_log`. The save prompt needs xdg-desktop-portal with its GTK
-backend on the session bus (`portals.conf` with `default=gtk`).
+backend on the session bus (`portals.conf` with `default=gtk`; `kde` with xdg-desktop-portal-kde
+works under Xvfb too). GNOME's backend serves file dialogs only with GNOME Shell running: `gnome-shell
+--headless --wayland --unsafe-mode --virtual-monitor 1600x1000` needs `xwayland`, and
+`/run/systemd/seats` moved away while it runs (without it the shell uses a dummy login manager instead
+of asking logind, which the sandbox has not). With `--unsafe-mode`, `org.gnome.Shell.Eval` drives it:
+`Main.overview.hide()`, input through a Clutter virtual device
+(`get_default_seat().create_virtual_device`, `notify_keyval`, `notify_absolute_motion`,
+`notify_button`), and screenshots through `org.gnome.Shell.Screenshot.Screenshot`. A second cupsd for
+a "remote" server: its own `cupsd.conf` (`Listen 127.0.0.1:6631`) and `cups-files.conf` (its own
+ServerRoot, spool, cache, state and log folders), started with `cupsd -c … -s …`; do not copy
+`/etc/cups`' `printers.conf*`, or it serves the local queues too.
 
 ### Yet to be built
 
@@ -289,9 +321,10 @@ Everything so far ran in the sandbox: virtual displays and software rendering on
   in the Markdown preview (short lines are right); the fix is upstream.
 - Printing on real printers (checked with virtual ones only, "Printing"): paper actually coming out,
   two-sided printing, colour against black and white, the printable area of drivers that report it
-  wrong, a network printer found by the desktop but without a queue (`lpstat -e` lists it; CUPS makes
-  a temporary queue when printing), a remote CUPS server, and CUPS 3 / PAPPL-based systems.
-- Save to PDF on desktops other than the sandbox's GTK portal (KDE's portal, GNOME's).
+  wrong, a remote CUPS server that requires TLS (the PPD is then not read: papers from the table,
+  default margins), and CUPS 3 (not packaged for Ubuntu 24.04; it has no PPDs, so the same fallback
+  applies, and its `lpoptions` was never seen). PAPPL printer applications are driverless IPP
+  printers to CUPS 2, as the sandbox's `ippeveprinter`.
 - When it is stable: CLAUDE.md's Platforms row can say Linux is released, not in progress.
 
 ## macOS (planned)

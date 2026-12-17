@@ -37,6 +37,10 @@ pub struct Ppd {
     pub labels: HashMap<String, String>,
     pub default_size: Option<String>,
     pub color_device: Option<bool>,
+    /// `*LandscapeOrientation: Plus90`: a landscape page is turned counter-clockwise onto the
+    /// paper (its top on the paper's left edge). `Minus90`, and a PPD that does not say (libppd's
+    /// default), turn it clockwise.
+    pub landscape_plus90: bool,
 }
 
 /// One of a printer's papers.
@@ -63,6 +67,9 @@ pub struct Info {
     /// ignore IPP's print-color-mode).
     pub gray_model: Option<String>,
     pub color_model: Option<String>,
+    /// Which way CUPS' filters turn a landscape page onto the paper (the PPD's `Plus90`: true),
+    /// when the PPD was read.
+    pub landscape_plus90: Option<bool>,
 }
 
 /// How long a CUPS tool may take (a remote server that is down).
@@ -181,6 +188,7 @@ pub fn parse_ppd(text: &str) -> Ppd {
         match keyword {
             "DefaultPageSize" => ppd.default_size = Some(value.to_string()),
             "ColorDevice" => ppd.color_device = Some(value.eq_ignore_ascii_case("true")),
+            "LandscapeOrientation" => ppd.landscape_plus90 = value.trim_matches('"').eq_ignore_ascii_case("Plus90"),
             "PaperDimension" => {
                 if let [w, h] = numbers(value)[..] {
                     ppd.sizes.insert(name.to_string(), (w, h));
@@ -326,6 +334,7 @@ fn gray_like(choice: &str) -> bool {
 
 /// A printer's papers and options from `lpoptions -l` and its PPD (if CUPS served it).
 pub fn info(opts: &[Opt], ppd: Option<&Ppd>) -> Info {
+    let landscape_plus90 = ppd.map(|p| p.landscape_plus90);
     let empty = Ppd::default();
     let ppd = ppd.unwrap_or(&empty);
     let find = |k: &str| opts.iter().find(|o| o.key == k);
@@ -349,7 +358,23 @@ pub fn info(opts: &[Opt], ppd: Option<&Ppd>) -> Info {
         None => true,
     });
     let duplex = opts.iter().any(|o| o.key.contains("Duplex") && o.choices.iter().any(|c| c.contains("Duplex") || c.contains("Tumble")));
-    Info { media, default_media, color, duplex, gray_model, color_model }
+    Info { media, default_media, color, duplex, gray_model, color_model, landscape_plus90 }
+}
+
+/// The printable area's margins (top, right, bottom, left) of a landscape page, from the paper's
+/// as it lies in the printer (portrait). CUPS' pdftopdf turns a landscape page the way the PPD's
+/// `*LandscapeOrientation` says (libcupsfilters 2.0, checked in the sandbox with both values):
+/// counter-clockwise for `Plus90` (the page's top on the paper's left edge), clockwise otherwise.
+/// Not knowing the way, each side keeps clear of both edges it could land on.
+pub fn landscape_margins([t, r, b, l]: [f32; 4], plus90: Option<bool>) -> [f32; 4] {
+    match plus90 {
+        Some(true) => [l, t, r, b],
+        Some(false) => [r, b, l, t],
+        None => {
+            let (tb, lr) = (l.max(r), t.max(b));
+            [tb, lr, tb, lr]
+        }
+    }
 }
 
 // ------------------------------------------------------------ the CUPS server
@@ -549,6 +574,21 @@ mod tests {
         assert!((a4.width_mm - 210.).abs() < 0.01 && (a4.height_mm - 297.).abs() < 0.01);
         let env = i.media.iter().find(|m| m.key == "Env10").unwrap();
         assert_eq!(env.label, "Envelope #10");
+    }
+
+    #[test]
+    fn landscape_turns_the_margins() {
+        // top 1, right 2, bottom 3, left 4 on the paper
+        let m = [1.0, 2.0, 3.0, 4.0];
+        // Plus90: the page's top on the paper's left edge, its left on the paper's bottom
+        assert_eq!(landscape_margins(m, Some(true)), [4.0, 1.0, 2.0, 3.0]);
+        // Minus90: the page's top on the paper's right edge
+        assert_eq!(landscape_margins(m, Some(false)), [2.0, 3.0, 4.0, 1.0]);
+        assert_eq!(landscape_margins(m, None), [4.0, 3.0, 4.0, 3.0]);
+        // the HP PPD says Plus90; the driverless one says nothing, which is Minus90
+        assert!(parse_ppd("*LandscapeOrientation: Plus90\n").landscape_plus90);
+        assert!(!parse_ppd(PPD_EVERYWHERE).landscape_plus90);
+        assert_eq!(info(&parse_options(LPOPTIONS_LASER), None).landscape_plus90, None);
     }
 
     #[test]

@@ -444,7 +444,9 @@ release build and a start-up check (PORTING.md).
   CSV/TSV, JSON), printing should be able to print what the preview shows: rendered Markdown
   (headings, lists, tables, code blocks, alerts, pictures), the CSV table, the JSON tree. That needs
   a page layout of the rendered blocks for the print preview and for `rp_win::print`, and a choice
-  in the Print dialog (the text or the preview).
+  in the Print dialog (the text or the preview). On Linux it also means turning on `subsetter`'s
+  `variable-fonts` feature in `rp-win` (owner's decision, December 2026): the PDF embeds only a
+  variable font's default instance today, so bold and other weights need it (PORTING.md, "Printing").
 - **Possible future enhancements** (not done; ask the owner first):
   - Task-list checkboxes in the Markdown preview that tick `[ ]` / `[x]` in the source (gpui-base's
     `on_task_toggle`), as an edit of the document that Undo can take back.

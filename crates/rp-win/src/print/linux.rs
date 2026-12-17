@@ -78,15 +78,9 @@ pub fn min_margins(printer: &str, paper: u16, landscape: bool) -> Option<[f32; 4
     if printer == SAVE_TO_PDF {
         return Some([0.0; 4]);
     }
-    let [t, r, b, l] = info(printer)?.media.iter().find(|m| m.id == paper)?.margins?;
-    // Which way a landscape page is turned on the paper is the driver's choice: keep clear of
-    // both edges it could end up at.
-    Some(if landscape {
-        let (tb, lr) = (l.max(r), t.max(b));
-        [tb, lr, tb, lr]
-    } else {
-        [t, r, b, l]
-    })
+    let i = info(printer)?;
+    let m = i.media.iter().find(|m| m.id == paper)?.margins?;
+    Some(if landscape { cups::landscape_margins(m, i.landscape_plus90) } else { m })
 }
 
 /// The editor's font and its fallbacks, from fontconfig, each asked once.
