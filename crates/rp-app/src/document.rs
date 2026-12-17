@@ -30,6 +30,10 @@ pub enum DocEvent {
 const WORDS_AT_ONCE: usize = 256 * 1024;
 /// The pause after the last change before a large text is counted again.
 const WORDS_DELAY: Duration = Duration::from_millis(300);
+/// Misspelled words given suggestions after each check where they do not come with it (Linux):
+/// at 10–200 ms a word, a few seconds at most of one background thread. Words further from the
+/// cursor show only Add to dictionary and Ignore.
+const SUGGESTED_WORDS: usize = 100;
 
 pub struct Document {
     pub id: u64,
@@ -58,9 +62,10 @@ pub struct Document {
     markers: Option<GutterDecorationCollection>,
     /// The find bar's highlights of every match.
     find_marks: Option<RangeDecorationCollection>,
-    /// Wavy underlines of misspelled words, and the words with the system's suggestions.
+    /// Wavy underlines of misspelled words, and the words with the system's suggestions (`None`
+    /// while they are still being looked for: on Linux they come after the underlines).
     spell_marks: Option<TextDecorationCollection>,
-    misspellings: Vec<(std::ops::Range<usize>, Vec<String>)>,
+    misspellings: Vec<(std::ops::Range<usize>, Option<Vec<String>>)>,
     /// The pending spelling check (a newer one replaces it, which cancels it).
     spell_job: Option<Task<()>>,
     /// The text's length after the last change (auto-correction acts on one typed character).
@@ -449,8 +454,8 @@ impl Document {
     // ------------------------------------------------------------ spelling
 
     /// The misspelled word at `offset` and the system's suggestions for it.
-    pub fn misspelling_at(&self, offset: usize) -> Option<(std::ops::Range<usize>, &[String])> {
-        self.misspellings.iter().find(|(r, _)| r.start <= offset && offset <= r.end).map(|(r, s)| (r.clone(), s.as_slice()))
+    pub fn misspelling_at(&self, offset: usize) -> Option<(std::ops::Range<usize>, Option<&[String]>)> {
+        self.misspellings.iter().find(|(r, _)| r.start <= offset && offset <= r.end).map(|(r, s)| (r.clone(), s.as_deref()))
     }
 
     fn clear_spelling(&mut self, cx: &mut Context<Self>) {
@@ -480,31 +485,80 @@ impl Document {
                 return;
             };
             let ui = crate::i18n::current_code();
-            let found = cx
+            let with_check = rp_win::spell::SUGGESTIONS_WITH_CHECK;
+            let (lang, text, found) = cx
                 .background_executor()
                 .spawn(async move {
-                    let Some(lang) = crate::spelling::resolve(&setting, ui) else { return Vec::new() };
+                    let Some(lang) = crate::spelling::resolve(&setting, ui) else { return (None, text, Vec::new()) };
+                    let started = std::time::Instant::now();
                     let mut out = Vec::new();
                     for r in rp_core::spell::prose_ranges(&text, &language) {
-                        for issue in rp_win::spell::check(&lang, &text[r.clone()], true) {
+                        for issue in rp_win::spell::check(&lang, &text[r.clone()], with_check) {
                             let range = r.start + issue.range.start..r.start + issue.range.end;
                             if !rp_core::spell::ignorable(&text, &range) {
-                                out.push((range, issue.suggestions));
+                                out.push((range, with_check.then_some(issue.suggestions)));
                             }
                         }
                     }
-                    out
+                    log::debug!(
+                        "spelling: {} KB checked in {} ms, {} words flagged",
+                        text.len() / 1024,
+                        started.elapsed().as_millis(),
+                        out.len()
+                    );
+                    (Some(lang), text, out)
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| {
-                if this.edit_serial == serial {
-                    this.paint_spelling(found, cx);
+            let Ok(Some(cursor)) = this.update(cx, |this, cx| {
+                (this.edit_serial == serial).then(|| {
+                    let started = std::time::Instant::now();
+                    this.paint_spelling(found.clone(), cx);
+                    log::debug!("spelling: {} underlines set in {} ms", found.len(), started.elapsed().as_millis());
+                    this.editor.read(cx).cursor()
+                })
+            }) else {
+                return;
+            };
+            // the suggestions, where the check gives none (Linux): one word at a time, the one
+            // nearest the cursor first, so a right-click soon after the underlines appear finds
+            // them; a newer check drops this job, which stops it between two words
+            let Some(lang) = lang.filter(|_| !with_check) else { return };
+            let mut words: Vec<(usize, String)> = Vec::new();
+            for (r, _) in &found {
+                let word = &text[r.clone()];
+                let distance = if cursor < r.start { r.start - cursor } else { cursor.saturating_sub(r.end) };
+                match words.iter_mut().find(|(_, w)| w == word) {
+                    Some(seen) => seen.0 = seen.0.min(distance),
+                    None => words.push((distance, word.to_string())),
                 }
-            });
+            }
+            words.sort();
+            let started = std::time::Instant::now();
+            let count = words.len().min(SUGGESTED_WORDS);
+            for (_, word) in words.into_iter().take(SUGGESTED_WORDS) {
+                let (l, w) = (lang.clone(), word.clone());
+                let suggestions = cx.background_executor().spawn(async move { rp_win::spell::suggest(&l, &w) }).await;
+                let still = this.update(cx, |this, cx| {
+                    if this.edit_serial != serial {
+                        return false;
+                    }
+                    let text = this.editor.read(cx).text();
+                    for (r, s) in &mut this.misspellings {
+                        if s.is_none() && r.end <= text.len() && text.slice(r.clone()) == word.as_str() {
+                            *s = Some(suggestions.clone());
+                        }
+                    }
+                    true
+                });
+                if !matches!(still, Ok(true)) {
+                    return;
+                }
+            }
+            log::debug!("spelling: suggestions for {count} words in {} ms", started.elapsed().as_millis());
         }));
     }
 
-    fn paint_spelling(&mut self, found: Vec<(std::ops::Range<usize>, Vec<String>)>, cx: &mut Context<Self>) {
+    fn paint_spelling(&mut self, found: Vec<(std::ops::Range<usize>, Option<Vec<String>>)>, cx: &mut Context<Self>) {
         let style = crate::spelling::underline(crate::app::palette(cx).dark);
         let marks: Vec<TextDecoration> = found.iter().map(|(r, _)| TextDecoration::new(r.clone(), style)).collect();
         self.misspellings = found;
