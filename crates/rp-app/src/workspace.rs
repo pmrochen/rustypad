@@ -127,7 +127,7 @@ pub struct Workspace {
     /// Where the menu bar's buttons are (a menu drops from under its button).
     pub menu_anchors: std::rc::Rc<std::cell::Cell<[Bounds<Pixels>; 3]>>,
     /// Where the status bar's lists are (indentation, language, line ending, encoding).
-    pub status_anchors: std::rc::Rc<std::cell::Cell<[Bounds<Pixels>; 4]>>,
+    pub status_anchors: std::rc::Rc<std::cell::Cell<[Bounds<Pixels>; 5]>>,
     /// The open menu (`ctx_menu`): the editor's right-click menu or one of the menu bar's.
     context_menu: Option<Entity<crate::ctx_menu::ContextMenu>>,
     context_menu_dismiss: Option<Subscription>,

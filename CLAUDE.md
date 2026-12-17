@@ -95,7 +95,12 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       a file (PDF, XPS, and Linux's "Save to PDF") get the app's own save prompt, then print
                       in the background
   src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu;
-                      on Linux they are looked for after the underlines, one word at a time, in document.rs)
+                      on Linux they are looked for after the underlines, one word at a time, in document.rs),
+                      and the Spelling submenu's items (`menu_items`: Spell checking, Autocorrect on Windows,
+                      then the dictionary's language under a heading, inline as the app's menus open one level
+                      of submenus), shared by the editor's right-click menu and the status bar's spelling part
+                      (at its far right: the dictionary's tag, "en-US", with the red wavy underline of misspelled
+                      words while spell checking is on; shown once the dictionaries are read in the background, `loaded_languages`)
   src/menu_metrics.rs the menus' and the menu bar's sizes in one place: `LARGE` (rustyfiles' sizes) and
                       `COMPACT` (Appearance › Compact menus, `compact_menus`: bar 32 whatever Compact window,
                       toolbar buttons 30 × 26, rows 26 with padding 8, separators 6 + 1 + 6, panel padding 6,
