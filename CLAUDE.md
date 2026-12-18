@@ -546,8 +546,26 @@ release build and a start-up check (PORTING.md).
   Autocorrect on, "computr" and "Computr" become "computer" and "Computer" as they are typed. The
   file is UTF-16 with a byte-order mark, one `wrong|right` line per entry. A checker made before the
   entry was added did not see it (in a test program); rustypad keeps its checker, so it likely needs
-  a restart to see a new entry (not tried). The menu has no keyboard opening (context-menu key,
-  Shift+F10) in the editor yet: gpui-base opens it on a right click only.
+  a restart to see a new entry (not tried).
+- The editor's menu from the keyboard (December 2026): Shift+F10 and the context-menu key (GPUI calls
+  it `menu`: `VK_APPS` on Windows, the `Menu` keysym on Linux) are the command `ShowContextMenu`
+  ("Show context menu", Edit group, so the keys can be changed on the Actions page and it is in the
+  command palette). It opens the menu only while the editor has the keyboard (in the find bar,
+  Settings or a question the keys are passed on), under the caret's line at its x
+  (`ctx_menu::open_editor_menu_at_caret`: gpui-base's public `EditorState::range_to_bounds` for an
+  empty range at the cursor, the place of the last paint in window coordinates), going above that
+  line when there is no room below; a caret scrolled out of sight opens it at the top left of the
+  editor's visible area. Its first row is highlighted (Enter picks a spelling suggestion at once,
+  screen readers hear it as the focus). Checked on Windows 11 (build 26300, 18 December 2026, debug
+  build, en-US, SendInput and UI Automation, the pointer in a far corner): Shift+F10 on "mispeled"
+  opens the menu at the caret with "misspelled" and "misplead", the first highlighted and UIA's
+  focused element (a menu item in the main window's tree); Enter replaces the word and the editor has
+  the focus again; the context-menu key on "computr" shows its four suggestions at the caret; Escape
+  closes the menu and typing goes on in the editor; a caret on a line near the screen's bottom gets
+  the menu above the line; a caret scrolled away gets it at the editor's top left; Shift+F10 in the
+  find bar opens nothing; "Show context menu" from the command palette opens it at the caret; the
+  right click still opens it at the pointer. Not run on Linux (the key names were read from GPUI's
+  Linux code, not tried).
 - **To check on Windows: right-to-left text in the Markdown preview.** With gpui-base 0.11 short
   Arabic and Hebrew lines show right-aligned and in the right order (checked on Linux), but a long
   paragraph that wraps breaks up on Linux (GPUI's Linux text backend, as in the editor). Check long
