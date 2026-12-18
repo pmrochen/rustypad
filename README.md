@@ -59,7 +59,23 @@ from the [releases](https://github.com/pmrochen/rustypad/releases), or the porta
 (`chmod +x rustypad-linux-x64.AppImage`) and start it. It adds itself to the applications menu and
 updates itself like the Windows version. The `rustypad-linux-<arch>.tar.gz` archives hold the
 program alone, for those who would rather not use an AppImage; they do not update themselves.
-Printing and spell checking are not available on Linux yet.
+Spell checking (with the system's Hunspell dictionaries) and printing (CUPS printers and Save to
+PDF) come to Linux with the first release after 0.7.1-beta.1; Autocorrect is Windows only.
+
+To remove the AppImage, use Settings › Files and saving › Remove rustypad from this computer: it
+deletes the AppImage, its menu entry, Open with, the start at sign-in and downloaded updates, and
+keeps your settings and unsaved text. If you deleted the AppImage file yourself, the menu entries
+hide themselves; these files are left, and you can delete them:
+
+```text
+~/.local/share/applications/rustypad.desktop
+~/.config/autostart/rustypad.desktop
+~/.local/share/icons/hicolor/256x256/apps/rustypad.png
+~/.local/share/icons/hicolor/scalable/apps/rustypad.svg
+/var/tmp/velopack/rustypad
+```
+
+Your settings, tabs and unsaved text are in `~/.config/rustypad` and `~/.local/share/rustypad`.
 
 ## Command line
 

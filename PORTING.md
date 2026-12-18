@@ -132,6 +132,32 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
   only the rebuilt, empty `mimeinfo.cache` was left. A default the user set for a file type in
   `mimeapps.list` stays there, naming an entry that is gone, which the desktops skip. A tar.gz copy
   has no such button: its menu entry hides itself (`TryExec`) once the folder is deleted.
+- **An AppImage deleted by hand** (December 2026). Nothing of rustypad runs afterwards to clean up,
+  and there is no package manager to do it. What is left, and what becomes of it:
+  - the menu entry (`~/.local/share/applications/rustypad.desktop`, with Open with's MIME types):
+    hidden by its `TryExec`, which names the AppImage; GIO (GNOME's menus and Open with) and KDE's
+    KService skip an entry whose `TryExec` program is missing. The small file stays.
+  - the sign-in entry (`$XDG_CONFIG_HOME/autostart/rustypad.desktop`): has a `TryExec` too since the
+    release after 0.7.1-beta.1 (written again at every start, so older entries get it then). Before, the
+    desktop tried to start the missing file at every sign-in. Checked with systemd's
+    `systemd-xdg-autostart-generator` (used by GNOME and KDE on systemd systems): with the file
+    present it makes `app-rustypad@autostart.service`; without it, "not generating unit, could not
+    find TryExec= binary". The Desktop Application Autostart Specification asks every
+    implementation to do the same.
+  - the icons (`~/.local/share/icons/hicolor/256x256/apps/rustypad.png`,
+    `…/scalable/apps/rustypad.svg`): unused, tens of KB.
+  - Velopack's downloads and the updater's copy (`/var/tmp/velopack/rustypad`, about 23 MB a
+    package): systemd-tmpfiles' default deletes what is unused in `/var/tmp` for 30 days (Debian,
+    Ubuntu, Fedora, Arch). Its log (`$TMPDIR/velopack_rustypad.log`) goes at the next reboot.
+  - thumbnails of the AppImage file that Velopack's `AppRun` copies to `~/.cache/thumbnails`.
+  - the settings, the session and the unsaved text (`~/.config/rustypad`,
+    `~/.local/share/rustypad`), kept on purpose as by Settings' removal and Windows' uninstaller.
+  Downloading rustypad again writes the menu entry and the icons for the new copy. The README's
+  Install section lists the files for removing them by hand. Not done, on purpose: a watcher (a
+  systemd path unit, say) that cleans up after a deletion would be one more thing installed and
+  left behind, and not every system has systemd; a menu entry that cleans up when clicked would have
+  to stay visible after the deletion. Those who manage AppImages with AppImageLauncher or Gear Lever
+  get removal from them.
 - **Self-update** (checked in the sandbox, December 2026). The released 0.6.0-beta.1 AppImage updated
   itself to 0.7.0-beta.1 through About ("Check for updates", the full package, as a first update has
   no base for a delta; "Restart and update"): UpdateNix replaced the AppImage in place and started
@@ -375,8 +401,6 @@ ServerRoot, spool, cache, state and log folders), started with `cupsd -c … -s 
 - Other formats: .deb, .rpm, Flatpak/Flathub, AUR (later).
 - Desktop notifications (`org.freedesktop.Notifications`) once something calls `tray::notify`
   (nothing does, on Windows either; left for later by the owner in December 2026).
-- An AppImage deleted by hand, not through Settings, still leaves its traces (the entry is hidden
-  through `TryExec`); nothing of rustypad runs then to clean up.
 - "Open containing folder" in rustyfiles once rustyfiles has a Linux build (as on Windows).
 
 ### To check on a real Linux machine

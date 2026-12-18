@@ -97,12 +97,16 @@ pub fn lists_mime_types(entry: &str) -> bool {
     entry.lines().any(|l| l.starts_with("MimeType="))
 }
 
-/// The autostart entry: rustypad starts in the background when the user signs in.
+/// The autostart entry: rustypad starts in the background when the user signs in. `TryExec`, as
+/// in the menu entry, makes the desktop skip it once the program is gone (an AppImage deleted by
+/// hand, which leaves nothing of rustypad running to remove the entry); without it, the desktop
+/// tried to start the missing file at every sign-in.
 pub fn autostart_entry(exec: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=rustypad\nExec={} --background\nIcon=rustypad\nTerminal=false\n\
+        "[Desktop Entry]\nType=Application\nName=rustypad\nExec={} --background\nTryExec={}\nIcon=rustypad\nTerminal=false\n\
          NoDisplay=true\nX-GNOME-Autostart-enabled=true\n",
-        exec_arg(exec)
+        exec_arg(exec),
+        escape_value(exec)
     )
 }
 
@@ -170,5 +174,13 @@ mod tests {
     #[test]
     fn autostart_starts_in_the_background() {
         assert!(autostart_entry("/opt/rp/rustypad").contains("Exec=/opt/rp/rustypad --background\n"));
+    }
+
+    #[test]
+    fn autostart_is_skipped_once_the_program_is_gone() {
+        // TryExec holds the plain path (a string value), Exec the quoted argument
+        let text = autostart_entry("/home/a b/rustypad.AppImage");
+        assert!(text.contains("TryExec=/home/a b/rustypad.AppImage\n"));
+        assert!(text.contains("Exec=\"/home/a b/rustypad.AppImage\" --background\n"));
     }
 }
