@@ -189,13 +189,14 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
   dictionary's `BREAK` rules check the parts); words with digits and words over 64 characters are
   not checked; `’` is also tried as `'` for dictionaries that list only the straight one.
   `rp_core::spell` decides what is prose and which flagged words to leave alone, as on Windows.
-- **Suggestions** are not given with the check (`SUGGESTIONS_WITH_CHECK` is false): spellbook takes
-  10–450 ms for one word. After the underlines are shown, the document asks for them one word at a
-  time (`spell::suggest`), the words nearest the cursor first, at most 100 distinct words a check
-  (`document::SUGGESTED_WORDS`); the next edit drops the job between two words. Suggestions are
-  kept per dictionary (up to 4,096 words), so later checks find them at once. A word still waiting
-  shows only Add to dictionary and Ignore in the right-click menu, not "No suggestions". Words over
-  32 characters get none.
+- **Suggestions** are not given with the check, here or on Windows (December 2026): spellbook takes
+  10–450 ms for one word. The right-click menu asks for the one word it opens on
+  (`spell::suggest`, off the UI thread) and opens when they come (`ctx_menu::open_editor_menu`):
+  for the flagged words of README, CLAUDE.md and PORTING.md (95 KB, en-US, release build) 20 ms
+  typically, 46 ms for 9 words in 10, 76 ms at most; French and Polish words can take up to about
+  0.45 s. Suggestions are kept per dictionary (up to 4,096 words), so a menu opened again on a word
+  opens at once. Until December 2026 the document asked for the 100 words nearest the cursor after
+  every check, in the background (2.2 s at first); that is gone. Words over 32 characters get none.
 - **No dictionary installed**: Settings shows the cards with a note on installing one ("Uses the
   Hunspell dictionaries installed on the system, and none is…"), as Windows shows "not available";
   the right-click menu has no Spell checking switch then.
@@ -219,8 +220,7 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
 
   In the app (en-US, 3 % of the words misspelled): a 100 KB text is checked in 20 ms (279 words
   flagged), 492 KB in 12–29 ms (1,476 flagged); setting the underlines on the UI thread took under
-  1 ms; the first suggestions for 100 words took 2.2 s in the background, later passes 32–45 ms (kept).
-  Typing during a suggestion pass stayed as fast as without one. Texts over 512 KB
+  1 ms. Texts over 512 KB
   (`rp_core::spell::MAX_BYTES`, the same on Windows) are not checked: a 1 MB file opened and typed
   in normally with no underlines. A check of 1 MB would take about 60 ms in English, so the limit
   could be raised on Linux if wanted.
@@ -233,9 +233,9 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
   their suggestions; a recovered unsaved file underlined after a restart; the list of dictionaries
   (de-DE, en-GB, en-US, fr-FR, pl-PL, ru-RU from Ubuntu's packages, the aliases folded); no
   Autocorrect in Settings (searching "autocorrect" finds nothing) or in the right-click menu; with
-  no dictionary installed, the note in Settings and no switch in the menu. Windows' code is
-  unchanged in behaviour (it gives suggestions with the check as before); it was compiled and
-  linted for `x86_64-pc-windows-gnu`, not run.
+  no dictionary installed, the note in Settings and no switch in the menu. Since suggestions are
+  asked for as the menu opens (December 2026): a misspelled word's suggestions in the menu, one
+  typed a second earlier too, and replacing with one.
 
 ### Printing (December 2026)
 

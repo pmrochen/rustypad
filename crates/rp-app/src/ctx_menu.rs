@@ -1310,10 +1310,41 @@ pub fn hint(command: &str, cx: &App) -> Option<SharedString> {
 }
 
 /// Opens the editor's menu at the pointer (from the editor's right click, with the editor released).
+///
+/// On a misspelled word, its suggestions are asked for first, off the UI thread, and the menu opens
+/// when they come (about 10 ms on Windows, up to 200 ms with Hunspell; at once for a word asked
+/// before): the spelling check gives none, so that a pause in typing does not cost seconds.
 pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, window: &mut Window, cx: &mut App) {
+    let pos = window.mouse_position();
+    let wanted = doc.upgrade().filter(|_| crate::settings::get(cx).spell_check).and_then(|d| {
+        let d = d.read(cx);
+        d.suggestions_wanted(d.editor.read(cx).cursor(), cx)
+    });
+    let Some((lang, word)) = wanted else {
+        open_editor_menu_at(doc, ws, pos, None, window, cx);
+        return;
+    };
+    let (doc, ws) = (doc.clone(), ws.clone());
+    window
+        .spawn(cx, async move |cx| {
+            let w = word.clone();
+            let suggestions = cx.background_spawn(async move { rp_win::spell::suggest(&lang, &w) }).await;
+            let _ = cx.update(|window, cx| open_editor_menu_at(&doc, &ws, pos, Some((word, suggestions)), window, cx));
+        })
+        .detach();
+}
+
+/// Opens the editor's menu at `pos`, with the suggestions `fetched` for a word.
+fn open_editor_menu_at(
+    doc: &WeakEntity<Document>,
+    ws: &WeakEntity<Workspace>,
+    pos: Point<Pixels>,
+    fetched: Option<(String, Vec<String>)>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     use gpui_kit::component::input as ed;
     let (Some(doc), Some(ws)) = (doc.upgrade(), ws.upgrade()) else { return };
-    let pos = window.mouse_position();
     let s = crate::settings::get(cx).clone();
     // (what would do nothing is grayed out, as in the menu bar's menus)
     let st = crate::menus::DocState::read(ws.read(cx), cx);
@@ -1363,7 +1394,9 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
         && let Some((range, suggestions)) = d.misspelling_at(editor.cursor())
     {
         let word = editor.text().slice(range).to_string();
-        // (`None`: still being looked for, so nothing rather than "No suggestions")
+        // (the ones asked for as the menu opened, if the word is still the one they were asked for)
+        let suggestions = suggestions.or_else(|| fetched.as_ref().filter(|(w, _)| *w == word).map(|(_, s)| s.as_slice()));
+        // (`None`: not asked for, so nothing rather than "No suggestions")
         if suggestions.is_some_and(<[String]>::is_empty) {
             items.push(Item::Action {
                 label: t!("No suggestions").into(),

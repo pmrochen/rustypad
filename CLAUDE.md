@@ -94,8 +94,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       options right, the window dimmed (0.35, as rustyfiles' prompts); printers that save
                       a file (PDF, XPS, and Linux's "Save to PDF") get the app's own save prompt, then print
                       in the background
-  src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu;
-                      on Linux they are looked for after the underlines, one word at a time, in document.rs),
+  src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu:
+                      the check gives none, they are asked for the word the right-click menu opens on),
                       and the Spelling submenu's items (`menu_items`: Spell checking, Autocorrect on Windows,
                       Check strings in code, then the dictionary's language under a heading, inline as the app's menus open one level
                       of submenus), shared by the editor's right-click menu and the status bar's spelling part
@@ -526,6 +526,16 @@ release build and a start-up check (PORTING.md).
   right 0–41 ms after the last key. Underlines: prose and the comments of a Markdown code block and
   of a .rs file are underlined, a misspelled two-word string only with "Check strings in code" on.
   The Windows-only test `windows_corrects_what_it_is_sure_of` (rp-win) passes with en-US installed.
+- **To check on Windows: suggestions asked for when the menu opens** (December 2026). The spelling
+  check no longer asks `ISpellChecker::Suggest` for every flagged word after each pause in typing
+  (7–11 ms a word: 8.3 s over README, CLAUDE.md and PORTING.md, measured on Windows 11); the
+  right-click menu asks for the word it opens on, off the UI thread, and opens when they come
+  (`ctx_menu::open_editor_menu`; the last 256 words' are kept in `rp_win::spell`). Check: the check
+  of those three files takes about 0.2 s (`RUST_LOG=rp_app=debug`, "spelling: … checked in"); a
+  right-click on a misspelled word shows the same suggestions as before, also right after typing
+  it and in a recovered unsaved file after a restart; a word with an entry in `default.acl` shows
+  that correction. The menu has no keyboard opening (context-menu key, Shift+F10) in the editor
+  yet: gpui-base opens it on a right click only.
 - **To check on Windows: right-to-left text in the Markdown preview.** With gpui-base 0.11 short
   Arabic and Hebrew lines show right-aligned and in the right order (checked on Linux), but a long
   paragraph that wraps breaks up on Linux (GPUI's Linux text backend, as in the editor). Check long

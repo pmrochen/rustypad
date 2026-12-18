@@ -26,18 +26,12 @@ pub const PORTED: bool = cfg!(any(windows, all(unix, not(target_os = "macos"))))
 /// Hunspell neither: one of rustypad's own would be a dictionary of its own, which it never ships.
 pub const AUTOCORRECT: bool = cfg!(windows);
 
-/// Whether `check` gives each issue its suggestions. Windows' come with the check; Hunspell's
-/// take 10–200 ms a word, so there they are asked for one word at a time with `suggest`.
-pub const SUGGESTIONS_WITH_CHECK: bool = cfg!(windows);
-
 /// A word the checker flagged, as byte offsets into the text that was checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Issue {
     pub range: Range<usize>,
     /// Windows' automatic correction for it (from the user's list), when `check` gives one.
     pub replacement: Option<String>,
-    /// Suggestions (only when asked for).
-    pub suggestions: Vec<String>,
 }
 
 /// Byte offset in `text` of each UTF-16 offset (the API counts in UTF-16 units). The table has
@@ -60,8 +54,7 @@ mod imp {
     use std::sync::mpsc::{Sender, channel};
 
     use windows::Win32::Globalization::{
-        CORRECTIVE_ACTION_GET_SUGGESTIONS, CORRECTIVE_ACTION_REPLACE, ISpellChecker, ISpellCheckerFactory, ISpellingError,
-        SpellCheckerFactory,
+        CORRECTIVE_ACTION_REPLACE, ISpellChecker, ISpellCheckerFactory, ISpellingError, SpellCheckerFactory,
     };
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, IEnumString,
@@ -75,7 +68,12 @@ mod imp {
     pub(super) struct Service {
         factory: Option<ISpellCheckerFactory>,
         checkers: HashMap<String, Option<ISpellChecker>>,
+        /// The last words' suggestions by language, so a menu opened again on a word asks once.
+        suggested: HashMap<(String, String), Vec<String>>,
     }
+
+    /// Words whose suggestions are kept (7–11 ms a word to ask again).
+    const SUGGESTIONS_KEPT: usize = 256;
 
     fn take(p: PWSTR) -> String {
         if p.is_null() {
@@ -119,7 +117,7 @@ mod imp {
             self.factory.as_ref().and_then(|f| unsafe { f.SupportedLanguages() }.ok()).map(strings).unwrap_or_default()
         }
 
-        pub(super) fn check(&mut self, lang: &str, text: &str, suggestions: bool) -> Vec<Issue> {
+        pub(super) fn check(&mut self, lang: &str, text: &str) -> Vec<Issue> {
             let Some(checker) = self.checker(lang) else { return Vec::new() };
             let table = super::utf16_to_byte_table(text);
             let Ok(errors) = (unsafe { checker.Check(&HSTRING::from(text)) }) else { return Vec::new() };
@@ -137,12 +135,7 @@ mod imp {
                 let (Some(&bs), Some(&be)) = (table.get(s), table.get(e)) else { continue };
                 let replacement =
                     (action == CORRECTIVE_ACTION_REPLACE).then(|| take(unsafe { err.Replacement() }.unwrap_or(PWSTR::null())));
-                let suggestions = if suggestions && action == CORRECTIVE_ACTION_GET_SUGGESTIONS {
-                    unsafe { checker.Suggest(&HSTRING::from(&text[bs..be])) }.map(strings).unwrap_or_default()
-                } else {
-                    replacement.iter().cloned().collect()
-                };
-                out.push(Issue { range: bs..be, replacement, suggestions });
+                out.push(Issue { range: bs..be, replacement });
             }
             out
         }
@@ -193,7 +186,16 @@ mod imp {
         }
 
         pub(super) fn suggest(&mut self, lang: &str, word: &str) -> Vec<String> {
-            self.checker(lang).and_then(|c| unsafe { c.Suggest(&HSTRING::from(word)) }.ok()).map(strings).unwrap_or_default()
+            let key = (lang.to_string(), word.to_string());
+            if let Some(found) = self.suggested.get(&key) {
+                return found.clone();
+            }
+            let out = self.checker(lang).and_then(|c| unsafe { c.Suggest(&HSTRING::from(word)) }.ok()).map(strings).unwrap_or_default();
+            if self.suggested.len() >= SUGGESTIONS_KEPT {
+                self.suggested.clear();
+            }
+            self.suggested.insert(key, out.clone());
+            out
         }
 
         pub(super) fn add(&mut self, lang: &str, word: &str) {
@@ -220,7 +222,7 @@ mod imp {
                     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
                     let factory: Option<ISpellCheckerFactory> =
                         unsafe { CoCreateInstance(&SpellCheckerFactory, None, CLSCTX_INPROC_SERVER) }.ok();
-                    let mut service = Service { factory, checkers: HashMap::new() };
+                    let mut service = Service { factory, checkers: HashMap::new(), suggested: HashMap::new() };
                     for job in rx {
                         job(&mut service);
                     }
@@ -260,22 +262,22 @@ pub fn languages() -> Vec<String> {
     }
 }
 
-/// Checks `text` in `lang`. With `suggestions`, each issue carries the system's suggestions where
-/// the check gives them (`SUGGESTIONS_WITH_CHECK`).
-pub fn check(lang: &str, text: &str, suggestions: bool) -> Vec<Issue> {
+/// Checks `text` in `lang`: the misspelled words, without suggestions. Asking for them costs
+/// 7–11 ms a word on Windows (10–200 ms with Hunspell), which over a whole document would be
+/// seconds after every pause in typing, so `suggest` is asked for the one word a menu opens on.
+pub fn check(lang: &str, text: &str) -> Vec<Issue> {
     #[cfg(windows)]
     {
         let (lang, text) = (lang.to_string(), text.to_string());
-        imp::run(move |s| s.check(&lang, &text, suggestions)).unwrap_or_default()
+        imp::run(move |s| s.check(&lang, &text)).unwrap_or_default()
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let _ = suggestions;
         hunspell::check(lang, text)
     }
     #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     {
-        let _ = (lang, text, suggestions);
+        let _ = (lang, text);
         Vec::new()
     }
 }
@@ -283,18 +285,14 @@ pub fn check(lang: &str, text: &str, suggestions: bool) -> Vec<Issue> {
 /// Checks the pieces `ranges` of `text` (the prose of a document: its comments, the text of a
 /// Markdown file) in one go, which on Windows is one trip to the spell thread instead of one per
 /// piece. The issues' ranges are in `text`.
-pub fn check_ranges(lang: &str, text: &str, ranges: &[Range<usize>], suggestions: bool) -> Vec<Issue> {
+pub fn check_ranges(lang: &str, text: &str, ranges: &[Range<usize>]) -> Vec<Issue> {
     #[cfg(windows)]
     {
         let (lang, pieces) = (lang.to_string(), ranges.iter().map(|r| (r.start, text[r.clone()].to_string())).collect::<Vec<_>>());
         imp::run(move |s| {
             let mut out = Vec::new();
             for (start, piece) in &pieces {
-                out.extend(
-                    s.check(&lang, piece, suggestions)
-                        .into_iter()
-                        .map(|i| Issue { range: start + i.range.start..start + i.range.end, ..i }),
-                );
+                out.extend(s.check(&lang, piece).into_iter().map(|i| Issue { range: start + i.range.start..start + i.range.end, ..i }));
             }
             out
         })
@@ -305,16 +303,15 @@ pub fn check_ranges(lang: &str, text: &str, ranges: &[Range<usize>], suggestions
         let mut out = Vec::new();
         for r in ranges {
             out.extend(
-                check(lang, &text[r.clone()], suggestions)
-                    .into_iter()
-                    .map(|i| Issue { range: r.start + i.range.start..r.start + i.range.end, ..i }),
+                check(lang, &text[r.clone()]).into_iter().map(|i| Issue { range: r.start + i.range.start..r.start + i.range.end, ..i }),
             );
         }
         out
     }
 }
 
-/// The system's suggestions for one misspelled word (kept on Linux, so asking again is free).
+/// The system's suggestions for one misspelled word (the last words' are kept, so asking again
+/// is free). Call it off the UI thread: 7–11 ms a word on Windows, 10–200 ms with Hunspell.
 pub fn suggest(lang: &str, word: &str) -> Vec<String> {
     #[cfg(windows)]
     {
