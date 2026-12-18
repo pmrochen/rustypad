@@ -388,7 +388,8 @@ release build and a start-up check (PORTING.md).
 - The rest of the UI and screen readers (checked with a UI Automation client, not yet by ear with
   Narrator or NVDA): gaps left are in gpui-component. Up to 0.11 its `Dialog` passed no name to the
   base dialog, so Go to line was an unnamed dialog (its box is named); 1.0 names a dialog by a
-  plain-text `title`, which Go to line has (not checked with a UIA client yet);
+  plain-text `title`: Go to line is now a dialog named "Go to line" (checked with a UIA client,
+  December 2026);
   the items of its dropdown menus (Settings' lists) have no Invoke (the keyboard works); a Settings
   list opens for a screen reader by `settings_view::press`, a click where the button is drawn, as
   GPUI does for a Click without a handler. The command palette keeps the keyboard in its box, so the
