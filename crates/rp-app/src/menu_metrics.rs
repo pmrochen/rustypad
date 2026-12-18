@@ -22,10 +22,15 @@ pub struct MenuMetrics {
     pub tool_divider_h: f32,
 
     // ------------------------------------------------------------ a menu's panel
-    /// A level's width (the editor's menu may widen for its large buttons, see `ctx_menu`).
+    /// A level's width. The editor's menu takes the width of its buttons on top instead (wider
+    /// only when a row's text needs it, up to this), or more for the names of large buttons (see
+    /// `ctx_menu`).
     pub menu_w: f32,
-    /// Between the panel's edge and its rows, on all four sides.
+    /// Between the panel's edge and its rows: left, right and bottom.
     pub pad: f32,
+    /// Between the panel's top edge and its first row, in a menu without buttons on top (the menu
+    /// bar's menus, the status bar's lists, submenus).
+    pub pad_top: f32,
     pub panel_radius: f32,
 
     // ------------------------------------------------------------ a row
@@ -55,10 +60,12 @@ pub struct MenuMetrics {
     pub heading_pt: f32,
 
     // ------------------------------------------------------------ the editor menu's buttons on top
-    // (the small icon-only look; Large icon buttons in the context menu has sizes of its own in
-    // `ctx_menu::QuickLook`, and is off while the menus are compact)
-    /// The row of buttons, without the line under it.
-    pub quick_row_h: f32,
+    // (the small icon-only look; Large icon buttons in the context menu has sizes of its own,
+    // `NAMED_BUTTONS`, and is off while the menus are compact)
+    /// From the panel's top edge to the buttons.
+    pub quick_top: f32,
+    /// From the buttons to the line under them (a separator's room follows the line).
+    pub quick_bottom: f32,
     pub quick_button_w: f32,
     pub quick_button_h: f32,
     pub quick_icon: f32,
@@ -80,6 +87,7 @@ impl MenuMetrics {
 
         menu_w: 300.,
         pad: 4.,
+        pad_top: 5.,
         panel_radius: 8.,
 
         row_h: 32.,
@@ -95,7 +103,8 @@ impl MenuMetrics {
         heading_h: 26.,
         heading_pt: 4.,
 
-        quick_row_h: 44.,
+        quick_top: 9.,
+        quick_bottom: 8.,
         quick_button_w: 36.,
         quick_button_h: 32.,
         quick_icon: 16.,
@@ -109,13 +118,14 @@ impl MenuMetrics {
         // (the same whether the window is compact or not)
         bar_h: 32.,
         bar_h_compact_window: 32.,
-        tool_w: 30.,
+        tool_w: 28.,
         tool_h: 26.,
         tool_icon: 16.,
         tool_divider_h: 16.,
 
         menu_w: 300.,
         pad: 6.,
+        pad_top: 7.,
         panel_radius: 8.,
 
         row_h: 26.,
@@ -131,9 +141,10 @@ impl MenuMetrics {
         heading_h: 22.,
         heading_pt: 4.,
 
-        // (the toolbar's buttons, in a row as high as a row and its separator's room)
-        quick_row_h: 34.,
-        quick_button_w: 30.,
+        // (the toolbar's buttons)
+        quick_top: 9.,
+        quick_bottom: 6.,
+        quick_button_w: 28.,
         quick_button_h: 26.,
         quick_icon: 16.,
         quick_gap: 4.,
@@ -160,6 +171,21 @@ impl MenuMetrics {
     }
 }
 
+/// The buttons on top of the editor's menu with their names under their icons (Appearance › Large
+/// icon buttons in the context menu; only with the large menus). They share the menu's width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NamedButtons {
+    /// From the panel's top edge to the buttons.
+    pub top: f32,
+    /// From the buttons to the line under them.
+    pub bottom: f32,
+    pub button_h: f32,
+    /// Between the buttons.
+    pub gap: f32,
+}
+
+pub const NAMED_BUTTONS: NamedButtons = NamedButtons { top: 6.5, bottom: 5.5, button_h: 54., gap: 2. };
+
 #[cfg(test)]
 mod tests {
     use super::MenuMetrics;
@@ -169,11 +195,11 @@ mod tests {
         let (l, c) = (MenuMetrics::LARGE, MenuMetrics::COMPACT);
         assert!(c.bar_h <= l.bar_h && c.bar_h_compact_window <= l.bar_h_compact_window);
         assert!(c.row_h <= l.row_h && c.tool_w <= l.tool_w && c.tool_h <= l.tool_h);
-        assert!(c.quick_row_h <= l.quick_row_h);
+        assert!(c.quick_button_w <= l.quick_button_w && c.quick_button_h <= l.quick_button_h);
         // (the buttons and rows fit what holds them)
         for m in [l, c] {
             assert!(m.tool_h <= m.bar_h_compact_window.min(m.bar_h));
-            assert!(m.quick_button_h <= m.quick_row_h);
+            assert!(m.pad_top >= m.pad && m.quick_top >= m.pad);
             assert!(m.heading_h <= m.row_h);
             assert!(m.row_icon + 2. * m.row_pad_x < m.menu_w);
         }
