@@ -745,7 +745,9 @@ impl Workspace {
     /// gets `true` saves it once this update has returned (`app::window_closing`).
     pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let recover = crate::settings::get(cx).recover_unsaved;
-        let last = crate::app::workspaces(cx).len() <= 1;
+        // (counted as `app::window_closing` counts, windows still on their way included: a window
+        // that closes unasked must be the one whose tabs that saves as the session)
+        let last = crate::app::window_count(cx) <= 1;
         let dirty: Vec<Entity<Document>> = self.tabs.iter().filter_map(Tab::doc).filter(|d| d.read(cx).dirty).cloned().collect();
         if (recover && last) || dirty.is_empty() {
             return true;
@@ -1357,7 +1359,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &NewTab, window, cx| this.new_tab(window, cx)))
             .on_action(cx.listener(|this, a: &crate::OpenPath, window, cx| this.open_path(PathBuf::from(&a.0), None, None, window, cx)))
             // deferred: the new window's first tab reads every workspace, this one included
-            .on_action(cx.listener(|_, _: &NewWindow, _, cx| cx.defer(|cx| crate::open_window(WindowInit::Empty, cx))))
+            .on_action(cx.listener(|_, _: &NewWindow, _, cx| {
+                cx.defer(|cx| {
+                    crate::open_window(WindowInit::Empty, cx);
+                })
+            }))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| {
                 if let Some(d) = this.active_doc().cloned() {

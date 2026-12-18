@@ -1,13 +1,14 @@
 # accesskit_windows 0.34.0, vendored for now with two changes
 
-**Temporary.** This copy goes away once AccessKit releases both fixes and GPUI uses that release (gpui-pre >= 0.3.15
-takes `accesskit_windows` ^0.35.2, so a 0.35.x patch release would do): then delete this folder and its line in the
+**Temporary.** This copy goes away once AccessKit releases both fixes and GPUI uses that release (official gpui 0.3.0's
+`gpui_platform_windows` takes `accesskit_windows` ^0.34, so a 0.34.x patch release would do; gpui-pre >= 0.3.15
+took ^0.35.2, and the same changes apply to 0.35.3 without conflicts): then delete this folder and its line in the
 workspace's `[patch.crates-io]`. If GPUI moves to another `accesskit_windows` version before that, this copy no
 longer applies (Cargo warns that the patch is unused): vendor that version with the same changes, or drop it.
 
 This is the `accesskit_windows` crate 0.34.0 from crates.io (MIT OR Apache-2.0, `LICENSE-MIT`, `LICENSE-APACHE`,
 parts derived from Chromium under `LICENSE.chromium`; https://github.com/AccessKit/accesskit), which rustypad gets
-through GPUI (gpui-pre-windows 0.3.14). It is used through `[patch.crates-io]` in the workspace's `Cargo.toml`.
+through GPUI (`gpui_platform_windows` 0.3.0, gpui-kit 1.0; before that gpui-pre-windows 0.3.14). It is used through `[patch.crates-io]` in the workspace's `Cargo.toml`.
 
 The changes are marked with `rustypad` comments.
 
