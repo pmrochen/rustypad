@@ -128,7 +128,7 @@
  "Find previous": "ค้นหาก่อนหน้า",
  "First page": "หน้าแรก",
  "Fit to page width": "พอดีกับความกว้างหน้า",
- "Fixes common typos as you finish a word, with Windows' own list of corrections (teh → the). Undo puts the word back.": "แก้คำที่พิมพ์ผิดบ่อยเมื่อคุณพิมพ์คำเสร็จ ด้วยรายการคำแก้ไขของ Windows เอง (teh → the) การเลิกทำจะนำคำเดิมกลับมา",
+ "Fixes common typos as you finish a word, with Windows' own list of corrections (recieve → receive). Undo puts the word back.": "แก้คำที่พิมพ์ผิดบ่อยเมื่อคุณพิมพ์คำเสร็จ ด้วยรายการคำแก้ไขของ Windows เอง (recieve → receive) การเลิกทำจะนำคำเดิมกลับมา",
  "Flip on long edge": "พลิกตามขอบยาว",
  "Flip on short edge": "พลิกตามขอบสั้น",
  "Fold all": "พับทั้งหมด",

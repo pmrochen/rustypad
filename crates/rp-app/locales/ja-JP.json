@@ -128,7 +128,7 @@
  "Find previous": "前を検索",
  "First page": "最初のページ",
  "Fit to page width": "ページの幅に合わせる",
- "Fixes common typos as you finish a word, with Windows' own list of corrections (teh → the). Undo puts the word back.": "単語を入力し終えたときに、Windows の修正リストでよくある入力ミスを直します (teh → the)。元に戻すと単語が戻ります。",
+ "Fixes common typos as you finish a word, with Windows' own list of corrections (recieve → receive). Undo puts the word back.": "単語を入力し終えたときに、Windows の修正リストでよくある入力ミスを直します (recieve → receive)。元に戻すと単語が戻ります。",
  "Flip on long edge": "長辺で綴じる",
  "Flip on short edge": "短辺で綴じる",
  "Fold all": "すべて折りたたむ",

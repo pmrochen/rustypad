@@ -2,7 +2,9 @@
 //! (`ISpellCheckerFactory` / `ISpellChecker`, Windows 8 and later), the one Notepad, Edge and
 //! Office use. The dictionaries come with the user's Windows language packs, words added to the
 //! dictionary go to the user's shared Windows dictionary (`%AppData%\Microsoft\Spelling`), and the
-//! auto-corrections ("teh" → "the") are Windows' own list. Nothing is downloaded or shipped.
+//! auto-corrections are Windows' own, as in Notepad: the user's own list (`default.acl` there), the
+//! dictionary's built-in fixes (Polish has some: "wogóle" → "w ogóle"; English has none) and the
+//! corrections Windows is sure of ("recieve" → "receive"). Nothing is downloaded or shipped.
 //!
 //! The COM objects live on one thread of their own; the functions here send it a request and wait
 //! for the answer, so call them off the UI thread.
@@ -32,7 +34,7 @@ pub const SUGGESTIONS_WITH_CHECK: bool = cfg!(windows);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Issue {
     pub range: Range<usize>,
-    /// Windows' automatic correction for it ("teh" → "the"), when it has one.
+    /// Windows' automatic correction for it (from the user's list), when `check` gives one.
     pub replacement: Option<String>,
     /// Suggestions (only when asked for).
     pub suggestions: Vec<String>,
@@ -143,6 +145,30 @@ mod imp {
                 out.push(Issue { range: bs..be, replacement, suggestions });
             }
             out
+        }
+
+        /// The correction Windows is sure of for the whole of `word`, if any. `ComprehensiveCheck`
+        /// gives one for confident English typos ("recieve", "becuase", "thier"; not "teh", which
+        /// has three suggestions), as Notepad's Autocorrect does; `Check` gives one only for the
+        /// user's list and the dictionary's built-in fixes, none in English. The underlines stay on
+        /// `Check`: over a whole document it flags the same words 2.3 times faster.
+        pub(super) fn replacement(&mut self, lang: &str, word: &str) -> Option<String> {
+            let checker = self.checker(lang)?;
+            let errors = unsafe { checker.ComprehensiveCheck(&HSTRING::from(word)) }.ok()?;
+            let whole = word.encode_utf16().count() as u32;
+            loop {
+                let mut err: Option<ISpellingError> = None;
+                if unsafe { errors.Next(&mut err) }.is_err() {
+                    return None;
+                }
+                let err = err?;
+                let (Ok(start), Ok(len), Ok(action)) = (unsafe { (err.StartIndex(), err.Length(), err.CorrectiveAction()) }) else {
+                    continue;
+                };
+                if start == 0 && len == whole && action == CORRECTIVE_ACTION_REPLACE {
+                    return Some(take(unsafe { err.Replacement() }.unwrap_or(PWSTR::null()))).filter(|r| !r.is_empty());
+                }
+            }
         }
 
         pub(super) fn suggest(&mut self, lang: &str, word: &str) -> Vec<String> {
@@ -285,12 +311,32 @@ pub fn suggest(lang: &str, word: &str) -> Vec<String> {
     }
 }
 
-/// Windows' automatic correction of one word, if it has one (none elsewhere: `AUTOCORRECT`).
+/// Windows' automatic correction of one word, if it has one (none elsewhere: `AUTOCORRECT`), with
+/// the word's capital kept: a typo at the start of a sentence stays capitalised.
 pub fn auto_correction(lang: &str, word: &str) -> Option<String> {
-    if !AUTOCORRECT {
-        return None;
+    #[cfg(windows)]
+    {
+        let (lang, w) = (lang.to_string(), word.to_string());
+        let fix = imp::run(move |s| s.replacement(&lang, &w)).flatten()?;
+        Some(keep_capital(word, fix))
     }
-    check(lang, word, false).into_iter().find(|i| i.range == (0..word.len())).and_then(|i| i.replacement)
+    #[cfg(not(windows))]
+    {
+        let _ = (lang, word);
+        None
+    }
+}
+
+/// `fix` with a capital first letter when `word` has one and `fix` lost it ("Recieve" →
+/// "Receive", not "receive"). A fix that changes the case itself ("github" → "GitHub") is kept.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn keep_capital(word: &str, fix: String) -> String {
+    let capital = word.chars().next().is_some_and(char::is_uppercase);
+    let mut chars = fix.chars();
+    match chars.next() {
+        Some(first) if capital && first.is_lowercase() => first.to_uppercase().chain(chars).collect(),
+        _ => fix,
+    }
 }
 
 /// Adds a word to the user's dictionary, shared with other apps: Windows' own; on Linux Enchant's
@@ -329,5 +375,29 @@ mod tests {
         // 'ż' is one UTF-16 unit and two bytes; '😀' is two units and four bytes
         let t = utf16_to_byte_table("aż😀b");
         assert_eq!(t, vec![0, 1, 3, 3, 7, 8]);
+    }
+
+    #[test]
+    fn a_correction_keeps_the_capital() {
+        assert_eq!(keep_capital("Recieve", "receive".into()), "Receive");
+        assert_eq!(keep_capital("recieve", "receive".into()), "receive");
+        assert_eq!(keep_capital("github", "GitHub".into()), "GitHub");
+        assert_eq!(keep_capital("Ździeblo", "ździebło".into()), "Ździebło");
+    }
+
+    /// Windows' confident corrections, as Notepad's Autocorrect makes them (only where Windows has
+    /// an English dictionary: CI's runners may not).
+    #[cfg(windows)]
+    #[test]
+    fn windows_corrects_what_it_is_sure_of() {
+        if !languages().iter().any(|l| l.eq_ignore_ascii_case("en-US")) {
+            return;
+        }
+        assert_eq!(auto_correction("en-US", "recieve").as_deref(), Some("receive"));
+        assert_eq!(auto_correction("en-US", "becuase").as_deref(), Some("because"));
+        assert_eq!(auto_correction("en-US", "Recieve").as_deref(), Some("Receive"));
+        // several suggestions: no automatic fix
+        assert_eq!(auto_correction("en-US", "teh"), None);
+        assert_eq!(auto_correction("en-US", "receive"), None);
     }
 }

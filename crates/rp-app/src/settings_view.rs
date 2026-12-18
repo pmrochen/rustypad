@@ -1162,7 +1162,7 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
                 L::WandSparkles,
                 t!("Autocorrect"),
                 Some(t!(
-                    "Fixes common typos as you finish a word, with Windows' own list of corrections (teh → the). Undo puts the word back."
+                    "Fixes common typos as you finish a word, with Windows' own list of corrections (recieve → receive). Undo puts the word back."
                 )),
                 sw("autocorrect", p, s.auto_correct, |s, v| s.auto_correct = v),
                 spelling_notes(),

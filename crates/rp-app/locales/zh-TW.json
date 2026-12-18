@@ -128,7 +128,7 @@
  "Find previous": "找上一個",
  "First page": "第一頁",
  "Fit to page width": "符合頁面寬度",
- "Fixes common typos as you finish a word, with Windows' own list of corrections (teh → the). Undo puts the word back.": "輸入完一個字時，使用 Windows 的校正清單修正常見的錯字 (teh → the)。復原可還原原字。",
+ "Fixes common typos as you finish a word, with Windows' own list of corrections (recieve → receive). Undo puts the word back.": "輸入完一個字時，使用 Windows 的校正清單修正常見的錯字 (recieve → receive)。復原可還原原字。",
  "Flip on long edge": "沿長邊翻頁",
  "Flip on short edge": "沿短邊翻頁",
  "Fold all": "全部摺疊",

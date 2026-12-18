@@ -128,7 +128,7 @@
  "Find previous": "이전 찾기",
  "First page": "첫 페이지",
  "Fit to page width": "페이지 너비에 맞춤",
- "Fixes common typos as you finish a word, with Windows' own list of corrections (teh → the). Undo puts the word back.": "단어 입력을 마치면 Windows의 수정 목록으로 흔한 오타를 고칩니다(teh → the). 실행 취소하면 단어가 돌아옵니다.",
+ "Fixes common typos as you finish a word, with Windows' own list of corrections (recieve → receive). Undo puts the word back.": "단어 입력을 마치면 Windows의 수정 목록으로 흔한 오타를 고칩니다(recieve → receive). 실행 취소하면 단어가 돌아옵니다.",
  "Flip on long edge": "긴 가장자리로 넘기기",
  "Flip on short edge": "짧은 가장자리로 넘기기",
  "Fold all": "모두 접기",
