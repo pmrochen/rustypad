@@ -292,7 +292,10 @@ release build and a start-up check (PORTING.md).
   (elsewhere than Windows, and with `RUSTYPAD_POPUP_MENUS=0`); the default is in `ctx_menu::popup_menus`.
 - Per-document right-to-left reading order (Notepad's Ctrl+Right Shift) is not available: the
   editor aligns RTL paragraphs automatically, and the UI mirrors for Arabic and Hebrew (on Linux, long
-  wrapped lines are misplaced: PORTING.md; check the Windows rendering).
+  wrapped lines are misplaced: PORTING.md). On Windows with gpui 0.3.0 (December 2026) the editor
+  shows Arabic and Hebrew right: letters joined, words and wrapped lines in order (with gpui-pre
+  0.3.14 the letters were disconnected and the words reversed); but a short RTL line sits at the
+  left edge, not the right.
 - Printing (`print_dialog.rs`) was checked on Windows (December 2026) with Microsoft Print to PDF,
   a Brother colour laser (IPP class driver) and "Print using the system dialog…", which Windows 11
   shows as its modern print dialog. Text prints at the editor's font size (pixels × 0.75 pt) with
@@ -598,12 +601,47 @@ release build and a start-up check (PORTING.md).
   find bar opens nothing; "Show context menu" from the command palette opens it at the caret; the
   right click still opens it at the pointer. Not run on Linux (the key names were read from GPUI's
   Linux code, not tried).
-- **To check on Windows: right-to-left text in the Markdown preview.** With gpui-base 0.11 (not
-  checked again with 1.0) short
-  Arabic and Hebrew lines show right-aligned and in the right order (checked on Linux), but a long
-  paragraph that wraps breaks up on Linux (GPUI's Linux text backend, as in the editor). Check long
-  wrapped Arabic/Hebrew paragraphs, headings, lists, tables and alerts on Windows. If they are wrong
-  there too, rustyfiles' DirectLook has its own `rtl_markdown` plug-in (about 1,300 lines) to borrow.
+- **Known issue: a long right-to-left paragraph in the Markdown preview shows its lines out of
+  order** (Windows and Linux). Checked on Windows 11 with gpui-kit 1.0 (December 2026): headings,
+  list items, alerts' titles and other short Arabic and Hebrew lines are right (letters joined, words
+  in order), and so are the CSV table's cells and the JSON tree's values; but a paragraph that wraps
+  puts its lines in the wrong order (its first words on its fifth line, next to its last ones), as
+  if the whole paragraph were reordered for display before it was broken into lines. With gpui-kit
+  0.11 on Windows all of it was unreadable (letters disconnected, words reversed), in the preview
+  and the editor alike. On Linux (gpui-base 0.11) the same wrapped paragraphs broke up. rustyfiles'
+  DirectLook has its own `rtl_markdown` plug-in (about 1,300 lines) to borrow; otherwise it is
+  gpui-base's text view.
+- **Checked after the move to gpui-kit 1.0** (Windows 11 build 26300, 18 December 2026, release
+  builds of gpui-kit 0.11 (`ab33d41`) and 1.0 (`68c7131`) side by side, each with its own
+  `RUSTYPAD_CONFIG_DIR`, driven through UI Automation and posted messages):
+  - *Printing*: the same 6-page preview and the same 6 pages printed to Microsoft Print to PDF from
+    a 17,000-character Rust file; the PDFs rendered (`Windows.Data.Pdf`) differ only in the
+    header's time.
+  - *Previews*: Markdown (alert, table, code block, nested list), CSV and JSON look the same as
+    before, but for right-to-left text (above). The CSV table cuts a header wider than its column's
+    cells ("name" over "Anna" shows "na…"), as before.
+  - *Large files* (CLAUDE.md repeated; time until the process is idle again, its CPU time):
+    opening 1 MB of Rust 2.6 s (2.4 s CPU) instead of 20 s (7.6 s), 1 MB of Markdown 1.5 s instead
+    of 7.6–12 s; the preview of 1 MB on in 0.5 s, of 1.95 MB in 0.8 s instead of 28–46 s; one typed
+    character in 1.95 MB of Markdown with the preview on 2.3 s instead of 80–95 s. Memory with 1 MB
+    of Rust open: 166 MB instead of 200–231 MB. Both show colours at the end of 1 MB of Rust 3 s
+    after start. The preview's limit is 2 MiB, so a test file of "2 MB" must stay under 2,097,152
+    bytes.
+  - *Idle*: a window left alone uses 40–80 ms of CPU a second in both builds, also with a small file
+    and the preview off (likely the caret's blinking redraws); not a regression, worth a look for
+    "light".
+  - *IME*: no East Asian input method was installed. The emoji panel (Win+.), which inserts
+    through the Text Services Framework like an IME, put "😊" in the right place in both builds
+    (a surrogate pair, the status bar counting one character). A real IME's composition and
+    candidate window is still to check.
+  - *Screen readers* (a UI Automation event recorder, not by ear): both builds raise the same
+    events: focus on each menu item as the arrow keys move, the find bar's count ("1 of 66", "2 of
+    66") and the palette's chosen entry ("File: Save, Ctrl+S") as live regions, focus on the
+    question's Save button, the editor's focus back after Escape.
+  - *Not checked*: "Restart and update" (updates come only from GitHub releases, nothing newer
+    than 0.7.1 is published, and a copy with its own settings folder does not check; check it at
+    the beta: install 0.7.1, publish the beta, update with unsaved text open), Narrator and NVDA
+    by ear, Windows ARM64 (CI builds it), Linux on real machines.
 - Checked on Windows 11 (build 26300, December 2026) with a debug build:
   - **Window material**: Mica, Mica Alt, Acrylic and Solid all show and switch at runtime, active and
     inactive, in the Light and Dark themes. GPUI sets the material's light/dark variant
