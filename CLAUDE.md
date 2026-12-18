@@ -539,9 +539,15 @@ release build and a start-up check (PORTING.md).
   typos of a recovered unsaved tab after a restart (a new process, nothing kept); "Qwzxv" shows "No
   suggestions". From the click to the menu's window on screen: 31–60 ms on a misspelled word, asked
   for the first time or again, and 34–52 ms on a word spelled right (no suggestions asked for), so
-  the wait for them is lost in opening the window. Not checked: a word with an entry in
-  `default.acl` (its correction comes with the check). The menu has no keyboard opening
-  (context-menu key, Shift+F10) in the editor yet: gpui-base opens it on a right click only.
+  the wait for them is lost in opening the window. A word with an entry in the user's list
+  (`computr|computer` added to `%APPDATA%\Microsoft\Spelling\en-US\default.acl` with
+  `ISpellChecker::AutoCorrect`, then the file put back): the check gives the correction, the menu
+  shows only "computer" (not Windows' four suggestions) and picking it replaces the word; with
+  Autocorrect on, "computr" and "Computr" become "computer" and "Computer" as they are typed. The
+  file is UTF-16 with a byte-order mark, one `wrong|right` line per entry. A checker made before the
+  entry was added did not see it (in a test program); rustypad keeps its checker, so it likely needs
+  a restart to see a new entry (not tried). The menu has no keyboard opening (context-menu key,
+  Shift+F10) in the editor yet: gpui-base opens it on a right click only.
 - **To check on Windows: right-to-left text in the Markdown preview.** With gpui-base 0.11 short
   Arabic and Hebrew lines show right-aligned and in the right order (checked on Linux), but a long
   paragraph that wraps breaks up on Linux (GPUI's Linux text backend, as in the editor). Check long
