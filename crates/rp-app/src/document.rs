@@ -30,10 +30,6 @@ pub enum DocEvent {
 const WORDS_AT_ONCE: usize = 256 * 1024;
 /// The pause after the last change before a large text is counted again.
 const WORDS_DELAY: Duration = Duration::from_millis(300);
-/// Misspelled words given suggestions after each check where they do not come with it (Linux):
-/// at 10–200 ms a word, a few seconds at most of one background thread. Words further from the
-/// cursor show only Add to dictionary and Ignore.
-const SUGGESTED_WORDS: usize = 100;
 
 pub struct Document {
     pub id: u64,
@@ -62,10 +58,14 @@ pub struct Document {
     markers: Option<GutterDecorationCollection>,
     /// The find bar's highlights of every match.
     find_marks: Option<RangeDecorationCollection>,
-    /// Wavy underlines of misspelled words, and the words with the system's suggestions (`None`
-    /// while they are still being looked for: on Linux they come after the underlines).
+    /// Wavy underlines of misspelled words, and the words with the system's suggestions: `None`
+    /// until the right-click menu opens on the word (`suggestions_wanted`), as asking for them
+    /// costs 7–11 ms a word (Windows) or 10–200 ms (Hunspell); a correction from the user's list
+    /// comes with the check.
     spell_marks: Option<TextDecorationCollection>,
     misspellings: Vec<(std::ops::Range<usize>, Option<Vec<String>>)>,
+    /// The dictionary of the last check (the language its words are misspelled in).
+    spell_lang: Option<String>,
     /// The pending spelling check (a newer one replaces it, which cancels it).
     spell_job: Option<Task<()>>,
     /// The text's length after the last change (auto-correction acts on one typed character).
@@ -166,6 +166,7 @@ impl Document {
             find_marks: None,
             spell_marks: None,
             misspellings: Vec::new(),
+            spell_lang: None,
             spell_job: None,
             prev_len: 0,
             indent_tabs: !s.insert_spaces,
@@ -311,7 +312,7 @@ impl Document {
 
     pub fn set_language(&mut self, id: String, forced: bool, cx: &mut Context<Self>) {
         self.language_forced = forced;
-        // another language has other comments and strings to check
+        // another language has other prose to check
         let changed = self.language != id;
         self.language = id;
         if changed {
@@ -458,6 +459,15 @@ impl Document {
         self.misspellings.iter().find(|(r, _)| r.start <= offset && offset <= r.end).map(|(r, s)| (r.clone(), s.as_deref()))
     }
 
+    /// The dictionary and the word to ask suggestions for before the right-click menu opens at
+    /// `offset`: a misspelled word there that has none yet.
+    pub fn suggestions_wanted(&self, offset: usize, cx: &App) -> Option<(String, String)> {
+        let (range, suggestions) = self.misspelling_at(offset)?;
+        let text = self.editor.read(cx).text();
+        let word = (suggestions.is_none() && range.end <= text.len()).then(|| text.slice(range).to_string())?;
+        Some((self.spell_lang.clone()?, word))
+    }
+
     fn clear_spelling(&mut self, cx: &mut Context<Self>) {
         self.misspellings.clear();
         if let Some(m) = &self.spell_marks {
@@ -476,6 +486,7 @@ impl Document {
             return;
         }
         let setting = s.spell_language.clone();
+        let strings = s.spell_check_strings;
         let serial = self.edit_serial;
         self.spell_job = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(500)).await;
@@ -485,19 +496,17 @@ impl Document {
                 return;
             };
             let ui = crate::i18n::current_code();
-            let with_check = rp_win::spell::SUGGESTIONS_WITH_CHECK;
-            let (lang, text, found) = cx
+            let (lang, found) = cx
                 .background_executor()
                 .spawn(async move {
-                    let Some(lang) = crate::spelling::resolve(&setting, ui) else { return (None, text, Vec::new()) };
+                    let Some(lang) = crate::spelling::resolve(&setting, ui) else { return (None, Vec::new()) };
                     let started = std::time::Instant::now();
                     let mut out = Vec::new();
-                    for r in rp_core::spell::prose_ranges(&text, &language) {
-                        for issue in rp_win::spell::check(&lang, &text[r.clone()], with_check) {
-                            let range = r.start + issue.range.start..r.start + issue.range.end;
-                            if !rp_core::spell::ignorable(&text, &range) {
-                                out.push((range, with_check.then_some(issue.suggestions)));
-                            }
+                    let ranges = rp_core::spell::prose_ranges(&text, &language, strings);
+                    // (no suggestions: they are asked for when the menu opens on a word)
+                    for issue in rp_win::spell::check_ranges(&lang, &text, &ranges) {
+                        if !rp_core::spell::ignorable(&text, &issue.range) {
+                            out.push((issue.range, issue.replacement.filter(|r| !r.is_empty()).map(|r| vec![r])));
                         }
                     }
                     log::debug!(
@@ -506,55 +515,18 @@ impl Document {
                         started.elapsed().as_millis(),
                         out.len()
                     );
-                    (Some(lang), text, out)
+                    (Some(lang), out)
                 })
                 .await;
-            let Ok(Some(cursor)) = this.update(cx, |this, cx| {
-                (this.edit_serial == serial).then(|| {
+            let _ = this.update(cx, |this, cx| {
+                if this.edit_serial == serial {
                     let started = std::time::Instant::now();
-                    this.paint_spelling(found.clone(), cx);
-                    log::debug!("spelling: {} underlines set in {} ms", found.len(), started.elapsed().as_millis());
-                    this.editor.read(cx).cursor()
-                })
-            }) else {
-                return;
-            };
-            // the suggestions, where the check gives none (Linux): one word at a time, the one
-            // nearest the cursor first, so a right-click soon after the underlines appear finds
-            // them; a newer check drops this job, which stops it between two words
-            let Some(lang) = lang.filter(|_| !with_check) else { return };
-            let mut words: Vec<(usize, String)> = Vec::new();
-            for (r, _) in &found {
-                let word = &text[r.clone()];
-                let distance = if cursor < r.start { r.start - cursor } else { cursor.saturating_sub(r.end) };
-                match words.iter_mut().find(|(_, w)| w == word) {
-                    Some(seen) => seen.0 = seen.0.min(distance),
-                    None => words.push((distance, word.to_string())),
+                    let count = found.len();
+                    this.spell_lang = lang;
+                    this.paint_spelling(found, cx);
+                    log::debug!("spelling: {count} underlines set in {} ms", started.elapsed().as_millis());
                 }
-            }
-            words.sort();
-            let started = std::time::Instant::now();
-            let count = words.len().min(SUGGESTED_WORDS);
-            for (_, word) in words.into_iter().take(SUGGESTED_WORDS) {
-                let (l, w) = (lang.clone(), word.clone());
-                let suggestions = cx.background_executor().spawn(async move { rp_win::spell::suggest(&l, &w) }).await;
-                let still = this.update(cx, |this, cx| {
-                    if this.edit_serial != serial {
-                        return false;
-                    }
-                    let text = this.editor.read(cx).text();
-                    for (r, s) in &mut this.misspellings {
-                        if s.is_none() && r.end <= text.len() && text.slice(r.clone()) == word.as_str() {
-                            *s = Some(suggestions.clone());
-                        }
-                    }
-                    true
-                });
-                if !matches!(still, Ok(true)) {
-                    return;
-                }
-            }
-            log::debug!("spelling: suggestions for {count} words in {} ms", started.elapsed().as_millis());
+            });
         }));
     }
 
@@ -594,7 +566,7 @@ impl Document {
         if !s.auto_correct || !typed_one || cursor == 0 || self.large {
             return;
         }
-        // the current line up to the cursor is enough to find the word and whether it is prose
+        // the current line up to the cursor is enough to find the word
         let (line_start, line) = {
             let rope = self.editor.read(cx).text();
             let cursor = cursor.min(rope.len());
@@ -608,7 +580,18 @@ impl Document {
         }
         let before = line.len() - last.len_utf8();
         let Some(word_range) = rp_core::spell::word_before(&line, before) else { return };
-        if !rp_core::spell::is_prose_at(&line, &self.language, word_range.start) || rp_core::spell::ignorable(&line, &word_range) {
+        if rp_core::spell::ignorable(&line, &word_range) {
+            return;
+        }
+        // whether the word is prose (in a comment, outside a Markdown code block) depends on what
+        // comes before it, from the top: up to the size spelling is checked at, else this line
+        let in_prose = {
+            let rope = self.editor.read(cx).text();
+            let from = if cursor <= rp_core::spell::MAX_BYTES { 0 } else { line_start };
+            let head = rope.slice(from..cursor.min(rope.len())).to_string();
+            rp_core::spell::is_prose_at(&head, &self.language, line_start - from + word_range.start, s.spell_check_strings)
+        };
+        if !in_prose {
             return;
         }
         let word = line[word_range.clone()].to_string();

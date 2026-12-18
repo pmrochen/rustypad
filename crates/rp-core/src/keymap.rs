@@ -86,6 +86,9 @@ pub static COMMANDS: &[Command] = &[
     c("RemoveDuplicateLines", "Remove duplicate lines", Group::Edit, ""),
     c("ReverseLines", "Reverse lines", Group::Edit, ""),
     c("TrimTrailingWhitespace", "Trim trailing whitespace", Group::Edit, ""),
+    // the editor's right-click menu, at the caret, as Windows' Shift+F10 and context-menu key do
+    // ("menu" is that key's name in GPUI, on Windows and on Linux)
+    c("ShowContextMenu", "Show context menu", Group::Edit, "shift-f10|menu"),
     // Selection
     c("SelectAll", "Select all", Group::Selection, "secondary-a"),
     c("SelectLine", "Select line", Group::Selection, "secondary-l"),
@@ -262,6 +265,8 @@ mod tests {
         assert_eq!(pretty("ctrl--"), "Ctrl+-");
         assert_eq!(pretty("f3"), "F3");
         assert_eq!(pretty("alt-up"), "Alt+↑");
+        assert_eq!(pretty("shift-f10"), "Shift+F10");
+        assert_eq!(pretty("menu"), "Menu");
         if !cfg!(target_os = "macos") {
             assert_eq!(pretty("secondary-k secondary-0"), "Ctrl+K, Ctrl+0");
         }

@@ -102,12 +102,24 @@ pub fn save_session_now(cx: &mut App) {
     crate::settings::save_now(cx);
 }
 
-/// A window is about to close: when it is the last one, its tabs are saved as the session.
+/// A window has agreed to close (it goes a moment later): when it is the last one, its tabs are
+/// saved as the session. Later launches no longer go to it, since files opened there would close
+/// with it; when the app quits with it, they wait for this process to end and start afresh.
 /// Must not be called from inside a workspace's update (it updates every workspace).
-pub fn save_session_if_last(cx: &mut App) {
-    if workspaces(cx).len() <= 1 {
+pub fn window_closing(id: WindowId, cx: &mut App) {
+    let last = workspaces(cx).len() <= 1;
+    if last {
         save_session_now(cx);
     }
+    state(cx).windows.retain(|w| w.window_id() != id);
+    if last && !stays_in_background(cx) {
+        crate::single_instance::quitting();
+    }
+}
+
+/// Whether the app keeps running in the notification area when its last window closes.
+fn stays_in_background(cx: &App) -> bool {
+    crate::settings::get(cx).run_in_background && !cfg!(target_os = "macos")
 }
 
 /// Something in the settings changed: windows, editors and the theme follow. Deferred: a change
@@ -147,6 +159,7 @@ fn apply_settings_change(before: &rp_core::settings::Settings, cx: &mut App) {
         || before.insert_spaces != after.insert_spaces
         || before.detect_indentation != after.detect_indentation
         || before.spell_check != after.spell_check
+        || before.spell_check_strings != after.spell_check_strings
         || before.spell_language != after.spell_language;
     for w in workspaces(cx) {
         w.update(cx, |w, cx| w.settings_changed(editor_changed, cx));
@@ -184,7 +197,7 @@ pub fn last_window_closed(cx: &mut App) {
     if state(cx).quitting {
         return;
     }
-    if crate::settings::get(cx).run_in_background && !cfg!(target_os = "macos") {
+    if stays_in_background(cx) {
         crate::background::went_background(cx);
     } else {
         quit(cx);
@@ -193,6 +206,9 @@ pub fn last_window_closed(cx: &mut App) {
 
 pub fn quit(cx: &mut App) {
     state(cx).quitting = true;
+    // later launches wait for this process to end and start afresh, instead of being handed to
+    // an app that is going away
+    crate::single_instance::quitting();
     crate::settings::save_now(cx);
     rp_win::tray::hide();
     cx.quit();

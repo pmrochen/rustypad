@@ -179,8 +179,11 @@ pub struct ContextMenu {
     /// The first level's width (see `first_level_w`). Submenus are `m.menu_w` wide.
     width: f32,
     items: Vec<Item>,
-    /// Where the pointer was, in the window.
+    /// Where the pointer was, in the window (or under the caret, from the keyboard).
     pos: Point<Pixels>,
+    /// Opened from the keyboard: the height of the caret's line, which `pos` is under. A menu with
+    /// no room below goes above that line rather than over it.
+    caret_line: f32,
     anchor: Option<Anchor>,
     /// The scroll of each level (when it is taller than the window).
     scroll: [ScrollHandle; 2],
@@ -275,6 +278,7 @@ impl ContextMenu {
             quick,
             items,
             pos,
+            caret_line: 0.,
             anchor,
             scroll,
             open: None,
@@ -293,6 +297,16 @@ impl ContextMenu {
             closed: false,
             _activation: activation,
         }
+    }
+
+    /// A menu opened from the keyboard at the caret, under its line of height `line`: its first row
+    /// is highlighted, as in Windows' own menus opened by keys, so that Enter picks it at once (a
+    /// spelling suggestion, when there are any) and a screen reader hears where the keyboard is.
+    pub fn at_caret(mut self, line: Pixels) -> Self {
+        self.caret_line = f32::from(line);
+        self.hl = first_enabled(&self.items).map(|i| (0, i));
+        self.half = first_half(self.hl.and_then(|(_, i)| self.items.get(i)));
+        self
     }
 
     /// The menu's name for screen readers.
@@ -558,7 +572,7 @@ impl ContextMenu {
                 let h = full0.min(vh - edge_y - EDGE);
                 let mut y = py0;
                 if y + h > vh - EDGE {
-                    y = (py0 - h).max(edge_y);
+                    y = (py0 - self.caret_line - h).max(edge_y);
                 }
                 (x, y, h)
             }
@@ -1374,9 +1388,74 @@ pub fn hint(command: &str, cx: &App) -> Option<SharedString> {
 
 /// Opens the editor's menu at the pointer (from the editor's right click, with the editor released).
 pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, window: &mut Window, cx: &mut App) {
+    open_editor_menu_from(doc, ws, window.mouse_position(), None, window, cx);
+}
+
+/// Opens the editor's menu from the keyboard (Shift+F10, the context-menu key): under the caret's
+/// line, at its x, as Notepad does, wherever the pointer is.
+///
+/// The caret's place comes from gpui-base's `range_to_bounds` for an empty range at the cursor: the
+/// place the editor laid that line out at in its last paint, in the window's coordinates (scroll,
+/// line numbers and wrapping included). A caret scrolled out of sight has no place there; the menu
+/// then opens at the top left of the editor's visible area, as there is no line to stand under.
+pub fn open_editor_menu_at_caret(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, window: &mut Window, cx: &mut App) {
+    let Some(d) = doc.upgrade() else { return };
+    let editor = d.read(cx).editor.read(cx);
+    let cursor = editor.cursor();
+    let seen = editor.input_bounds();
+    let (pos, line) = match editor.range_to_bounds(&(cursor..cursor)) {
+        // (a caret on a line cut by the editor's top or bottom edge counts as out of sight)
+        Some(b) if b.top() >= seen.top() && b.bottom() <= seen.bottom() => (point(b.left(), b.bottom()), b.size.height),
+        _ => (seen.origin, px(0.)),
+    };
+    open_editor_menu_from(doc, ws, pos, Some(line), window, cx);
+}
+
+/// Opens the editor's menu at `pos`, from the keyboard when `caret_line` is given (the height of the
+/// caret's line, which `pos` is under).
+///
+/// On a misspelled word, its suggestions are asked for first, off the UI thread, and the menu opens
+/// when they come (about 10 ms on Windows, up to 200 ms with Hunspell; at once for a word asked
+/// before): the spelling check gives none, so that a pause in typing does not cost seconds.
+fn open_editor_menu_from(
+    doc: &WeakEntity<Document>,
+    ws: &WeakEntity<Workspace>,
+    pos: Point<Pixels>,
+    caret_line: Option<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let wanted = doc.upgrade().filter(|_| crate::settings::get(cx).spell_check).and_then(|d| {
+        let d = d.read(cx);
+        d.suggestions_wanted(d.editor.read(cx).cursor(), cx)
+    });
+    let Some((lang, word)) = wanted else {
+        open_editor_menu_at(doc, ws, pos, caret_line, None, window, cx);
+        return;
+    };
+    let (doc, ws) = (doc.clone(), ws.clone());
+    window
+        .spawn(cx, async move |cx| {
+            let w = word.clone();
+            let suggestions = cx.background_spawn(async move { rp_win::spell::suggest(&lang, &w) }).await;
+            let _ = cx.update(|window, cx| open_editor_menu_at(&doc, &ws, pos, caret_line, Some((word, suggestions)), window, cx));
+        })
+        .detach();
+}
+
+/// Opens the editor's menu at `pos` (under the caret's line when `caret_line` is given), with the
+/// suggestions `fetched` for a word.
+fn open_editor_menu_at(
+    doc: &WeakEntity<Document>,
+    ws: &WeakEntity<Workspace>,
+    pos: Point<Pixels>,
+    caret_line: Option<Pixels>,
+    fetched: Option<(String, Vec<String>)>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     use gpui_kit::component::input as ed;
     let (Some(doc), Some(ws)) = (doc.upgrade(), ws.upgrade()) else { return };
-    let pos = window.mouse_position();
     let s = crate::settings::get(cx).clone();
     // (what would do nothing is grayed out, as in the menu bar's menus)
     let st = crate::menus::DocState::read(ws.read(cx), cx);
@@ -1426,7 +1505,9 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
         && let Some((range, suggestions)) = d.misspelling_at(editor.cursor())
     {
         let word = editor.text().slice(range).to_string();
-        // (`None`: still being looked for, so nothing rather than "No suggestions")
+        // (the ones asked for as the menu opened, if the word is still the one they were asked for)
+        let suggestions = suggestions.or_else(|| fetched.as_ref().filter(|(w, _)| *w == word).map(|(_, s)| s.as_slice()));
+        // (`None`: not asked for, so nothing rather than "No suggestions")
         if suggestions.is_some_and(<[String]>::is_empty) {
             items.push(Item::Action {
                 label: t!("No suggestions").into(),
@@ -1489,7 +1570,13 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
     }
     let restore = window.focused(cx);
     ws.update(cx, |ws, cx| {
-        let menu = cx.new(|cx| ContextMenu::new(quick, items, pos, None, restore, window, cx));
+        let menu = cx.new(|cx| {
+            let menu = ContextMenu::new(quick, items, pos, None, restore, window, cx);
+            match caret_line {
+                Some(line) => menu.at_caret(line),
+                None => menu,
+            }
+        });
         ws.show_context_menu(menu, None, window, cx);
     });
 }

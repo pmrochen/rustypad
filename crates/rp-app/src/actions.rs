@@ -34,6 +34,7 @@ gpui_kit::actions!(
         RemoveDuplicateLines,
         ReverseLines,
         TrimTrailingWhitespace,
+        ShowContextMenu,
         SelectLine,
         Find,
         FindNext,

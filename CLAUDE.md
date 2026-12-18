@@ -45,7 +45,7 @@ Notepad and like rustyfiles**.
 | App icon | graphite notepad sheet with orange `</>` brackets, rustyfiles' palette (`#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) |
 | Wordmark | the icon beside the name, made like rustyfiles' (`tools/make_wordmark.py` there): its font (Bricolage Grotesque 96pt SemiBold), sizes and colours, "rusty" in ink and "pad" in ember. At the top of About, on the installer splash (placed as rustyfiles' splash, the logo in 3-D as there; the flat one with `--splash-2d`). The README opens with a banner made the same way as the splash, the full width of the page |
 | Defaults | system theme and language; the editor font is the first installed of `ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', 'Ubuntu Mono', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', Consolas, 'Courier New', monospace` (the universal list, as a reference across systems); word wrap on; line numbers on; minimap off; Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only); large icon buttons in the context menu off (small icon-only buttons); Compact menus off on Windows, on elsewhere |
-| Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; code files are checked in comments and strings only. Linux: the system's Hunspell dictionaries through `spellbook` (pure Rust, `rp_win::spell`'s `hunspell.rs`), added words in Enchant's personal list (`~/.config/enchant/<lang>.dic`, shared with GNOME's apps), no Autocorrect (no system list of corrections; PORTING.md). macOS: NSSpellChecker (planned) |
+| Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; the underlines from `Check`, Autocorrect from `ComprehensiveCheck` as Notepad's (the user's `default.acl`, the dictionary's built-in fixes and the corrections Windows is sure of: "recieve" → "receive", not "teh", which has several suggestions; a capital at the start is kept); prose and document formats (plain text, Markdown, LaTeX, HTML, reStructuredText, AsciiDoc, Org…) are checked throughout but for the code and markup in them (a Markdown code block is checked as code; LaTeX's commands and math and HTML's tags are not checked, HTML's text attributes such as `alt` and `title` are), programs, scripts and data files in their comments and documentation strings (Python's and Julia's docstrings, GraphQL's descriptions, Elixir's `@doc`, Clojure's and Lisp's), string literals only with Check strings in code (`spell_check_strings`, off by default; strings of two words or more, without escapes and placeholders) (`rp_core::spell`). Linux: the system's Hunspell dictionaries through `spellbook` (pure Rust, `rp_win::spell`'s `hunspell.rs`), added words in Enchant's personal list (`~/.config/enchant/<lang>.dic`, shared with GNOME's apps), no Autocorrect (no system list of corrections; PORTING.md). macOS: NSSpellChecker (planned) |
 | Versions | below 1.0.0 until the owner decides otherwise (start: 0.1.0) |
 | Platforms | Windows x64 + ARM64; Linux x64 + ARM64 in progress (beta since 0.6.0-beta.1, December 2026); macOS planned, so keep code portable. What is not ported yet is hidden, not shown disabled. Details: PORTING.md |
 
@@ -58,7 +58,7 @@ removing a feature, changing file formats).
 crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings, sessions and
                  recovery store, Auto Save rules, command/keymap table, language detection,
                  line operations, find/replace (regex, whole word), change-marker diff, CLI parsing, word count,
-                 spelling helpers (prose ranges, words to skip), print layout (pages in mm, shared
+                 spelling helpers (prose ranges: each language's comments, docstrings and strings in spell/code.rs, Markdown's, LaTeX's and HTML's prose in spell/md.rs, tex.rs and html.rs; words to skip), print layout (pages in mm, shared
                  by the preview and the printer: wrapping, header/footer, pages per sheet, ranges),
                  Markdown made ready for the preview (`markdown::prepare`: front matter as a table,
                  alerts with Obsidian titles, footnotes, heading anchors), freedesktop entries
@@ -94,10 +94,10 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       options right, the window dimmed (0.35, as rustyfiles' prompts); printers that save
                       a file (PDF, XPS, and Linux's "Save to PDF") get the app's own save prompt, then print
                       in the background
-  src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu;
-                      on Linux they are looked for after the underlines, one word at a time, in document.rs),
+  src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu:
+                      the check gives none, they are asked for the word the right-click menu opens on),
                       and the Spelling submenu's items (`menu_items`: Spell checking, Autocorrect on Windows,
-                      then the dictionary's language under a heading, inline as the app's menus open one level
+                      Check strings in code, then the dictionary's language under a heading, inline as the app's menus open one level
                       of submenus), shared by the editor's right-click menu and the status bar's spelling part
                       (at its far right: the dictionary's tag, "en-US", with the red wavy underline of misspelled
                       words while spell checking is on; shown once the dictionaries are read in the background, `loaded_languages`)
@@ -523,6 +523,58 @@ release build and a start-up check (PORTING.md).
   `default.acl`), and Velopack updates (0.1.0 → 0.2.0, and ARM64 0.3.0 → 0.4.0 with the vendored
   Velopack and a delta package). Still to check on a real Windows machine: an x64 update on the
   `win-x64` channel (first possible from 0.4.0 to the next release) and the file associations.
+- Autocorrect with `ComprehensiveCheck` and the batched underlines (`check_ranges`), checked on
+  Windows 11 (build 26300, 18 December 2026; debug build, en-US and pl-PL dictionaries, nothing in
+  `default.acl`), typing with SendInput: `teh recieve adn becuase thier seperate accross ` gives
+  `teh receive adn because their separate across `, as Notepad does; one Ctrl+Z after a correction
+  brings the typed word back (it is left selected, as the editor's undo selects what it puts back, so
+  the next key replaces it); "Recieve" and "Thier" at the start of a line become "Receive" and
+  "Their" (Windows is sure only of the word in small letters, so `Service::replacement` asks again
+  with a small first letter, only for a word Windows flags, so "Paris" stays); in pl-PL "wogóle" becomes "w ogóle" and "Wogóle" "W ogóle"; a
+  paragraph with nine typos typed at 21 to 1,400 characters a second is corrected in order, and is
+  right 0–41 ms after the last key. Underlines: prose and the comments of a Markdown code block and
+  of a .rs file are underlined, a misspelled two-word string only with "Check strings in code" on.
+  The Windows-only test `windows_corrects_what_it_is_sure_of` (rp-win) passes with en-US installed.
+- Suggestions asked for when the menu opens, checked on Windows 11 (build 26300.10253, 18 December
+  2026; release build, en-US, driven with SendInput). The spelling check no longer asks
+  `ISpellChecker::Suggest` for every flagged word after each pause in typing (7–11 ms a word: 8.3 s
+  over README, CLAUDE.md and PORTING.md); the right-click menu asks for the word it opens on, off the
+  UI thread, and opens when they come (`ctx_menu::open_editor_menu`; the last 256 words' are kept in
+  `rp_win::spell`). Measured: the check of those three files in one file (96 KB, about 490 flagged
+  words) takes 132–152 ms (12 checks, at opening and after pauses in typing) instead of about 8 s. A
+  right-click on a misspelled word shows Windows' suggestions ("mispeled": misspelled, misplead;
+  "computr": computer, compute, comport, compart) and picking one replaces the word; a word typed
+  half a second earlier (right-clicked as soon as its underline came) has them too, and so do the
+  typos of a recovered unsaved tab after a restart (a new process, nothing kept); "Qwzxv" shows "No
+  suggestions". From the click to the menu's window on screen: 31–60 ms on a misspelled word, asked
+  for the first time or again, and 34–52 ms on a word spelled right (no suggestions asked for), so
+  the wait for them is lost in opening the window. A word with an entry in the user's list
+  (`computr|computer` added to `%APPDATA%\Microsoft\Spelling\en-US\default.acl` with
+  `ISpellChecker::AutoCorrect`, then the file put back): the check gives the correction, the menu
+  shows only "computer" (not Windows' four suggestions) and picking it replaces the word; with
+  Autocorrect on, "computr" and "Computr" become "computer" and "Computer" as they are typed. The
+  file is UTF-16 with a byte-order mark, one `wrong|right` line per entry. A checker made before the
+  entry was added did not see it (in a test program); rustypad keeps its checker, so it likely needs
+  a restart to see a new entry (not tried).
+- The editor's menu from the keyboard (December 2026): Shift+F10 and the context-menu key (GPUI calls
+  it `menu`: `VK_APPS` on Windows, the `Menu` keysym on Linux) are the command `ShowContextMenu`
+  ("Show context menu", Edit group, so the keys can be changed on the Actions page and it is in the
+  command palette). It opens the menu only while the editor has the keyboard (in the find bar,
+  Settings or a question the keys are passed on), under the caret's line at its x
+  (`ctx_menu::open_editor_menu_at_caret`: gpui-base's public `EditorState::range_to_bounds` for an
+  empty range at the cursor, the place of the last paint in window coordinates), going above that
+  line when there is no room below; a caret scrolled out of sight opens it at the top left of the
+  editor's visible area. Its first row is highlighted (Enter picks a spelling suggestion at once,
+  screen readers hear it as the focus). Checked on Windows 11 (build 26300, 18 December 2026, debug
+  build, en-US, SendInput and UI Automation, the pointer in a far corner): Shift+F10 on "mispeled"
+  opens the menu at the caret with "misspelled" and "misplead", the first highlighted and UIA's
+  focused element (a menu item in the main window's tree); Enter replaces the word and the editor has
+  the focus again; the context-menu key on "computr" shows its four suggestions at the caret; Escape
+  closes the menu and typing goes on in the editor; a caret on a line near the screen's bottom gets
+  the menu above the line; a caret scrolled away gets it at the editor's top left; Shift+F10 in the
+  find bar opens nothing; "Show context menu" from the command palette opens it at the caret; the
+  right click still opens it at the pointer. Not run on Linux (the key names were read from GPUI's
+  Linux code, not tried).
 - **To check on Windows: right-to-left text in the Markdown preview.** With gpui-base 0.11 short
   Arabic and Hebrew lines show right-aligned and in the right order (checked on Linux), but a long
   paragraph that wraps breaks up on Linux (GPUI's Linux text backend, as in the editor). Check long
