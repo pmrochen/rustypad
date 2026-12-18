@@ -521,7 +521,8 @@ release build and a start-up check (PORTING.md).
   brings the typed word back (it is left selected, as the editor's undo selects what it puts back, so
   the next key replaces it); "Recieve" and "Thier" at the start of a line become "Receive" and
   "Their" (Windows is sure only of the word in small letters, so `Service::replacement` asks again
-  with a small first letter); in pl-PL "wogóle" becomes "w ogóle" and "Wogóle" "W ogóle"; a
+  with a small first letter, only for a word Windows flags; this last condition is not yet checked
+  on Windows: "Paris" must stay); in pl-PL "wogóle" becomes "w ogóle" and "Wogóle" "W ogóle"; a
   paragraph with nine typos typed at 21 to 1,400 characters a second is corrected in order, and is
   right 0–41 ms after the last key. Underlines: prose and the comments of a Markdown code block and
   of a .rs file are underlined, a misspelled two-word string only with "Check strings in code" on.

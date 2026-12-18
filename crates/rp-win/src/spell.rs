@@ -154,32 +154,40 @@ mod imp {
         /// `Check`: over a whole document it flags the same words 2.3 times faster.
         ///
         /// Windows is sure only of the word in small letters: "Recieve" gets suggestions, not a
-        /// replacement (checked on Windows 11, December 2026). So a capitalised word is asked again
-        /// with a small first letter, and `keep_capital` puts the capital back.
+        /// replacement (checked on Windows 11, December 2026). So a capitalised word that Windows
+        /// flags is asked again with a small first letter, and `keep_capital` puts the capital back.
+        /// One it does not flag is left alone: a name such as "Ive" is spelled right, even where
+        /// its small-letter form is a typo with a sure fix ("ive" → "I've").
         pub(super) fn replacement(&mut self, lang: &str, word: &str) -> Option<String> {
             let checker = self.checker(lang)?;
-            Self::sure_fix(&checker, word).or_else(|| {
+            let (flagged, fix) = Self::sure_fix(&checker, word);
+            fix.or_else(|| {
                 let mut chars = word.chars();
-                let first = chars.next().filter(|c| c.is_uppercase())?;
-                Self::sure_fix(&checker, &first.to_lowercase().chain(chars).collect::<String>())
+                let first = chars.next().filter(|c| flagged && c.is_uppercase())?;
+                Self::sure_fix(&checker, &first.to_lowercase().chain(chars).collect::<String>()).1
             })
         }
 
-        /// `ComprehensiveCheck`'s replacement when it covers the whole of `word`.
-        fn sure_fix(checker: &ISpellChecker, word: &str) -> Option<String> {
-            let errors = unsafe { checker.ComprehensiveCheck(&HSTRING::from(word)) }.ok()?;
+        /// Whether `ComprehensiveCheck` flags `word` at all, and its replacement when it covers the
+        /// whole word.
+        fn sure_fix(checker: &ISpellChecker, word: &str) -> (bool, Option<String>) {
+            let Ok(errors) = (unsafe { checker.ComprehensiveCheck(&HSTRING::from(word)) }) else {
+                return (false, None);
+            };
             let whole = word.encode_utf16().count() as u32;
+            let mut flagged = false;
             loop {
                 let mut err: Option<ISpellingError> = None;
                 if unsafe { errors.Next(&mut err) }.is_err() {
-                    return None;
+                    return (flagged, None);
                 }
-                let err = err?;
+                let Some(err) = err else { return (flagged, None) };
+                flagged = true;
                 let (Ok(start), Ok(len), Ok(action)) = (unsafe { (err.StartIndex(), err.Length(), err.CorrectiveAction()) }) else {
                     continue;
                 };
                 if start == 0 && len == whole && action == CORRECTIVE_ACTION_REPLACE {
-                    return Some(take(unsafe { err.Replacement() }.unwrap_or(PWSTR::null()))).filter(|r| !r.is_empty());
+                    return (true, Some(take(unsafe { err.Replacement() }.unwrap_or(PWSTR::null()))).filter(|r| !r.is_empty()));
                 }
             }
         }
@@ -416,5 +424,7 @@ mod tests {
         // several suggestions: no automatic fix
         assert_eq!(auto_correction("en-US", "teh"), None);
         assert_eq!(auto_correction("en-US", "receive"), None);
+        // spelled right with a capital: not asked again in small letters
+        assert_eq!(auto_correction("en-US", "Paris"), None);
     }
 }
