@@ -233,6 +233,40 @@ pub fn check(lang: &str, text: &str, suggestions: bool) -> Vec<Issue> {
     }
 }
 
+/// Checks the pieces `ranges` of `text` (the prose of a document: its comments, the text of a
+/// Markdown file) in one go, which on Windows is one trip to the spell thread instead of one per
+/// piece. The issues' ranges are in `text`.
+pub fn check_ranges(lang: &str, text: &str, ranges: &[Range<usize>], suggestions: bool) -> Vec<Issue> {
+    #[cfg(windows)]
+    {
+        let (lang, pieces) = (lang.to_string(), ranges.iter().map(|r| (r.start, text[r.clone()].to_string())).collect::<Vec<_>>());
+        imp::run(move |s| {
+            let mut out = Vec::new();
+            for (start, piece) in &pieces {
+                out.extend(
+                    s.check(&lang, piece, suggestions)
+                        .into_iter()
+                        .map(|i| Issue { range: start + i.range.start..start + i.range.end, ..i }),
+                );
+            }
+            out
+        })
+        .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        let mut out = Vec::new();
+        for r in ranges {
+            out.extend(
+                check(lang, &text[r.clone()], suggestions)
+                    .into_iter()
+                    .map(|i| Issue { range: r.start + i.range.start..r.start + i.range.end, ..i }),
+            );
+        }
+        out
+    }
+}
+
 /// The system's suggestions for one misspelled word (kept on Linux, so asking again is free).
 pub fn suggest(lang: &str, word: &str) -> Vec<String> {
     #[cfg(windows)]

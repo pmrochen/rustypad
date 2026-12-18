@@ -1245,11 +1245,11 @@ fn spelling_card(p: &Palette, s: &Settings) -> Row {
         t!("Spell checking"),
         Some(if cfg!(windows) {
             t!(
-                "Underlines misspelled words with Windows' own dictionaries, the ones Notepad uses. In code, only comments and strings are checked. Right-click a word for suggestions."
+                "Underlines misspelled words with Windows' own dictionaries, the ones Notepad uses. In code, only comments are checked. Right-click a word for suggestions."
             )
         } else {
             t!(
-                "Underlines misspelled words with the Hunspell dictionaries installed on the system, the ones LibreOffice and GNOME's apps use. In code, only comments and strings are checked. Right-click a word for suggestions."
+                "Underlines misspelled words with the Hunspell dictionaries installed on the system, the ones LibreOffice and GNOME's apps use. In code, only comments are checked. Right-click a word for suggestions."
             )
         }),
         sw("spellcheck", p, s.spell_check, |s, v| s.spell_check = v),

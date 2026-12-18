@@ -311,7 +311,7 @@ impl Document {
 
     pub fn set_language(&mut self, id: String, forced: bool, cx: &mut Context<Self>) {
         self.language_forced = forced;
-        // another language has other comments and strings to check
+        // another language has other comments to check
         let changed = self.language != id;
         self.language = id;
         if changed {
@@ -492,12 +492,10 @@ impl Document {
                     let Some(lang) = crate::spelling::resolve(&setting, ui) else { return (None, text, Vec::new()) };
                     let started = std::time::Instant::now();
                     let mut out = Vec::new();
-                    for r in rp_core::spell::prose_ranges(&text, &language) {
-                        for issue in rp_win::spell::check(&lang, &text[r.clone()], with_check) {
-                            let range = r.start + issue.range.start..r.start + issue.range.end;
-                            if !rp_core::spell::ignorable(&text, &range) {
-                                out.push((range, with_check.then_some(issue.suggestions)));
-                            }
+                    let ranges = rp_core::spell::prose_ranges(&text, &language);
+                    for issue in rp_win::spell::check_ranges(&lang, &text, &ranges, with_check) {
+                        if !rp_core::spell::ignorable(&text, &issue.range) {
+                            out.push((issue.range, with_check.then_some(issue.suggestions)));
                         }
                     }
                     log::debug!(
@@ -594,7 +592,7 @@ impl Document {
         if !s.auto_correct || !typed_one || cursor == 0 || self.large {
             return;
         }
-        // the current line up to the cursor is enough to find the word and whether it is prose
+        // the current line up to the cursor is enough to find the word
         let (line_start, line) = {
             let rope = self.editor.read(cx).text();
             let cursor = cursor.min(rope.len());
@@ -608,7 +606,18 @@ impl Document {
         }
         let before = line.len() - last.len_utf8();
         let Some(word_range) = rp_core::spell::word_before(&line, before) else { return };
-        if !rp_core::spell::is_prose_at(&line, &self.language, word_range.start) || rp_core::spell::ignorable(&line, &word_range) {
+        if rp_core::spell::ignorable(&line, &word_range) {
+            return;
+        }
+        // whether the word is prose (in a comment, outside a Markdown code block) depends on what
+        // comes before it, from the top: up to the size spelling is checked at, else this line
+        let in_prose = {
+            let rope = self.editor.read(cx).text();
+            let from = if cursor <= rp_core::spell::MAX_BYTES { 0 } else { line_start };
+            let head = rope.slice(from..cursor.min(rope.len())).to_string();
+            rp_core::spell::is_prose_at(&head, &self.language, line_start - from + word_range.start)
+        };
+        if !in_prose {
             return;
         }
         let word = line[word_range.clone()].to_string();

@@ -224,7 +224,7 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
   in normally with no underlines. A check of 1 MB would take about 60 ms in English, so the limit
   could be raised on Linux if wanted.
 - **Checked in the sandbox** (Xvfb, X11, December 2026): underlines in plain text, in a Rust file's
-  comments and strings only (not identifiers), `GPUI`, `it’s` and `well-known` not flagged;
+  comments and strings only (not identifiers; strings are left out since, comments only), `GPUI`, `it’s` and `well-known` not flagged;
   suggestions in the right-click menu and replacing with one; Add to dictionary (the word written to
   `~/.config/enchant/en_US.dic`, the underline gone; a word appended to that file by hand while
   running was accepted after the next edit); Ignore (gone for the run, back after a restart, as on
