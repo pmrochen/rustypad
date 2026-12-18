@@ -375,7 +375,16 @@ release build and a start-up check (PORTING.md).
     unit tests cannot be built from the package (they read files of the gpui-kit repository); the
     change was checked in the app. The copy goes once gpui-kit releases such a fix (1.0.0 still
     starts a parse per pause, December 2026); moving to another gpui-kit means vendoring that version again with
-    the change, or dropping it.
+    the change, or dropping it. A second change, in `src/theme/mono_font.rs` (December 2026): at
+    `init` gpui-component checks that its default monospace family (Consolas on Windows) is installed
+    by comparing it with a family that cannot exist, and on Windows each family that fails to load
+    reloads the system font collection (`gpui_platform_windows` 0.3.0), four times for that one with
+    GPUI's fallbacks: 71 ms of every start-up, which made 1.0 start slower than 0.11. A family that
+    resolved to itself now counts as installed without that lookup. Start-up until the window is on
+    screen (release builds, a new profile, median of 15): 278 ms with gpui-kit 0.11, 312 ms with 1.0,
+    235 ms with the change.
+    Dropping the copy for the highlighter alone brings the 71 ms back unless gpui-kit has fixed the
+    check too; in rustypad's own highlighter route (below) keep this change or get it upstream first.
 - Testing the UI on Windows from a script: when the desktop is locked, SendInput and screen capture
   are refused, but UI Automation still works. The app exposes its tree (title-bar Close, menu bar,
   menu items, the editor); the app's questions (`prompt.rs`, drawn in the window) and the Print
@@ -530,7 +539,8 @@ release build and a start-up check (PORTING.md).
     block (`highlight_code`), so both are in memory only then. Doing it in `vendor/gpui-component`
     instead shares one syntax set and copies nothing, but makes a temporary copy carry a large change
     through every gpui-kit update. Recommended: rustypad's own highlighter; `vendor/gpui-component`
-    could then go, its fix replaced by the new highlighter.
+    could then go, its fix replaced by the new highlighter, once gpui-kit no longer needs the
+    monospace-font change at start-up (see "Vendored crates").
 - Checked on Windows by the owner (December 2026): spell checking (including the underlines of a
   recovered unsaved file after a restart), Autocorrect (with an entry added to the system's
   `default.acl`), and Velopack updates (0.1.0 → 0.2.0, and ARM64 0.3.0 → 0.4.0 with the vendored
