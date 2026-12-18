@@ -1,7 +1,8 @@
-# gpui-component 1.0.0, vendored for now with one change
+# gpui-component 1.0.0, vendored for now with two changes
 
-**Temporary.** This copy goes away once gpui-kit releases a syntect highlighter that runs one background parse at a
-time (or highlights only around what is visible), and gpui-kit's `gpui-component` dependency uses that release:
+**Temporary.** This copy goes away once gpui-kit releases both fixes: a syntect highlighter that runs one background parse at a
+time (or highlights only around what is visible) and a monospace-font check that does not look up a missing
+family when the default one is installed (below), and gpui-kit's `gpui-component` dependency uses that release:
 then delete this folder and its line in the workspace's `[patch.crates-io]`. If rustypad moves to another
 gpui-kit version before that, this copy no longer applies (Cargo warns that the patch is unused): vendor that
 version with the same change if its highlighter still starts a parse per pause in typing, or drop it. 1.0.0 still
@@ -12,8 +13,10 @@ This is the `gpui-component` crate 1.0.0 from crates.io (gpui-kit, Apache-2.0, `
 https://github.com/longbridge/gpui-kit, `crates/component`), which rustypad gets through `gpui-kit` for the editor.
 It is used through `[patch.crates-io]` in the workspace's `Cargo.toml`.
 
-The change is marked with `rustypad` comments, in `src/highlighter/syntect_backend.rs` only
-(`SyntectInputHighlighter`).
+The changes are marked with `rustypad` comments, in `src/highlighter/syntect_backend.rs`
+(`SyntectInputHighlighter`) and `src/theme/mono_font.rs` (`family_is_installed`).
+
+## One background parse at a time
 
 - A text over 64 KB is highlighted by a background parse of the whole text, 150 ms after an edit. A newer edit
   cancelled a parse still waiting out those 150 ms but not one already running, and syntect is slow on large
@@ -34,5 +37,20 @@ pass over the whole text), without the extra passes beside it.
 The crate's own unit tests could not be built from the package (they read files from the gpui-kit repository that
 are not packaged); the tests of the highlighter's `parse`, `shift` and fold ranges cover code this change does not
 touch.
+
+## The monospace-font check at start-up
+
+`init` checks that the theme's default monospace family (Consolas on Windows) is installed: `family_is_installed`
+resolved it and a family that cannot exist, and compared the two. On Windows (`gpui_platform_windows` 0.3.0) each
+family that fails to load makes the text system reload the system font collection, checking for updates, and the
+missing family fails four times (itself, then `.ZedMono`, `.ZedSans` and Helvetica of GPUI's fallback stack) before
+Segoe UI loads: 71 ms of every start-up, against 0.6 ms for Consolas. The check now returns at once when the family
+resolved to itself (`TextSystem::get_font_for_id` names only fonts that resolved directly, not through a fallback);
+a family that is not installed is still compared with the missing one, as before.
+
+Measured on Windows 11 (December 2026, release builds, the median of 15 starts with a new profile): the first
+window was on screen 278 ms after the process started with gpui-kit 0.11, 312 ms with 1.0, and 235 ms with 1.0
+and this change; `gpui_kit::init` took 2 ms with 0.11 and 74 ms with 1.0, 72 of them in this check. rustypad sets
+the theme's monospace family to its own editor font when a window opens, so it does not use the check's answer.
 
 The rest is the crate as published (without its `Cargo.toml.orig`, `Cargo.lock` and `.cargo-ok`).

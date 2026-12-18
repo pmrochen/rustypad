@@ -60,5 +60,6 @@ accesskit_windows = { path = "vendor/accesskit_windows" }
 # table cells no longer takes quadratic time
 markdown = { path = "vendor/markdown" }
 # gpui-component 1.0.0 (through gpui-kit, the editor): the syntax highlighter of a large text runs one
-# background parse at a time instead of one per pause in typing
+# background parse at a time instead of one per pause in typing; its monospace-font check at start-up
+# no longer looks up a missing family when the default one is installed (71 ms on Windows)
 gpui-component = { path = "vendor/gpui-component" }

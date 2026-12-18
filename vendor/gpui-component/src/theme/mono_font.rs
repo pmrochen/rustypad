@@ -89,6 +89,14 @@ fn installed_default_mono_font_family(cx: &App) -> SharedString {
 pub(super) fn family_is_installed(cx: &App, family: &str) -> bool {
     let text_system = cx.text_system();
     let installed = text_system.resolve_font(&font(family));
+    // rustypad: a family that resolved to itself is installed, so the missing family is not resolved.
+    // On Windows (gpui_platform_windows 0.3.0) each family that fails to load reloads the system font
+    // collection, and the missing one fails four times (itself, then `.ZedMono`, `.ZedSans` and
+    // Helvetica of GPUI's fallbacks) before Segoe UI: 71 ms at every start-up. `get_font_for_id` names
+    // only fonts that resolved directly, so a family resolved through a fallback falls through.
+    if text_system.get_font_for_id(installed).is_some_and(|f| f.family.as_ref() == family) {
+        return true;
+    }
     let missing = text_system.resolve_font(&font(MISSING_FONT_FAMILY));
     installed != missing
 }
