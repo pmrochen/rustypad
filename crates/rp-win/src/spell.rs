@@ -2,7 +2,9 @@
 //! (`ISpellCheckerFactory` / `ISpellChecker`, Windows 8 and later), the one Notepad, Edge and
 //! Office use. The dictionaries come with the user's Windows language packs, words added to the
 //! dictionary go to the user's shared Windows dictionary (`%AppData%\Microsoft\Spelling`), and the
-//! auto-corrections ("teh" → "the") are Windows' own list. Nothing is downloaded or shipped.
+//! auto-corrections are Windows' own, as in Notepad: the user's own list (`default.acl` there), the
+//! dictionary's built-in fixes (Polish has some: "wogóle" → "w ogóle"; English has none) and the
+//! corrections Windows is sure of ("recieve" → "receive"). Nothing is downloaded or shipped.
 //!
 //! The COM objects live on one thread of their own; the functions here send it a request and wait
 //! for the answer, so call them off the UI thread.
@@ -24,18 +26,12 @@ pub const PORTED: bool = cfg!(any(windows, all(unix, not(target_os = "macos"))))
 /// Hunspell neither: one of rustypad's own would be a dictionary of its own, which it never ships.
 pub const AUTOCORRECT: bool = cfg!(windows);
 
-/// Whether `check` gives each issue its suggestions. Windows' come with the check; Hunspell's
-/// take 10–200 ms a word, so there they are asked for one word at a time with `suggest`.
-pub const SUGGESTIONS_WITH_CHECK: bool = cfg!(windows);
-
 /// A word the checker flagged, as byte offsets into the text that was checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Issue {
     pub range: Range<usize>,
-    /// Windows' automatic correction for it ("teh" → "the"), when it has one.
+    /// Windows' automatic correction for it (from the user's list), when `check` gives one.
     pub replacement: Option<String>,
-    /// Suggestions (only when asked for).
-    pub suggestions: Vec<String>,
 }
 
 /// Byte offset in `text` of each UTF-16 offset (the API counts in UTF-16 units). The table has
@@ -58,8 +54,7 @@ mod imp {
     use std::sync::mpsc::{Sender, channel};
 
     use windows::Win32::Globalization::{
-        CORRECTIVE_ACTION_GET_SUGGESTIONS, CORRECTIVE_ACTION_REPLACE, ISpellChecker, ISpellCheckerFactory, ISpellingError,
-        SpellCheckerFactory,
+        CORRECTIVE_ACTION_REPLACE, ISpellChecker, ISpellCheckerFactory, ISpellingError, SpellCheckerFactory,
     };
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, IEnumString,
@@ -73,7 +68,12 @@ mod imp {
     pub(super) struct Service {
         factory: Option<ISpellCheckerFactory>,
         checkers: HashMap<String, Option<ISpellChecker>>,
+        /// The last words' suggestions by language, so a menu opened again on a word asks once.
+        suggested: HashMap<(String, String), Vec<String>>,
     }
+
+    /// Words whose suggestions are kept (7–11 ms a word to ask again).
+    const SUGGESTIONS_KEPT: usize = 256;
 
     fn take(p: PWSTR) -> String {
         if p.is_null() {
@@ -117,7 +117,7 @@ mod imp {
             self.factory.as_ref().and_then(|f| unsafe { f.SupportedLanguages() }.ok()).map(strings).unwrap_or_default()
         }
 
-        pub(super) fn check(&mut self, lang: &str, text: &str, suggestions: bool) -> Vec<Issue> {
+        pub(super) fn check(&mut self, lang: &str, text: &str) -> Vec<Issue> {
             let Some(checker) = self.checker(lang) else { return Vec::new() };
             let table = super::utf16_to_byte_table(text);
             let Ok(errors) = (unsafe { checker.Check(&HSTRING::from(text)) }) else { return Vec::new() };
@@ -135,18 +135,67 @@ mod imp {
                 let (Some(&bs), Some(&be)) = (table.get(s), table.get(e)) else { continue };
                 let replacement =
                     (action == CORRECTIVE_ACTION_REPLACE).then(|| take(unsafe { err.Replacement() }.unwrap_or(PWSTR::null())));
-                let suggestions = if suggestions && action == CORRECTIVE_ACTION_GET_SUGGESTIONS {
-                    unsafe { checker.Suggest(&HSTRING::from(&text[bs..be])) }.map(strings).unwrap_or_default()
-                } else {
-                    replacement.iter().cloned().collect()
-                };
-                out.push(Issue { range: bs..be, replacement, suggestions });
+                out.push(Issue { range: bs..be, replacement });
             }
             out
         }
 
+        /// The correction Windows is sure of for the whole of `word`, if any. `ComprehensiveCheck`
+        /// gives one for confident English typos ("recieve", "becuase", "thier"; not "teh", which
+        /// has three suggestions), as Notepad's Autocorrect does; `Check` gives one only for the
+        /// user's list and the dictionary's built-in fixes, none in English. The underlines stay on
+        /// `Check`: over a whole document it flags the same words 2.3 times faster.
+        ///
+        /// Windows is sure only of the word in small letters: "Recieve" gets suggestions, not a
+        /// replacement (checked on Windows 11, December 2026). So a capitalised word that Windows
+        /// flags is asked again with a small first letter, and `keep_capital` puts the capital back.
+        /// One it does not flag is left alone: a name such as "Ive" is spelled right, even where
+        /// its small-letter form is a typo with a sure fix ("ive" → "I've").
+        pub(super) fn replacement(&mut self, lang: &str, word: &str) -> Option<String> {
+            let checker = self.checker(lang)?;
+            let (flagged, fix) = Self::sure_fix(&checker, word);
+            fix.or_else(|| {
+                let mut chars = word.chars();
+                let first = chars.next().filter(|c| flagged && c.is_uppercase())?;
+                Self::sure_fix(&checker, &first.to_lowercase().chain(chars).collect::<String>()).1
+            })
+        }
+
+        /// Whether `ComprehensiveCheck` flags `word` at all, and its replacement when it covers the
+        /// whole word.
+        fn sure_fix(checker: &ISpellChecker, word: &str) -> (bool, Option<String>) {
+            let Ok(errors) = (unsafe { checker.ComprehensiveCheck(&HSTRING::from(word)) }) else {
+                return (false, None);
+            };
+            let whole = word.encode_utf16().count() as u32;
+            let mut flagged = false;
+            loop {
+                let mut err: Option<ISpellingError> = None;
+                if unsafe { errors.Next(&mut err) }.is_err() {
+                    return (flagged, None);
+                }
+                let Some(err) = err else { return (flagged, None) };
+                flagged = true;
+                let (Ok(start), Ok(len), Ok(action)) = (unsafe { (err.StartIndex(), err.Length(), err.CorrectiveAction()) }) else {
+                    continue;
+                };
+                if start == 0 && len == whole && action == CORRECTIVE_ACTION_REPLACE {
+                    return (true, Some(take(unsafe { err.Replacement() }.unwrap_or(PWSTR::null()))).filter(|r| !r.is_empty()));
+                }
+            }
+        }
+
         pub(super) fn suggest(&mut self, lang: &str, word: &str) -> Vec<String> {
-            self.checker(lang).and_then(|c| unsafe { c.Suggest(&HSTRING::from(word)) }.ok()).map(strings).unwrap_or_default()
+            let key = (lang.to_string(), word.to_string());
+            if let Some(found) = self.suggested.get(&key) {
+                return found.clone();
+            }
+            let out = self.checker(lang).and_then(|c| unsafe { c.Suggest(&HSTRING::from(word)) }.ok()).map(strings).unwrap_or_default();
+            if self.suggested.len() >= SUGGESTIONS_KEPT {
+                self.suggested.clear();
+            }
+            self.suggested.insert(key, out.clone());
+            out
         }
 
         pub(super) fn add(&mut self, lang: &str, word: &str) {
@@ -173,7 +222,7 @@ mod imp {
                     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
                     let factory: Option<ISpellCheckerFactory> =
                         unsafe { CoCreateInstance(&SpellCheckerFactory, None, CLSCTX_INPROC_SERVER) }.ok();
-                    let mut service = Service { factory, checkers: HashMap::new() };
+                    let mut service = Service { factory, checkers: HashMap::new(), suggested: HashMap::new() };
                     for job in rx {
                         job(&mut service);
                     }
@@ -213,27 +262,56 @@ pub fn languages() -> Vec<String> {
     }
 }
 
-/// Checks `text` in `lang`. With `suggestions`, each issue carries the system's suggestions where
-/// the check gives them (`SUGGESTIONS_WITH_CHECK`).
-pub fn check(lang: &str, text: &str, suggestions: bool) -> Vec<Issue> {
+/// Checks `text` in `lang`: the misspelled words, without suggestions. Asking for them costs
+/// 7–11 ms a word on Windows (10–200 ms with Hunspell), which over a whole document would be
+/// seconds after every pause in typing, so `suggest` is asked for the one word a menu opens on.
+pub fn check(lang: &str, text: &str) -> Vec<Issue> {
     #[cfg(windows)]
     {
         let (lang, text) = (lang.to_string(), text.to_string());
-        imp::run(move |s| s.check(&lang, &text, suggestions)).unwrap_or_default()
+        imp::run(move |s| s.check(&lang, &text)).unwrap_or_default()
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let _ = suggestions;
         hunspell::check(lang, text)
     }
     #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     {
-        let _ = (lang, text, suggestions);
+        let _ = (lang, text);
         Vec::new()
     }
 }
 
-/// The system's suggestions for one misspelled word (kept on Linux, so asking again is free).
+/// Checks the pieces `ranges` of `text` (the prose of a document: its comments, the text of a
+/// Markdown file) in one go, which on Windows is one trip to the spell thread instead of one per
+/// piece. The issues' ranges are in `text`.
+pub fn check_ranges(lang: &str, text: &str, ranges: &[Range<usize>]) -> Vec<Issue> {
+    #[cfg(windows)]
+    {
+        let (lang, pieces) = (lang.to_string(), ranges.iter().map(|r| (r.start, text[r.clone()].to_string())).collect::<Vec<_>>());
+        imp::run(move |s| {
+            let mut out = Vec::new();
+            for (start, piece) in &pieces {
+                out.extend(s.check(&lang, piece).into_iter().map(|i| Issue { range: start + i.range.start..start + i.range.end, ..i }));
+            }
+            out
+        })
+        .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        let mut out = Vec::new();
+        for r in ranges {
+            out.extend(
+                check(lang, &text[r.clone()]).into_iter().map(|i| Issue { range: r.start + i.range.start..r.start + i.range.end, ..i }),
+            );
+        }
+        out
+    }
+}
+
+/// The system's suggestions for one misspelled word (the last words' are kept, so asking again
+/// is free). Call it off the UI thread: 7–11 ms a word on Windows, 10–200 ms with Hunspell.
 pub fn suggest(lang: &str, word: &str) -> Vec<String> {
     #[cfg(windows)]
     {
@@ -251,12 +329,32 @@ pub fn suggest(lang: &str, word: &str) -> Vec<String> {
     }
 }
 
-/// Windows' automatic correction of one word, if it has one (none elsewhere: `AUTOCORRECT`).
+/// Windows' automatic correction of one word, if it has one (none elsewhere: `AUTOCORRECT`), with
+/// the word's capital kept: a typo at the start of a sentence stays capitalised.
 pub fn auto_correction(lang: &str, word: &str) -> Option<String> {
-    if !AUTOCORRECT {
-        return None;
+    #[cfg(windows)]
+    {
+        let (lang, w) = (lang.to_string(), word.to_string());
+        let fix = imp::run(move |s| s.replacement(&lang, &w)).flatten()?;
+        Some(keep_capital(word, fix))
     }
-    check(lang, word, false).into_iter().find(|i| i.range == (0..word.len())).and_then(|i| i.replacement)
+    #[cfg(not(windows))]
+    {
+        let _ = (lang, word);
+        None
+    }
+}
+
+/// `fix` with a capital first letter when `word` has one and `fix` lost it ("Recieve" →
+/// "Receive", not "receive"). A fix that changes the case itself ("github" → "GitHub") is kept.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn keep_capital(word: &str, fix: String) -> String {
+    let capital = word.chars().next().is_some_and(char::is_uppercase);
+    let mut chars = fix.chars();
+    match chars.next() {
+        Some(first) if capital && first.is_lowercase() => first.to_uppercase().chain(chars).collect(),
+        _ => fix,
+    }
 }
 
 /// Adds a word to the user's dictionary, shared with other apps: Windows' own; on Linux Enchant's
@@ -295,5 +393,35 @@ mod tests {
         // 'ż' is one UTF-16 unit and two bytes; '😀' is two units and four bytes
         let t = utf16_to_byte_table("aż😀b");
         assert_eq!(t, vec![0, 1, 3, 3, 7, 8]);
+    }
+
+    #[test]
+    fn a_correction_keeps_the_capital() {
+        assert_eq!(keep_capital("Recieve", "receive".into()), "Receive");
+        assert_eq!(keep_capital("recieve", "receive".into()), "receive");
+        assert_eq!(keep_capital("github", "GitHub".into()), "GitHub");
+        assert_eq!(keep_capital("Ździeblo", "ździebło".into()), "Ździebło");
+    }
+
+    /// Windows' confident corrections, as Notepad's Autocorrect makes them (only where Windows has
+    /// an English dictionary: CI's runners may not).
+    #[cfg(windows)]
+    #[test]
+    fn windows_corrects_what_it_is_sure_of() {
+        if !languages().iter().any(|l| l.eq_ignore_ascii_case("en-US")) {
+            return;
+        }
+        assert_eq!(auto_correction("en-US", "recieve").as_deref(), Some("receive"));
+        assert_eq!(auto_correction("en-US", "becuase").as_deref(), Some("because"));
+        assert_eq!(auto_correction("en-US", "Recieve").as_deref(), Some("Receive"));
+        assert_eq!(auto_correction("en-US", "Thier").as_deref(), Some("Their"));
+        assert_eq!(auto_correction("en-US", "seperate").as_deref(), Some("separate"));
+        assert_eq!(auto_correction("en-US", "accross").as_deref(), Some("across"));
+        assert_eq!(auto_correction("en-US", "adn"), None);
+        // several suggestions: no automatic fix
+        assert_eq!(auto_correction("en-US", "teh"), None);
+        assert_eq!(auto_correction("en-US", "receive"), None);
+        // spelled right with a capital: not asked again in small letters
+        assert_eq!(auto_correction("en-US", "Paris"), None);
     }
 }

@@ -1162,13 +1162,25 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
                 L::WandSparkles,
                 t!("Autocorrect"),
                 Some(t!(
-                    "Fixes common typos as you finish a word, with Windows' own list of corrections (teh → the). Undo puts the word back."
+                    "Fixes common typos as you finish a word, with Windows' own list of corrections (recieve → receive). Undo puts the word back."
                 )),
                 sw("autocorrect", p, s.auto_correct, |s, v| s.auto_correct = v),
                 spelling_notes(),
             ));
         }
-        v.push(spell_language_card(p, s));
+        v.extend([
+            spell_language_card(p, s),
+            card_with_notes!(
+                p,
+                L::Quote,
+                t!("Check strings in code"),
+                Some(t!(
+                    "Also underlines misspelled words in the text in quotes in programs and scripts, such as messages. Strings of one word, mostly names and keys, are left out."
+                )),
+                sw("spellstrings", p, s.spell_check_strings, |s, v| s.spell_check_strings = v),
+                spelling_notes(),
+            ),
+        ]);
     }
     v.extend([
         section(p, t!("Typing")),
@@ -1245,11 +1257,11 @@ fn spelling_card(p: &Palette, s: &Settings) -> Row {
         t!("Spell checking"),
         Some(if cfg!(windows) {
             t!(
-                "Underlines misspelled words with Windows' own dictionaries, the ones Notepad uses. In code, only comments and strings are checked. Right-click a word for suggestions."
+                "Underlines misspelled words with Windows' own dictionaries, the ones Notepad uses. In code, comments and documentation are checked. Right-click a word for suggestions."
             )
         } else {
             t!(
-                "Underlines misspelled words with the Hunspell dictionaries installed on the system, the ones LibreOffice and GNOME's apps use. In code, only comments and strings are checked. Right-click a word for suggestions."
+                "Underlines misspelled words with the Hunspell dictionaries installed on the system, the ones LibreOffice and GNOME's apps use. In code, comments and documentation are checked. Right-click a word for suggestions."
             )
         }),
         sw("spellcheck", p, s.spell_check, |s, v| s.spell_check = v),

@@ -383,7 +383,7 @@ pub(super) fn check(lang: &str, text: &str) -> Vec<Issue> {
             // numbers are not words; Windows does not flag them either
             !w.chars().any(|c| c.is_numeric()) && w.chars().count() <= CHECK_MAX_CHARS && !ignored.contains(w) && !l.known(w)
         })
-        .map(|range| Issue { range, replacement: None, suggestions: Vec::new() })
+        .map(|range| Issue { range, replacement: None })
         .collect()
 }
 

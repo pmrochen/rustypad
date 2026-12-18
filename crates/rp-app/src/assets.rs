@@ -113,6 +113,7 @@ gpui_kit::assets::icon_assets!(
         Star,
         SunMoon,
         TextQuote,
+        Quote,
         Timer,
         Type,
         Upload,

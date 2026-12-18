@@ -227,6 +227,9 @@ pub struct Settings {
     pub spell_check: bool,
     /// Fix common typos while typing, with the system's list of corrections (opt-in).
     pub auto_correct: bool,
+    /// In code, also check the text of string literals (comments and documentation always are).
+    /// Off by default: most strings in code are names, keys and formats.
+    pub spell_check_strings: bool,
     /// The dictionary's language tag ("pl-PL"); empty: the UI language when the system has it.
     pub spell_language: String,
     /// Documents larger than this (MB) open without highlighting, minimap, markers and word count.
@@ -321,6 +324,7 @@ impl Default for Settings {
             word_count: false,
             spell_check: false,
             auto_correct: false,
+            spell_check_strings: false,
             spell_language: String::new(),
 
             default_encoding: TextEncoding::Utf8,
@@ -564,7 +568,7 @@ mod tests {
     #[test]
     fn spelling_is_opt_in() {
         let s = Settings::default();
-        assert!(!s.spell_check && !s.auto_correct && s.spell_language.is_empty());
+        assert!(!s.spell_check && !s.auto_correct && !s.spell_check_strings && s.spell_language.is_empty());
     }
 
     #[test]
