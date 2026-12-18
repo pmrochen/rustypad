@@ -526,16 +526,22 @@ release build and a start-up check (PORTING.md).
   right 0–41 ms after the last key. Underlines: prose and the comments of a Markdown code block and
   of a .rs file are underlined, a misspelled two-word string only with "Check strings in code" on.
   The Windows-only test `windows_corrects_what_it_is_sure_of` (rp-win) passes with en-US installed.
-- **To check on Windows: suggestions asked for when the menu opens** (December 2026). The spelling
-  check no longer asks `ISpellChecker::Suggest` for every flagged word after each pause in typing
-  (7–11 ms a word: 8.3 s over README, CLAUDE.md and PORTING.md, measured on Windows 11); the
-  right-click menu asks for the word it opens on, off the UI thread, and opens when they come
-  (`ctx_menu::open_editor_menu`; the last 256 words' are kept in `rp_win::spell`). Check: the check
-  of those three files takes about 0.2 s (`RUST_LOG=rp_app=debug`, "spelling: … checked in"); a
-  right-click on a misspelled word shows the same suggestions as before, also right after typing
-  it and in a recovered unsaved file after a restart; a word with an entry in `default.acl` shows
-  that correction. The menu has no keyboard opening (context-menu key, Shift+F10) in the editor
-  yet: gpui-base opens it on a right click only.
+- Suggestions asked for when the menu opens, checked on Windows 11 (build 26300.10253, 18 December
+  2026; release build, en-US, driven with SendInput). The spelling check no longer asks
+  `ISpellChecker::Suggest` for every flagged word after each pause in typing (7–11 ms a word: 8.3 s
+  over README, CLAUDE.md and PORTING.md); the right-click menu asks for the word it opens on, off the
+  UI thread, and opens when they come (`ctx_menu::open_editor_menu`; the last 256 words' are kept in
+  `rp_win::spell`). Measured: the check of those three files in one file (96 KB, about 490 flagged
+  words) takes 132–152 ms (12 checks, at opening and after pauses in typing) instead of about 8 s. A
+  right-click on a misspelled word shows Windows' suggestions ("mispeled": misspelled, misplead;
+  "computr": computer, compute, comport, compart) and picking one replaces the word; a word typed
+  half a second earlier (right-clicked as soon as its underline came) has them too, and so do the
+  typos of a recovered unsaved tab after a restart (a new process, nothing kept); "Qwzxv" shows "No
+  suggestions". From the click to the menu's window on screen: 31–60 ms on a misspelled word, asked
+  for the first time or again, and 34–52 ms on a word spelled right (no suggestions asked for), so
+  the wait for them is lost in opening the window. Not checked: a word with an entry in
+  `default.acl` (its correction comes with the check). The menu has no keyboard opening
+  (context-menu key, Shift+F10) in the editor yet: gpui-base opens it on a right click only.
 - **To check on Windows: right-to-left text in the Markdown preview.** With gpui-base 0.11 short
   Arabic and Hebrew lines show right-aligned and in the right order (checked on Linux), but a long
   paragraph that wraps breaks up on Linux (GPUI's Linux text backend, as in the editor). Check long
