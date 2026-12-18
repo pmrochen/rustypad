@@ -435,6 +435,31 @@ fn sw(id: &'static str, p: &Palette, on: bool, set: fn(&mut Settings, bool)) -> 
     switch(id, p, on, move |_, cx| cfg::update(cx, |s| set(s, !on)))
 }
 
+/// A switch that cannot be changed now: drawn dimmed, without a hover or a click, and disabled for
+/// screen readers (named by its card, as `switch`).
+fn switch_disabled(id: &'static str, p: &Palette, on: bool) -> AnyElement {
+    let knob = if on { p.accent_text } else { p.text_tertiary };
+    let track = name_it(h_flex().id(id).role(Role::Switch))
+        .aria_toggled(if on { Toggled::True } else { Toggled::False })
+        .a11y_synthetic_children(|b| b.parent_node().set_disabled())
+        .w(px(40.))
+        .h(px(20.))
+        .px(px(3.))
+        .items_center()
+        .rounded_full()
+        .border_1()
+        .border_color(p.text_tertiary)
+        .when(on, |d| d.bg(p.text_tertiary).justify_end())
+        .child(div().size(px(12.)).rounded_full().bg(knob));
+    h_flex()
+        .gap_3()
+        .items_center()
+        .opacity(0.6)
+        .child(div().text_sm().text_color(p.text_tertiary).child(if on { t!("On") } else { t!("Off") }))
+        .child(track)
+        .into_any_element()
+}
+
 /// A field showing the current value; clicking opens the choices.
 fn dropdown<T: Copy + PartialEq + 'static>(
     id: &'static str,
@@ -892,12 +917,34 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
     ));
     v.push(card!(
         p,
+        L::Rows3,
+        t!("Compact menus"),
+        Some(t!(
+            "The menu bar, its buttons and the menus get smaller, with less space around their items. Text and icons stay the same size."
+        )),
+        // (the large buttons on top of the right-click menu go off with it: they are not made for the compact rows)
+        sw("compact-menus", p, s.compact_menus, |s, v| {
+            s.compact_menus = v;
+            if v {
+                s.large_context_menu_buttons = false;
+            }
+        }),
+    ));
+    // (off and grayed out while the menus are compact, which says why under the line)
+    let compact = s.compact_menus;
+    v.push(card_with_notes!(
+        p,
         L::MouseRight,
         t!("Large icon buttons in the context menu"),
         Some(t!(
             "Each button at the top of the right-click menu shows its name under its icon, and Undo and Redo move to a row of their own."
         )),
-        sw("large-menu-buttons", p, s.large_context_menu_buttons, |s, v| s.large_context_menu_buttons = v),
+        if compact {
+            switch_disabled("large-menu-buttons", p, false)
+        } else {
+            sw("large-menu-buttons", p, s.large_context_menu_buttons, |s, v| s.large_context_menu_buttons = v)
+        },
+        if compact { vec![t!("Not available while Compact menus is on.").to_string()] } else { Vec::new() },
     ));
     v.push(card!(
         p,

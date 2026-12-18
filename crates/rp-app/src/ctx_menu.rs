@@ -34,6 +34,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::document::Document;
+use crate::menu_metrics::{MenuMetrics, NAMED_BUTTONS};
 use crate::spelling::{AddToDictionary, IgnoreWord, ReplaceMisspelling};
 use crate::t;
 use crate::theme::{self, Palette};
@@ -85,24 +86,16 @@ pub struct Quick {
     pub run: Run,
 }
 
-// rustyfiles' menu metrics (fluent_menu.rs and liquid.rs, the regular size)
-const MENU_W: f32 = 300.;
-const ROW_H: f32 = 32.;
-const SEP_H: f32 = 9.;
-/// A heading is lower than a row: it only names the rows under it.
-const LABEL_H: f32 = 26.;
-const PAD: f32 = 4.;
+// The sizes of the menus (rows, padding, separators, headings, the buttons on top) are in
+// `menu_metrics`: rustyfiles' or compact ones, from the setting Compact menus, read when a menu opens.
 /// How named buttons fit their names. `true` (December 2026): when a name would be cut short in the
 /// UI's language, the editor's menu gets wider, every button as wide as the longest name needs (all
 /// the same width still), up to `MENU_MAX_W`; the rows under them take the same width, which may
-/// leave room for Undo and Redo side by side. `false`: the menu keeps `MENU_W` and a long name ends
+/// leave room for Undo and Redo side by side. `false`: the menu keeps its width and a long name ends
 /// in "…" (the tooltip has it whole). The width is worked out when the menu opens (`first_level_w`).
 const WIDEN_TO_FIT: bool = true;
 /// The widest a first level gets with `WIDEN_TO_FIT`; names longer than that are cut short again.
 const MENU_MAX_W: f32 = 600.;
-/// Under the line below the buttons on top, the room a separator leaves above its line, so the
-/// first row sits as after one (and is as far from the line as from the one under it).
-const QUICK_BELOW: f32 = (SEP_H - 1.) / 2.;
 /// Between the halves of an `Item::Pair`.
 const PAIR_GAP: f32 = 2.;
 /// How close to the window's edge a menu may come.
@@ -113,50 +106,65 @@ const HOVER_DELAY: Duration = Duration::from_millis(220);
 /// The look of the row of buttons on top, from the setting Large icon buttons in the context menu.
 /// Named (the setting on): each button shows its name under its icon, the buttons share the menu's
 /// width, and Undo and Redo are a row of their own under them (side by side when both fit, see
-/// `pair_fits`). Compact (off, the default): small icon-only buttons with Undo and Redo among them.
-/// Everything that differs between the two follows from `named`.
+/// `pair_fits`). Compact (off, the default): small icon-only buttons with Undo and Redo among them,
+/// sized by the menus' metrics. Everything that differs between the two follows from `named`. With
+/// Compact menus on, the large buttons are off whatever their setting says.
 #[derive(Clone, Copy)]
 struct QuickLook {
     named: bool,
+    m: MenuMetrics,
 }
 
 impl QuickLook {
-    fn from_settings(cx: &App) -> Self {
-        Self { named: crate::settings::get(cx).large_context_menu_buttons }
+    fn from_settings(m: MenuMetrics, cx: &App) -> Self {
+        let s = crate::settings::get(cx);
+        Self { named: s.large_context_menu_buttons && !s.compact_menus, m }
     }
 
-    /// The row's own height (the line and the room under it come after).
+    /// From the panel's top edge to the buttons.
+    fn top(self) -> f32 {
+        if self.named { NAMED_BUTTONS.top } else { self.m.quick_top }
+    }
+
+    /// From the buttons to the line under them.
+    fn bottom(self) -> f32 {
+        if self.named { NAMED_BUTTONS.bottom } else { self.m.quick_bottom }
+    }
+
+    /// From the panel's top edge to the line under the buttons.
     fn row_h(self) -> f32 {
-        if self.named { 61. } else { 44. }
+        self.top() + self.button_h() + self.bottom()
     }
 
-    /// The row, its line and the room under it.
+    /// The buttons, their line and the room a separator leaves under its line, so the first row
+    /// sits as after one (and is as far from the line as from the one under it), from the panel's
+    /// top edge.
     fn h(self) -> f32 {
-        self.row_h() + 1. + QUICK_BELOW
+        self.row_h() + 1. + self.m.sep_space
     }
 
     fn button_h(self) -> f32 {
-        if self.named { 54. } else { 32. }
+        if self.named { NAMED_BUTTONS.button_h } else { self.m.quick_button_h }
     }
 
     /// Between the buttons.
     fn gap(self) -> f32 {
-        if self.named { 2. } else { 4. }
+        if self.named { NAMED_BUTTONS.gap } else { self.m.quick_gap }
     }
 
     /// From the panel's padding to the first button.
     fn inset(self) -> f32 {
-        if self.named { 0. } else { 4. }
+        if self.named { 0. } else { self.m.quick_inset }
     }
 
     /// The width of each of `n` buttons: they share the width `menu_w` of the panel (named), or
     /// are small squares.
     fn button_w(self, n: usize, menu_w: f32) -> f32 {
         if !self.named {
-            return 36.;
+            return self.m.quick_button_w;
         }
         let n = n.max(1) as f32;
-        (menu_w - 2. * PAD - (n - 1.) * self.gap()) / n
+        (menu_w - 2. * self.m.pad - (n - 1.) * self.gap()) / n
     }
 }
 
@@ -164,10 +172,11 @@ pub struct ContextMenu {
     /// What screen readers call the menu ("File", "Encoding"); context menus have none.
     name: Option<SharedString>,
     quick: Vec<Quick>,
+    /// The sizes of rows, padding and separators (Compact menus, when the menu opened).
+    m: MenuMetrics,
     /// How the buttons on top look (the setting, when the menu opened).
     look: QuickLook,
-    /// The first level's width: `MENU_W`, or more for the names of the buttons on top (see
-    /// `WIDEN_TO_FIT`). Submenus are `MENU_W` wide.
+    /// The first level's width (see `first_level_w`). Submenus are `m.menu_w` wide.
     width: f32,
     items: Vec<Item>,
     /// Where the pointer was, in the window (or under the caret, from the keyboard).
@@ -259,11 +268,13 @@ impl ContextMenu {
                 m.close(window, cx);
             }
         });
-        let look = QuickLook::from_settings(cx);
+        let m = MenuMetrics::get(cx);
+        let look = QuickLook::from_settings(m, cx);
         Self {
             name: None,
+            m,
             look,
-            width: first_level_w(&quick, look, window),
+            width: first_level_w(&quick, &items, look, window),
             quick,
             items,
             pos,
@@ -358,7 +369,7 @@ impl ContextMenu {
 
     /// The width of level `lv`.
     fn w(&self, lv: usize) -> f32 {
-        if lv == 0 { self.width } else { MENU_W }
+        if lv == 0 { self.width } else { self.m.menu_w }
     }
 
     /// The height of the buttons on top of level `lv` (with their line), or 0 where there are none.
@@ -531,7 +542,8 @@ impl ContextMenu {
         let (vw, vh) = (ax + f32::from(area.size.width), ay + f32::from(area.size.height));
         let (edge_x, edge_y) = (ax + EDGE, ay + EDGE);
         let rtl = crate::i18n::rtl();
-        let full0 = level_h(&self.items, self.quick_h(0));
+        let m = self.m;
+        let full0 = level_h(&m, &self.items, self.quick_h(0));
         let w0 = self.width;
         let (x0, y0, h0) = match &self.anchor {
             Some(anchor) => {
@@ -569,16 +581,16 @@ impl ContextMenu {
         if let Some(ix) = self.open
             && let Some(Item::Sub { items, .. }) = self.items.get(ix)
         {
-            let full1 = level_h(items, 0.);
+            let full1 = level_h(&m, items, 0.);
             let h1 = full1.min(vh - edge_y - EDGE);
-            let (right, left) = (x0 + w0 - PAD, x0 - MENU_W + PAD);
+            let (right, left) = (x0 + w0 - m.pad, x0 - m.menu_w + m.pad);
             let mut x1 = if rtl { left } else { right };
-            if x1 + MENU_W > vw - EDGE || x1 < edge_x {
+            if x1 + m.menu_w > vw - EDGE || x1 < edge_x {
                 x1 = if rtl { right } else { left };
             }
             // (beside its row where the first level has scrolled to)
             let scrolled = f32::from(self.scroll[0].offset().y);
-            let mut y1 = y0 + row_top(&self.items, ix, self.quick_h(0)) - PAD + scrolled;
+            let mut y1 = y0 + row_top(&m, &self.items, ix, self.quick_h(0)) - m.pad_top + scrolled;
             if y1 + h1 > vh - EDGE {
                 y1 = (vh - EDGE - h1).max(edge_y);
             }
@@ -591,8 +603,14 @@ impl ContextMenu {
         let look = self.look;
         let w = look.button_w(self.quick.len(), self.width);
         // (the whole row, gaps included: the pointer on it takes the highlight off the rows)
-        let mut row =
-            crate::i18n::row().id("cm-quick-row").h(px(look.row_h())).px(px(look.inset())).gap(px(look.gap())).items_center().on_hover({
+        let mut row = crate::i18n::row()
+            .id("cm-quick-row")
+            .h(px(look.row_h()))
+            .pt(px(look.top()))
+            .px(px(look.inset()))
+            .gap(px(look.gap()))
+            .items_start()
+            .on_hover({
                 let me = me.clone();
                 move |on: &bool, _, cx| {
                     if *on {
@@ -615,7 +633,7 @@ impl ContextMenu {
                     .items_center()
                     .justify_center()
                     .gap(px(6.))
-                    .rounded(px(4.))
+                    .rounded(px(self.m.row_radius))
                     .text_color(if q.enabled { p.text } else { p.text_tertiary })
                     .tooltip(move |window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new(tip.clone()).action(action.as_ref(), Some("Input")).build(window, cx)
@@ -626,7 +644,7 @@ impl ContextMenu {
                             move |_, window, cx| act(window, cx)
                         })
                     })
-                    .child(Icon::new(q.icon).size(px(16.)))
+                    .child(Icon::new(q.icon).size(px(self.m.quick_icon)))
                     // (a long translation is cut short, as in Notepad; the tooltip has it whole)
                     .when(look.named, |d| {
                         d.child(div().max_w_full().px(px(2.)).text_xs().line_height(px(16.)).truncate().child(q.tip.clone()))
@@ -634,14 +652,15 @@ impl ContextMenu {
             );
         }
         // (the line under the buttons runs to the panel's edges)
-        v_flex().child(row).child(div().h(px(1.)).mx(px(-PAD)).bg(p.divider)).child(div().h(px(QUICK_BELOW))).into_any_element()
+        v_flex().child(row).child(div().h(px(1.)).mx(px(-self.m.pad)).bg(p.divider)).child(div().h(px(self.m.sep_space))).into_any_element()
     }
 
     fn render_row(&self, me: &Entity<Self>, via: Option<AnyWindowHandle>, lv: usize, ix: usize, item: &Item, p: &Palette) -> AnyElement {
+        let m = self.m;
         let (label, icon, checked, enabled, hint, note, sub) = match item {
             Item::Separator => {
                 return div()
-                    .h(px(SEP_H))
+                    .h(px(m.sep_h()))
                     .flex_shrink_0()
                     .flex()
                     .items_center()
@@ -651,16 +670,16 @@ impl ContextMenu {
             Item::Label(text) => {
                 // (in line with the rows' labels, on the rows under it)
                 return crate::i18n::row()
-                    .h(px(LABEL_H))
+                    .h(px(m.heading_h))
                     .flex_shrink_0()
-                    .px_3()
-                    .pt(px(4.))
-                    .gap_3()
+                    .px(px(m.row_pad_x))
+                    .pt(px(m.heading_pt))
+                    .gap(px(m.row_gap))
                     .items_center()
-                    .text_xs()
+                    .text_size(px(m.hint_text))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text_secondary)
-                    .child(div().w(px(16.)).flex_shrink_0())
+                    .child(div().w(px(m.row_icon)).flex_shrink_0())
                     .child(text.clone())
                     .into_any_element();
             }
@@ -675,9 +694,9 @@ impl ContextMenu {
         let chevron = if crate::i18n::rtl() { L::ChevronLeft } else { L::ChevronRight };
         div()
             .id(("cm-row", lv * 1000 + ix))
-            .h(px(ROW_H))
+            .h(px(m.row_h))
             .flex_shrink_0()
-            .rounded(px(4.))
+            .rounded(px(m.row_radius))
             .when(highlighted && enabled, |d| d.bg(hover))
             .when(enabled, |d| d.active(move |s| s.bg(pressed)))
             .on_hover({
@@ -695,25 +714,25 @@ impl ContextMenu {
             .child(
                 crate::i18n::row()
                     .h_full()
-                    .px_3()
-                    .gap_3()
-                    .text_sm()
+                    .px(px(m.row_pad_x))
+                    .gap(px(m.row_gap))
+                    .text_size(px(m.label_text))
                     .items_center()
                     .text_color(if enabled { p.text } else { p.text_tertiary })
                     // a tick in place of the icon of an item that is on; rows without an icon
                     // (spelling suggestions, lists) keep the column, so all labels line up
                     .child(
                         div()
-                            .w(px(16.))
+                            .w(px(m.row_icon))
                             .flex_shrink_0()
                             .flex()
                             .items_center()
                             .justify_center()
-                            .children(if checked { Some(L::Check) } else { icon }.map(|i| Icon::new(i).size(px(16.)))),
+                            .children(if checked { Some(L::Check) } else { icon }.map(|i| Icon::new(i).size(px(m.row_icon)))),
                     )
                     .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
-                    .children(hint.or(note).map(|h| div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(h)))
-                    .when(sub, |d| d.child(Icon::new(chevron).size(px(12.)).text_color(p.text_secondary))),
+                    .children(hint.or(note).map(|h| div().flex_shrink_0().text_size(px(m.hint_text)).text_color(p.text_secondary).child(h)))
+                    .when(sub, |d| d.child(Icon::new(chevron).size(px(m.chevron)).text_color(p.text_secondary))),
             )
             .into_any_element()
     }
@@ -731,8 +750,8 @@ impl ContextMenu {
         pair: &[Item; 2],
         p: &Palette,
     ) -> AnyElement {
-        let (hover, pressed) = (p.hover, p.pressed);
-        let mut row = crate::i18n::row().h(px(ROW_H)).flex_shrink_0().gap(px(PAIR_GAP));
+        let (hover, pressed, m) = (p.hover, p.pressed, self.m);
+        let mut row = crate::i18n::row().h(px(m.row_h)).flex_shrink_0().gap(px(PAIR_GAP));
         for (h, item) in pair.iter().enumerate() {
             let Item::Action { label, icon, enabled, hint, .. } = item else { continue };
             let enabled = *enabled;
@@ -743,7 +762,7 @@ impl ContextMenu {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .rounded(px(4.))
+                    .rounded(px(m.row_radius))
                     .when(highlighted && enabled, |d| d.bg(hover))
                     .when(enabled, |d| d.active(move |s| s.bg(pressed)))
                     .on_hover({
@@ -764,22 +783,25 @@ impl ContextMenu {
                     .child(
                         crate::i18n::row()
                             .h_full()
-                            .px_3()
-                            .gap_3()
-                            .text_sm()
+                            .px(px(m.row_pad_x))
+                            .gap(px(m.row_gap))
+                            .text_size(px(m.label_text))
                             .items_center()
                             .text_color(if enabled { p.text } else { p.text_tertiary })
                             .child(
                                 div()
-                                    .w(px(16.))
+                                    .w(px(m.row_icon))
                                     .flex_shrink_0()
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .children(icon.map(|i| Icon::new(i).size(px(16.)))),
+                                    .children(icon.map(|i| Icon::new(i).size(px(m.row_icon)))),
                             )
                             .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label.clone()))
-                            .children(hint.clone().map(|k| div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(k))),
+                            .children(
+                                hint.clone()
+                                    .map(|k| div().flex_shrink_0().text_size(px(m.hint_text)).text_color(p.text_secondary).child(k)),
+                            ),
                     ),
             );
         }
@@ -793,7 +815,7 @@ impl ContextMenu {
         let rows: Vec<AnyElement> = self.level(lv).iter().enumerate().map(|(ix, item)| self.render_row(me, via, lv, ix, item, p)).collect();
         // a level taller than its room scrolls (Language, Encoding), with a scrollbar
         let list: AnyElement = if full > h + 0.5 {
-            let list_h = h - 2. * PAD - self.quick_h(lv) - 2.;
+            let list_h = h - top_room(&self.m, self.quick_h(lv)) - self.m.pad - 2.;
             let handle = self.scroll[lv].clone();
             v_flex()
                 .id(("cm-list", lv))
@@ -806,7 +828,14 @@ impl ContextMenu {
         } else {
             v_flex().children(rows).into_any_element()
         };
-        v_flex().w_full().px(px(PAD)).py(px(PAD)).when(quick, |d| d.child(self.render_quick(me, via, p))).child(list)
+        // (the buttons on top have their own room above them)
+        v_flex()
+            .w_full()
+            .px(px(self.m.pad))
+            .pt(px(if quick { 0. } else { self.m.pad_top }))
+            .pb(px(self.m.pad))
+            .when(quick, |d| d.child(self.render_quick(me, via, p)))
+            .child(list)
     }
 
     /// The menu for screen readers (see the module's notes), in the main window. Its root holds
@@ -842,12 +871,12 @@ impl ContextMenu {
             .iter()
             .enumerate()
             .map(|(i, q)| {
-                let left = PAD + look.inset() + i as f32 * (w + look.gap());
+                let left = self.m.pad + look.inset() + i as f32 * (w + look.gap());
                 let node = div()
                     .id(("cm-a11y-quick", i))
                     .absolute()
                     .left(px(x0 + if rtl { self.width - left - w } else { left }))
-                    .top(px(y0 + PAD + (look.row_h() - look.button_h()) / 2.))
+                    .top(px(y0 + look.top()))
                     .w(px(w))
                     .h(px(look.button_h()))
                     .role(Role::Button)
@@ -887,22 +916,23 @@ impl ContextMenu {
         // (a heading is not reached with the arrows: the first item under it says it)
         let mut heading: Option<SharedString> = None;
         let mut out = Vec::new();
+        let m = self.m;
         for (ix, item) in items.iter().enumerate() {
-            let (left, top) = (at.x + PAD, at.y + row_top(items, ix, self.quick_h(lv)) + scrolled);
+            let (left, top) = (at.x + m.pad, at.y + row_top(&m, items, ix, self.quick_h(lv)) + scrolled);
             let row = div()
                 .id(("cm-a11y-row", ix))
                 .absolute()
                 .left(px(left))
                 .top(px(top))
-                .w(px(self.w(lv) - 2. * PAD))
-                .h(px(ROW_H))
+                .w(px(self.w(lv) - 2. * m.pad))
+                .h(px(item_h(&m, item)))
                 .when(self.hl == Some((lv, ix)), |d| d.aria_active_descendant());
             let row = match item {
                 Item::Separator => continue,
                 Item::Pair(pair) => {
                     // two items, each where its half is drawn
                     let rtl = crate::i18n::rtl();
-                    let w = (self.w(lv) - 2. * PAD - PAIR_GAP) / 2.;
+                    let w = (self.w(lv) - 2. * m.pad - PAIR_GAP) / 2.;
                     for (h, half) in pair.iter().enumerate() {
                         let Item::Action { label, enabled, hint, .. } = half else { continue };
                         pos += 1;
@@ -913,7 +943,7 @@ impl ContextMenu {
                             .left(px(x))
                             .top(px(top))
                             .w(px(w))
-                            .h(px(ROW_H))
+                            .h(px(m.row_h))
                             .when(self.hl == Some((lv, ix)) && self.half == h, |d| d.aria_active_descendant())
                             .role(Role::MenuItem)
                             .aria_label(label.clone())
@@ -997,7 +1027,7 @@ impl ContextMenu {
                                     .absolute()
                                     .left(px(x1 - left))
                                     .top(px(y1 - top))
-                                    .w(px(MENU_W))
+                                    .w(px(m.menu_w))
                                     .h(px(h1))
                                     .role(Role::Menu)
                                     .aria_label(label.clone())
@@ -1031,7 +1061,7 @@ impl Render for ContextMenu {
                     .left(px(x))
                     .top(px(y))
                     .w(px(self.w(lv)))
-                    .rounded(theme::RADIUS)
+                    .rounded(px(self.m.panel_radius))
                     .bg(bg)
                     .border_1()
                     .border_color(p.border)
@@ -1228,48 +1258,81 @@ fn native_popup(window: &Window, backdrop: rp_win::popup::Backdrop, dark: bool) 
     }
 }
 
-/// The width of a menu's first level with these buttons on top: `MENU_W`, unless `WIDEN_TO_FIT`
-/// and a name would be cut short in the UI's language. Then each button gets the width the
-/// longest name needs, and the panel the width of the buttons (at most `MENU_MAX_W`).
-fn first_level_w(quick: &[Quick], look: QuickLook, window: &Window) -> f32 {
-    if !look.named || !WIDEN_TO_FIT || quick.is_empty() {
-        return MENU_W;
-    }
-    // (as `render_quick` draws a name: `text_xs`, 2 px in from each side; a pixel against rounding)
-    let need = quick.iter().map(|q| text_w(&q.tip, rems(0.75), window) + 2. * 2. + 1.).fold(0., f32::max);
-    if need <= look.button_w(quick.len(), MENU_W) {
-        return MENU_W;
+/// The width of a menu's first level with these buttons on top. Without buttons: the menus' width.
+/// Small icon-only buttons: the buttons' width, wider only when a row's text needs it (in the UI's
+/// language), up to the menus' width. Named buttons: the menus' width, unless `WIDEN_TO_FIT` and a
+/// name would be cut short; then each button gets the width the longest name needs, and the panel
+/// the width of the buttons (at most `MENU_MAX_W`).
+fn first_level_w(quick: &[Quick], items: &[Item], look: QuickLook, window: &Window) -> f32 {
+    let m = look.m;
+    if quick.is_empty() {
+        return m.menu_w;
     }
     let n = quick.len() as f32;
-    (2. * PAD + n * need + (n - 1.) * look.gap()).ceil().min(MENU_MAX_W)
+    if !look.named {
+        let buttons = 2. * (m.pad + look.inset()) + n * m.quick_button_w + (n - 1.) * look.gap();
+        let rows = items.iter().map(|i| row_w(&m, i, window)).fold(0., f32::max);
+        return buttons.max(rows.min(m.menu_w)).ceil();
+    }
+    if !WIDEN_TO_FIT {
+        return m.menu_w;
+    }
+    // (as `render_quick` draws a name: `text_xs`, 2 px in from each side; a pixel against rounding)
+    let need = quick.iter().map(|q| text_w(&q.tip, rems(0.75).to_pixels(window.rem_size()), window) + 2. * 2. + 1.).fold(0., f32::max);
+    if need <= look.button_w(quick.len(), m.menu_w) {
+        return m.menu_w;
+    }
+    (2. * m.pad + n * need + (n - 1.) * look.gap()).ceil().min(MENU_MAX_W)
 }
 
-/// How wide `text` is in the menu's font at `size`.
-fn text_w(text: &str, size: Rems, window: &Window) -> f32 {
+/// The width a level needs for this row's text not to be cut short, as `render_row` lays it out:
+/// the panel's padding, the row's padding, the icon's column, the label, the shortcut or note, the
+/// submenu's arrow, with the gaps between them (a pixel to spare against rounding).
+fn row_w(m: &MenuMetrics, item: &Item, window: &Window) -> f32 {
+    let measure = |text: &str, size: f32| text_w(text, px(size), window);
+    let parts = match item {
+        Item::Action { label, hint, note, .. } => {
+            measure(label, m.label_text) + hint.as_ref().or(note.as_ref()).map_or(0., |h| m.row_gap + measure(h, m.hint_text))
+        }
+        Item::Sub { label, .. } => measure(label, m.label_text) + m.row_gap + m.chevron,
+        // (a heading's text is semibold: a little wider than measured)
+        Item::Label(text) => measure(text, m.hint_text) * 1.05,
+        Item::Separator | Item::Pair(_) => return 0.,
+    };
+    2. * (m.pad + m.row_pad_x) + m.row_icon + m.row_gap + parts + 1.
+}
+
+/// How wide `text` is in the menu's font at `px_size`.
+fn text_w(text: &str, px_size: Pixels, window: &Window) -> f32 {
     if text.is_empty() {
         return 0.;
     }
-    let px_size = size.to_pixels(window.rem_size());
     let style = TextStyle { font_family: crate::workspace::ui_font().into(), ..window.text_style() };
     f32::from(window.text_system().layout_line(text, px_size, &[style.to_run(text.len())], None).width)
 }
 
-/// A level's height: its padding, the buttons on top (`quick_h`, 0 without them) and its rows.
-fn level_h(items: &[Item], quick_h: f32) -> f32 {
-    2. * PAD + quick_h + items.iter().map(item_h).sum::<f32>()
+/// The room above a level's first row: the buttons on top (`quick_h`, from the panel's edge;
+/// 0 without them), else the panel's top padding.
+fn top_room(m: &MenuMetrics, quick_h: f32) -> f32 {
+    if quick_h > 0. { quick_h } else { m.pad_top }
 }
 
-fn item_h(item: &Item) -> f32 {
+/// A level's height: the room above its rows (`top_room`), its rows and the padding under them.
+fn level_h(m: &MenuMetrics, items: &[Item], quick_h: f32) -> f32 {
+    top_room(m, quick_h) + items.iter().map(|i| item_h(m, i)).sum::<f32>() + m.pad
+}
+
+fn item_h(m: &MenuMetrics, item: &Item) -> f32 {
     match item {
-        Item::Separator => SEP_H,
-        Item::Label(_) => LABEL_H,
-        _ => ROW_H,
+        Item::Separator => m.sep_h(),
+        Item::Label(_) => m.heading_h,
+        _ => m.row_h,
     }
 }
 
 /// The top of row `ix` from the panel's top.
-fn row_top(items: &[Item], ix: usize, quick_h: f32) -> f32 {
-    PAD + quick_h + items.iter().take(ix).map(item_h).sum::<f32>()
+fn row_top(m: &MenuMetrics, items: &[Item], ix: usize, quick_h: f32) -> f32 {
+    top_room(m, quick_h) + items.iter().take(ix).map(|i| item_h(m, i)).sum::<f32>()
 }
 
 fn selectable(item: &Item) -> bool {
@@ -1281,15 +1344,15 @@ fn selectable(item: &Item) -> bool {
 
 /// Whether an action's name and shortcut fit in half a row (`render_pair`'s layout) of a level
 /// `menu_w` wide without being cut short, measured in the menu's font, in the language the UI is in.
-fn pair_fits(item: &Item, menu_w: f32, window: &Window) -> bool {
+fn pair_fits(item: &Item, m: &MenuMetrics, menu_w: f32, window: &Window) -> bool {
     let Item::Action { label, hint, .. } = item else { return false };
-    let measure = |text: &str, size: Rems| text_w(text, size, window);
-    // (as `render_pair` draws a half: padding 12 each side, the icon 16, 12 between the parts)
-    let half = (menu_w - 2. * PAD - PAIR_GAP) / 2.;
-    let hint_w = hint.as_ref().map_or(0., |h| 12. + measure(h, rems(0.75)));
-    let room = half - 2. * 12. - 16. - 12. - hint_w;
+    let measure = |text: &str, size: f32| text_w(text, px(size), window);
+    // (as `render_pair` draws a half: the padding each side, the icon, the gaps between the parts)
+    let half = (menu_w - 2. * m.pad - PAIR_GAP) / 2.;
+    let hint_w = hint.as_ref().map_or(0., |h| m.row_gap + measure(h, m.hint_text));
+    let room = half - 2. * m.row_pad_x - m.row_icon - m.row_gap - hint_w;
     // (a pixel to spare against rounding)
-    measure(label, rems(0.875)) <= room - 1.
+    measure(label, m.label_text) <= room - 1.
 }
 
 /// The half of a pair that the arrows land on: its first that can be used.
@@ -1422,7 +1485,7 @@ fn open_editor_menu_at(
         quick_button(L::SquareDashedMousePointer, t!("Select all"), Box::new(ed::SelectAll), st.text && !st.all_selected),
         quick_button(L::Trash, t!("Delete"), Box::new(ed::Delete), has_selection),
     ];
-    let look = QuickLook::from_settings(cx);
+    let look = QuickLook::from_settings(MenuMetrics::get(cx), cx);
     if !look.named {
         quick.push(quick_button(L::Undo2, t!("Undo"), Box::new(ed::Undo), true));
         quick.push(quick_button(L::Redo2, t!("Redo"), Box::new(ed::Redo), true));
@@ -1474,8 +1537,8 @@ fn open_editor_menu_at(
             action(t!("Redo"), Some(L::Redo2), "Redo", Box::new(ed::Redo), true),
         );
         // (in the width the menu will have: wider buttons on top leave more room for the pair)
-        let menu_w = first_level_w(&quick, look, window);
-        if pair_fits(&undo, menu_w, window) && pair_fits(&redo, menu_w, window) {
+        let menu_w = first_level_w(&quick, &[], look, window);
+        if pair_fits(&undo, &look.m, menu_w, window) && pair_fits(&redo, &look.m, menu_w, window) {
             items.push(Item::Pair(Box::new([undo, redo])));
         } else {
             items.push(undo);
