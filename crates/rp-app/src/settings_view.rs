@@ -1155,20 +1155,7 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
     // spelling uses the system's dictionaries (rp_win::spell): Windows' own, or Hunspell's on Linux,
     // where there is no Autocorrect (no system list of corrections); NSSpellChecker is still to come
     if rp_win::spell::PORTED {
-        v.extend([
-            section(p, t!("Spelling")),
-            spelling_card(p, s),
-            card_with_notes!(
-                p,
-                L::Quote,
-                t!("Check strings in code"),
-                Some(t!(
-                    "Also underlines misspelled words in the text in quotes in programs and scripts, such as messages. Strings of one word, mostly names and keys, are left out."
-                )),
-                sw("spellstrings", p, s.spell_check_strings, |s, v| s.spell_check_strings = v),
-                spelling_notes(),
-            ),
-        ]);
+        v.extend([section(p, t!("Spelling")), spelling_card(p, s)]);
         if rp_win::spell::AUTOCORRECT {
             v.push(card_with_notes!(
                 p,
@@ -1181,7 +1168,19 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
                 spelling_notes(),
             ));
         }
-        v.push(spell_language_card(p, s));
+        v.extend([
+            spell_language_card(p, s),
+            card_with_notes!(
+                p,
+                L::Quote,
+                t!("Check strings in code"),
+                Some(t!(
+                    "Also underlines misspelled words in the text in quotes in programs and scripts, such as messages. Strings of one word, mostly names and keys, are left out."
+                )),
+                sw("spellstrings", p, s.spell_check_strings, |s, v| s.spell_check_strings = v),
+                spelling_notes(),
+            ),
+        ]);
     }
     v.extend([
         section(p, t!("Typing")),
