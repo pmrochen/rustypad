@@ -96,8 +96,17 @@ pub fn main() {
         let mut rx = single_instance::serve(listener);
         cx.spawn(async move |cx| {
             use futures::StreamExt as _;
-            while let Some(args) = rx.next().await {
-                cx.update(|cx| handle_args(args, cx));
+            while let Some(launch) = rx.next().await {
+                cx.update(|cx| {
+                    // once quitting, a launch is dropped unhandled: it is answered `retry` and
+                    // starts afresh when this process has ended
+                    if single_instance::is_quitting() {
+                        return;
+                    }
+                    let (args, done) = launch.into_parts();
+                    handle_args(args, cx);
+                    done.handled();
+                });
             }
         })
         .detach();
@@ -467,7 +476,7 @@ pub fn open_window(init: WindowInit, cx: &mut App) -> u64 {
             let close = ws.update(cx, |ws, cx| ws.should_close(window, cx));
             if close {
                 // outside the workspace's update: saving the session updates every workspace
-                app::save_session_if_last(cx);
+                app::window_closing(window.window_handle().window_id(), cx);
             }
             close
         });
@@ -552,7 +561,7 @@ pub fn quit_all(cx: &mut App) {
             if let Ok(ws) = root.view().clone().downcast::<Workspace>()
                 && ws.update(cx, |ws, cx| ws.should_close(window, cx))
             {
-                app::save_session_if_last(cx);
+                app::window_closing(window.window_handle().window_id(), cx);
                 window.remove_window();
             }
         });
