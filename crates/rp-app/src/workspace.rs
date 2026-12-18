@@ -1314,7 +1314,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &NewTab, window, cx| this.new_tab(window, cx)))
             .on_action(cx.listener(|this, a: &crate::OpenPath, window, cx| this.open_path(PathBuf::from(&a.0), None, None, window, cx)))
             // deferred: the new window's first tab reads every workspace, this one included
-            .on_action(cx.listener(|_, _: &NewWindow, _, cx| cx.defer(|cx| crate::open_window(WindowInit::Empty, cx))))
+            .on_action(cx.listener(|_, _: &NewWindow, _, cx| {
+                cx.defer(|cx| {
+                    crate::open_window(WindowInit::Empty, cx);
+                })
+            }))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| {
                 if let Some(d) = this.active_doc().cloned() {

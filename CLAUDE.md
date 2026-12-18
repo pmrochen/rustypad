@@ -38,7 +38,7 @@ Notepad and like rustyfiles**.
 | --- | --- |
 | Editor engine | gpui-component's code editor (`EditorState` / `Editor` from gpui-kit); extend it, don't write a new one |
 | Highlighting | syntect + two-face (gpui-kit feature `syntect`), not tree-sitter |
-| GPUI | latest upstream gpui-kit (0.11, gpui-pre 0.3.14), **not** rustyfiles' gpui-pre-windows fork |
+| GPUI | latest upstream gpui-kit (1.0, official `gpui` 0.3.0), **not** rustyfiles' gpui-pre-windows fork. Windows open asynchronously: see "Windows open in a later task" below |
 | UI languages | 21: en, pl-PL, de-DE, fr-FR, es-ES, it-IT, nl-NL, pt-BR, ru-RU, uk-UA, tr-TR, id-ID, vi-VN, th-TH, hi-IN, ja-JP, ko-KR, zh-CN, zh-TW, ar, he-IL (id, nl, vi, th and hi added in December 2026: the languages ibis Office has that rustypad had not) |
 | Replacing Notepad | opt-in, both ways: per-user file associations (HKCU) **and** an IFEO `notepad.exe` redirect (elevated helper); both off by default |
 | rustyfiles companion | same look & settings layout; CLI/single-instance hooks so rustyfiles can use rustypad as its editor; "Open containing folder" opens the folder in rustyfiles when it is installed (`rustyfiles.exe --select <file>`: a new tab, the file selected), else Explorer; same Velopack/update/About setup. No "Match rustyfiles" option: rustypad never reads rustyfiles' settings (removed at the owner's request) |
@@ -219,6 +219,14 @@ a separate single-instance group.
   counts too: anything that walks `app::workspaces(cx)` (saving the session, `next_untitled`)
   must not run inside a workspace's update. With `panic = "abort"` such a panic is a crash that
   Windows takes seconds to tear down, which looks like a slow close rather than a crash.
+- **Windows open in a later task** (gpui 0.3.0): `crate::open_window` returns an id, and the window
+  is made after the call returns. Until then it is in `app::state(cx).opening`: its restored tabs are
+  saved with the session (`collect_session`; a save must never drop their recovery copies), launches
+  and the tray send their files, the Settings request and the activation token there
+  (`crate::Target::Opening`, delivered in `window_ready`), and it counts for placement, "is this the
+  last window" and quitting. The workspace is registered in the same update as it leaves `opening`.
+  A window that fails to open keeps its tabs in the saved session. Never keep a `WindowHandle` or
+  workspace you just asked for: it does not exist yet.
 - **Look**: colours come from `theme::Palette` (rustyfiles' values); radius 8 / 6; cards on
   `p.hover` with `p.border`; Lucide icons via `gpui_kit::assets::IconName` — a new icon must be
   added to `icon_assets!` in `assets.rs` (only listed icons are embedded).
@@ -262,7 +270,9 @@ release build and a start-up check (PORTING.md).
 
 - **Menus as popup windows** (December 2026, PR 15), on upstream GPUI: upstream's
   `WindowKind::PopUp` windows (no native anchored popups on Windows), one per level, made by
-  `ctx_menu::sync_popups` outside the menu's updates (`open_window` draws at once). `rp_win::popup`
+  `ctx_menu::sync_popups` outside the menu's updates. GPUI makes them in a later task: a level on its
+  way counts as present (`Popups::opening`), and one that arrives after its menu closed or moved on is
+  removed at once; closing the menu cancels those still on their way. `rp_win::popup`
   subclasses each to answer `WM_MOUSEACTIVATE` with `MA_NOACTIVATE` (GPUI answers `MA_ACTIVATE`, which
   would take the focus and the active look from the main window), sets small rounded corners and the
   backdrop (GPUI is asked for Mica so it draws a transparent background). The main window keeps the
@@ -320,7 +330,7 @@ release build and a start-up check (PORTING.md).
     AppImage's mount, so that the old version's mount can go (PORTING.md, "Self-update"; rustypad's
     change only). Moving to a newer Velopack means vendoring it again
     with the same changes, keeping `VPK_VERSION` in `release.yml` in step.
-  - `vendor/accesskit_windows` (0.34.0, through gpui-pre-windows 0.3.14), two changes. 1)
+  - `vendor/accesskit_windows` (0.34.0, through `gpui_platform_windows` 0.3.0, which asks for `^0.34`), two changes. 1)
     `keyboard_shortcut` and `access_key` reach UIA's AcceleratorKey and AccessKey properties, which
     0.34 leaves empty (AccessKit issue 867, open and still so on main in December 2026): screen
     readers announce menu items' and buttons' shortcuts from them. 2) `client_top_left` no longer
@@ -332,8 +342,9 @@ release build and a start-up check (PORTING.md).
     condition, so we should fail loudly"), and it is still there in 0.35.3 (2026-12-06) and on
     AccessKit's main. An issue for AccessKit is drafted, not filed yet (December 2026). rustyfiles
     has the same panic (its fork also uses 0.34). The copy goes once AccessKit has released both
-    fixes and GPUI uses them (gpui-pre >= 0.3.15 takes ^0.35.2, so a 0.35.x patch would do); if GPUI
-    moves to another `accesskit_windows` first, vendor that version with the same changes. Dropping
+    fixes and GPUI uses them; if GPUI moves to another `accesskit_windows` first (gpui-pre >= 0.3.15
+    took ^0.35.2, official gpui 0.3.0 still takes ^0.34), vendor that version with the same changes;
+    the same changes apply to 0.35.3 without conflicts (checked December 2026). Dropping
     it with only the panic fixed upstream loses the shortcuts in UIA (screen readers no longer say
     them) unless they go back into the descriptions.
   - `vendor/markdown` (markdown-rs 1.0.0, through gpui-base, the Markdown preview): `EditMap::add`
@@ -347,14 +358,14 @@ release build and a start-up check (PORTING.md).
     `pretty_assertions = "1"` as upstream; run the same against crates.io's `markdown = "=1.0.0"`
     for a baseline. The copy goes once markdown-rs releases a fix (issue 113; PR 197 is the same
     change, PR 233 another) and gpui-base uses that release.
-  - `vendor/gpui-component` (0.11.0, through gpui-kit, the editor): its syntect highlighter
+  - `vendor/gpui-component` (1.0.0, through gpui-kit, the editor; the 0.11.0 change carried over): its syntect highlighter
     (`src/highlighter/syntect_backend.rs`) runs one background parse of a large text at a time, the
     newest text after it, instead of one per pause in typing, which piled up on the background
     threads and held back the Markdown preview (see "Preview timings"). The result of a parse made
     while the text changed is moved by the edits made since, as the old highlights are. The crate's
     unit tests cannot be built from the package (they read files of the gpui-kit repository); the
-    change was checked in the app. The copy goes once gpui-kit releases such a fix (its main was
-    unchanged in December 2026); moving to another gpui-kit means vendoring that version again with
+    change was checked in the app. The copy goes once gpui-kit releases such a fix (1.0.0 still
+    starts a parse per pause, December 2026); moving to another gpui-kit means vendoring that version again with
     the change, or dropping it.
 - Testing the UI on Windows from a script: when the desktop is locked, SendInput and screen capture
   are refused, but UI Automation still works. The app exposes its tree (title-bar Close, menu bar,
@@ -375,8 +386,9 @@ release build and a start-up check (PORTING.md).
   dialog. Check what is said when the focus moves, when a value or state changes, and when a live
   region updates (the find bar's count, the palette's chosen entry, the preview's page, warnings).
 - The rest of the UI and screen readers (checked with a UI Automation client, not yet by ear with
-  Narrator or NVDA): gaps left are in gpui-component. Its `Dialog` does not pass a name to the base
-  dialog (gpui-base's `accessibility_label`), so Go to line is an unnamed dialog (its box is named);
+  Narrator or NVDA): gaps left are in gpui-component. Up to 0.11 its `Dialog` passed no name to the
+  base dialog, so Go to line was an unnamed dialog (its box is named); 1.0 names a dialog by a
+  plain-text `title`, which Go to line has (not checked with a UIA client yet);
   the items of its dropdown menus (Settings' lists) have no Invoke (the keyboard works); a Settings
   list opens for a screen reader by `settings_view::press`, a click where the button is drawn, as
   GPUI does for a Click without a handler. The command palette keeps the keyboard in its box, so the
@@ -389,8 +401,8 @@ release build and a start-up check (PORTING.md).
 - **Linux and macOS ports**: what is done, how Linux ships, what is left to build and to check on
   real machines, and the macOS plan are in PORTING.md.
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
-- Undo and Redo are never grayed out, and Unfold all only when nothing can fold: gpui-base 0.11 keeps
-  its undo history and the folded ranges private (`undo_manager`, `display_map`).
+- Undo and Redo are never grayed out, and Unfold all only when nothing can fold: gpui-base (0.11 and
+  1.0) keeps its undo history and the folded ranges private (`undo_manager`, `display_map`).
 - **Preview timings** (December 2026, Linux sandbox, `--profile fast`, software rendering; a desktop
   is likely faster). Time from a keystroke to the frame that shows it, with the preview off: 2–7 ms.
   - Before: the Markdown view was not virtualised and was laid out in full every frame (35 ms at
@@ -514,7 +526,8 @@ release build and a start-up check (PORTING.md).
   `default.acl`), and Velopack updates (0.1.0 → 0.2.0, and ARM64 0.3.0 → 0.4.0 with the vendored
   Velopack and a delta package). Still to check on a real Windows machine: an x64 update on the
   `win-x64` channel (first possible from 0.4.0 to the next release) and the file associations.
-- **To check on Windows: right-to-left text in the Markdown preview.** With gpui-base 0.11 short
+- **To check on Windows: right-to-left text in the Markdown preview.** With gpui-base 0.11 (not
+  checked again with 1.0) short
   Arabic and Hebrew lines show right-aligned and in the right order (checked on Linux), but a long
   paragraph that wraps breaks up on Linux (GPUI's Linux text backend, as in the editor). Check long
   wrapped Arabic/Hebrew paragraphs, headings, lists, tables and alerts on Windows. If they are wrong
@@ -523,7 +536,7 @@ release build and a start-up check (PORTING.md).
   - **Window material**: Mica, Mica Alt, Acrylic and Solid all show and switch at runtime, active and
     inactive, in the Light and Dark themes. GPUI sets the material's light/dark variant
     (`DWMWA_USE_IMMERSIVE_DARK_MODE`) from Windows' own setting only (`configure_dwm_dark_mode` in
-    gpui-pre-windows), which gave a mid-grey window for the Dark theme on a light Windows.
+    gpui-pre-windows, still in `gpui_platform_windows` 0.3.0), which gave a mid-grey window for the Dark theme on a light Windows.
     `theme::apply` now sets it from the app's palette (`rp_win::system::set_window_dark`), right
     away and again on the next frame, because GPUI sets its own value after the appearance observers
     when Windows' setting changes. Checked: Dark on a light Windows, switching Dark ↔ Light at

@@ -13,7 +13,7 @@ publish = false
 [workspace.dependencies]
 rp-core = { path = "crates/rp-core" }
 rp-win = { path = "crates/rp-win" }
-gpui-kit = { version = "0.11.0", features = ["syntect"] }
+gpui-kit = { version = "1.0.0", features = ["syntect"] }
 anyhow = "1"
 log = "0.4"
 env_logger = "0.11"
@@ -59,6 +59,6 @@ accesskit_windows = { path = "vendor/accesskit_windows" }
 # markdown (markdown-rs) 1.0.0 (through gpui-base, the Markdown preview): parsing a document with many
 # table cells no longer takes quadratic time
 markdown = { path = "vendor/markdown" }
-# gpui-component 0.11.0 (through gpui-kit, the editor): the syntax highlighter of a large text runs one
+# gpui-component 1.0.0 (through gpui-kit, the editor): the syntax highlighter of a large text runs one
 # background parse at a time instead of one per pause in typing
 gpui-component = { path = "vendor/gpui-component" }

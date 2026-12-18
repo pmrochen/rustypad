@@ -1,9 +1,16 @@
 //! App-wide state: the open windows, the session file, reopening closed tabs, and what happens
 //! when the settings change or the last window closes (quit, or stay in the background).
+//!
+//! GPUI makes a window in a later foreground task, not before `open_window` returns. Until then
+//! the window is in `Opening`: what it will show (the restored tabs of a session window) is saved
+//! with the session as if it were open, and files or a Settings request meant for it wait there.
+//! Without that, a session saved meanwhile would lack its tabs and delete their recovery copies.
 
 use std::time::Duration;
 
 use gpui_kit::*;
+use rp_core::cli::OpenRequest;
+use rp_core::encoding::TextEncoding;
 use rp_core::session::{Session, TabSession, WindowSession};
 
 use crate::theme::Palette;
@@ -20,9 +27,82 @@ pub struct AppState {
     /// The palette of the last drawn window (used by code that has no window at hand).
     pub palette: Option<Palette>,
     pub quitting: bool,
+    /// Windows asked for and not made yet.
+    pub opening: Opening,
 }
 
 impl Global for AppState {}
+
+/// A window asked for and not made yet.
+#[derive(Debug, Default)]
+pub struct OpeningWindow {
+    pub id: u64,
+    /// The tabs of a restored session window: saved with the session until the window has them.
+    pub session: Option<WindowSession>,
+    /// Files and the Settings page sent to the window meanwhile (a launch's command line).
+    pub files: Vec<(OpenRequest, Option<TextEncoding>)>,
+    pub settings: bool,
+    /// The activation token of the launch that asked for it (Wayland): used once it is shown.
+    pub token: Option<String>,
+}
+
+/// The windows on their way, and the restored tabs of those that could not be made.
+#[derive(Debug, Default)]
+pub struct Opening {
+    pub windows: Vec<OpeningWindow>,
+    /// Session windows that failed to open: their tabs stay in the saved session (and their
+    /// recovery copies on disk) for the next start.
+    pub failed: Vec<WindowSession>,
+    seq: u64,
+}
+
+impl Opening {
+    /// Records a window about to be asked for; `session`: the tabs it will restore.
+    pub fn begin(&mut self, session: Option<WindowSession>) -> u64 {
+        self.seq += 1;
+        self.windows.push(OpeningWindow { id: self.seq, session, ..Default::default() });
+        self.seq
+    }
+
+    pub fn len(&self) -> usize {
+        self.windows.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.windows.is_empty()
+    }
+
+    pub fn get_mut(&mut self, id: u64) -> Option<&mut OpeningWindow> {
+        self.windows.iter_mut().find(|w| w.id == id)
+    }
+
+    /// The newest window on its way (where a launch's files go when no window is open yet).
+    pub fn last(&self) -> Option<u64> {
+        self.windows.last().map(|w| w.id)
+    }
+
+    /// The window is made (its workspace is registered in the same update): what waits for it.
+    pub fn arrived(&mut self, id: u64) -> Option<OpeningWindow> {
+        let ix = self.windows.iter().position(|w| w.id == id)?;
+        Some(self.windows.remove(ix))
+    }
+
+    /// The window could not be made: its tabs are kept for the saved session.
+    pub fn failed(&mut self, id: u64) -> Option<OpeningWindow> {
+        let mut w = self.arrived(id)?;
+        if let Some(s) = w.session.take().filter(|s| !s.tabs.is_empty()) {
+            self.failed.push(s);
+        }
+        Some(w)
+    }
+
+    /// The session's windows: those open (`open`), then those on their way, then those that failed.
+    pub fn session(&self, open: Vec<WindowSession>, next_id: u64) -> Session {
+        let opening = self.windows.iter().filter_map(|w| w.session.clone());
+        let windows = open.into_iter().chain(opening).chain(self.failed.iter().cloned()).filter(|w| !w.tabs.is_empty()).collect();
+        Session { windows, next_id }
+    }
+}
 
 pub fn state(cx: &mut App) -> &mut AppState {
     if !cx.has_global::<AppState>() {
@@ -84,10 +164,16 @@ pub fn session_dirty(cx: &mut App) {
     .detach();
 }
 
+/// The session: the open windows' tabs, and those of windows still opening or that failed to open.
 pub fn collect_session(cx: &mut App) -> Session {
-    let next_id = state(cx).next_id;
-    let windows: Vec<WindowSession> = workspaces(cx).iter().map(|w| w.read(cx).session(cx)).filter(|w| !w.tabs.is_empty()).collect();
-    Session { windows, next_id }
+    let open: Vec<WindowSession> = workspaces(cx).iter().map(|w| w.read(cx).session(cx)).collect();
+    let s = state(cx);
+    s.opening.session(open, s.next_id)
+}
+
+/// Open windows and windows on their way (placement, "is this the last window").
+pub fn window_count(cx: &mut App) -> usize {
+    workspaces(cx).len() + state(cx).opening.len()
 }
 
 /// Writes the session and every pending recovery copy now (quit, Windows shutting down).
@@ -105,7 +191,7 @@ pub fn save_session_now(cx: &mut App) {
 /// A window is about to close: when it is the last one, its tabs are saved as the session.
 /// Must not be called from inside a workspace's update (it updates every workspace).
 pub fn save_session_if_last(cx: &mut App) {
-    if workspaces(cx).len() <= 1 {
+    if window_count(cx) <= 1 {
         save_session_now(cx);
     }
 }
@@ -181,7 +267,8 @@ pub fn spelling_word(word: String, add: bool, cx: &mut App) {
 
 /// The last window closed: quit, or stay in the notification area.
 pub fn last_window_closed(cx: &mut App) {
-    if state(cx).quitting {
+    // (a window on its way is not closed: it will be there in a moment)
+    if state(cx).quitting || !state(cx).opening.is_empty() {
         return;
     }
     if crate::settings::get(cx).run_in_background && !cfg!(target_os = "macos") {
@@ -196,4 +283,86 @@ pub fn quit(cx: &mut App) {
     crate::settings::save_now(cx);
     rp_win::tray::hide();
     cx.quit();
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use rp_core::cli::OpenRequest;
+    use rp_core::session::{Session, TabSession, WindowSession};
+
+    use super::Opening;
+
+    /// A window of one unsaved tab (its text in `backup/<id>.txt`).
+    fn window(id: u64) -> WindowSession {
+        WindowSession { tabs: vec![TabSession { id, dirty: true, ..Default::default() }], active: 0 }
+    }
+
+    fn ids(s: &Session) -> Vec<u64> {
+        s.windows.iter().flat_map(|w| &w.tabs).map(|t| t.id).collect()
+    }
+
+    /// A folder of its own with `session.json` and the backups of `ids`.
+    fn profile(name: &str, ids: &[u64]) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("rustypad-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let backups = dir.join("backup");
+        std::fs::create_dir_all(&backups).unwrap();
+        for id in ids {
+            std::fs::write(backups.join(format!("{id}.txt")), "unsaved").unwrap();
+        }
+        (dir.join("session.json"), backups)
+    }
+
+    fn has_backup(dir: &Path, id: u64) -> bool {
+        dir.join(format!("{id}.txt")).exists()
+    }
+
+    #[test]
+    fn a_save_while_windows_are_opening_keeps_their_tabs_and_recovery_copies() {
+        let (file, backups) = profile("opening", &[1, 2, 3, 9]);
+        let mut opening = Opening::default();
+        let a = opening.begin(Some(window(2)));
+        let _b = opening.begin(Some(window(3)));
+        // window 1 is open; 2 and 3 are on their way; 9 belongs to no tab
+        let session = opening.session(vec![window(1)], 10);
+        assert_eq!(ids(&session), [1, 2, 3]);
+        session.save_to(&file, &backups).unwrap();
+        assert!(has_backup(&backups, 1) && has_backup(&backups, 2) && has_backup(&backups, 3));
+        assert!(!has_backup(&backups, 9), "a copy no tab refers to still goes");
+        // once a window is made its tabs come from it, counted once
+        opening.arrived(a);
+        assert_eq!(ids(&opening.session(vec![window(1), window(2)], 10)), [1, 2, 3]);
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
+    }
+
+    #[test]
+    fn a_window_that_fails_to_open_keeps_its_tabs_and_recovery_copies() {
+        let (file, backups) = profile("failed", &[4]);
+        let mut opening = Opening::default();
+        let id = opening.begin(Some(window(4)));
+        assert!(opening.failed(id).is_some());
+        assert!(opening.is_empty(), "no longer on its way");
+        let session = opening.session(Vec::new(), 5);
+        assert_eq!(ids(&session), [4]);
+        session.save_to(&file, &backups).unwrap();
+        assert!(has_backup(&backups, 4));
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
+    }
+
+    #[test]
+    fn files_given_at_start_up_wait_for_the_restored_window() {
+        let mut opening = Opening::default();
+        let _first = opening.begin(Some(window(1)));
+        let last = opening.begin(Some(window(2)));
+        // what `open_args` does with no window made yet: the files go to the last restored one
+        let target = opening.last().unwrap();
+        assert_eq!(target, last);
+        let req = OpenRequest { path: "a.txt".into(), line: None, column: None };
+        opening.get_mut(target).unwrap().files.push((req, None));
+        let waiting = opening.arrived(last).unwrap();
+        assert_eq!(waiting.files.len(), 1);
+        assert_eq!(waiting.files[0].0.path, "a.txt");
+    }
 }

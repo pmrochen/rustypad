@@ -90,7 +90,9 @@ pub fn main() {
         actions::bind_keys(cx);
         prompt::bind_keys(cx);
         cx.on_action(|_: &actions::Quit, cx| quit_all(cx));
-        cx.on_action(|_: &actions::NewWindow, cx| open_window(WindowInit::Empty, cx));
+        cx.on_action(|_: &actions::NewWindow, cx| {
+            open_window(WindowInit::Empty, cx);
+        });
         let mut rx = single_instance::serve(listener);
         cx.spawn(async move |cx| {
             use futures::StreamExt as _;
@@ -155,20 +157,27 @@ pub fn apply_layout_direction(cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// Where a launch's files, Settings request or activation went: an open window, or one on its way.
+#[derive(Clone)]
+pub enum Target {
+    Window(WindowHandle<gpui_kit::base::Root>, Entity<Workspace>),
+    Opening(u64),
+}
+
 /// The first start's windows, then the front one brought forward with the launch's activation
 /// token (Wayland). GPUI hands the token to its first window as soon as it is made, which GNOME
-/// ignores for a window not shown yet; `activate_with_token` waits until it is.
+/// ignores for a window not shown yet; `activate` waits until it is.
 fn start(mut args: Args, cx: &mut App) {
     let token = args.activation_token.take();
-    open_start_windows(args, cx);
-    if let Some(token) = token {
-        activate_with_token(0, &token, cx);
+    let target = open_start_windows(args, cx);
+    if let (Some(token), Some(target)) = (token, target) {
+        activate(target, token, cx);
     }
 }
 
 /// The last session (when "Continue where you left off"), with the files from the command line
 /// added to it.
-fn open_start_windows(args: Args, cx: &mut App) {
+fn open_start_windows(args: Args, cx: &mut App) -> Option<Target> {
     let s = settings::get(cx).clone();
     let session = if s.startup == StartupPref::Continue { Session::load() } else { Session::default() };
     {
@@ -178,7 +187,7 @@ fn open_start_windows(args: Args, cx: &mut App) {
     if args.background {
         // started at sign-in: wait in the notification area
         background::went_background(cx);
-        return;
+        return None;
     }
     let enc = args.encoding.as_deref().and_then(rp_core::encoding::TextEncoding::from_label);
     let mut windows = session.windows.into_iter().filter(|w| !w.tabs.is_empty()).peekable();
@@ -190,76 +199,87 @@ fn open_start_windows(args: Args, cx: &mut App) {
         } else {
             WindowInit::Empty
         };
-        open_window(init, cx);
-        return;
+        return Some(Target::Opening(open_window(init, cx)));
     }
+    let mut last = None;
     for ws in windows {
-        open_window(WindowInit::Session(ws), cx);
+        last = Some(Target::Opening(open_window(WindowInit::Session(ws), cx)));
     }
+    // (the restored windows are still on their way: the files wait in the last of them)
     if !args.files.is_empty() || args.settings {
-        handle_args(Args { new_window: false, ..args }, cx);
+        return open_args(Args { new_window: false, ..args }, cx);
     }
+    last
 }
 
 /// A later launch's command line (or the tray's "Open"), then its window brought to the front with
 /// the launch's activation token (Wayland).
 fn handle_args(mut args: Args, cx: &mut App) {
     let token = args.activation_token.take();
-    let before = app::state(cx).windows.len();
-    open_args(args, cx);
-    if let Some(token) = token {
-        activate_with_token(before, &token, cx);
+    let target = open_args(args, cx);
+    if let (Some(token), Some(target)) = (token, target) {
+        activate(target, token, cx);
     }
 }
 
-/// Brings forward the window just opened (when there are more than `before`), else the front one,
-/// with an XDG activation token: on Wayland GPUI's `activate_window` alone only asks for attention.
+/// Brings a window forward with an XDG activation token: on Wayland GPUI's `activate_window` alone
+/// only asks for attention. A window on its way keeps the token until it is made (`window_ready`).
+pub fn activate(target: Target, token: String, cx: &mut App) {
+    match target {
+        Target::Window(handle, _) => {
+            let _ = handle.update(cx, move |_, window, _| rp_win::activation::activate(window, &token));
+        }
+        Target::Opening(id) => {
+            if let Some(w) = app::state(cx).opening.get_mut(id) {
+                w.token = Some(token);
+            }
+        }
+    }
+}
+
 /// A new window is activated once it has drawn twice, so that it is on screen: GNOME ignores the
 /// token for a window that is not shown yet ("not showing, not focusing after all").
-pub fn activate_with_token(before: usize, token: &str, cx: &mut App) {
-    let windows = app::state(cx).windows.clone();
-    let new = windows.len() > before;
-    let target = if new { windows.last().copied() } else { front_workspace(cx).map(|(h, _)| h) };
-    let Some(handle) = target else { return };
-    let token = token.to_string();
+fn activate_new(handle: WindowHandle<gpui_kit::base::Root>, token: String, cx: &mut App) {
     let _ = handle.update(cx, move |_, window, _| {
-        if new {
+        window.on_next_frame(move |window, _| {
             window.on_next_frame(move |window, _| {
-                window.on_next_frame(move |window, _| {
-                    rp_win::activation::activate(window, &token);
-                })
-            });
-        } else {
-            rp_win::activation::activate(window, &token);
-        }
+                rp_win::activation::activate(window, &token);
+            })
+        });
     });
 }
 
-fn open_args(args: Args, cx: &mut App) {
+fn open_args(args: Args, cx: &mut App) -> Option<Target> {
     let enc = args.encoding.as_deref().and_then(rp_core::encoding::TextEncoding::from_label);
-    let target = front_workspace(cx);
+    let target = front_target(cx);
     if args.files.is_empty() {
         if args.settings {
-            match target {
-                Some((handle, ws)) => {
+            return Some(match target {
+                Some(Target::Window(handle, ws)) => {
                     let _ = handle.update(cx, |_, window, cx| {
                         window.activate_window();
                         ws.update(cx, |ws, cx| ws.open_settings(window, cx));
                     });
+                    Target::Window(handle, ws)
                 }
-                None => open_window(WindowInit::Settings, cx),
-            }
-        } else if target.is_none() {
-            open_or_focus(cx);
-        } else {
-            // Notepad: starting it again opens another window
-            open_window(WindowInit::Empty, cx);
+                Some(Target::Opening(id)) => {
+                    if let Some(w) = app::state(cx).opening.get_mut(id) {
+                        w.settings = true;
+                    }
+                    Target::Opening(id)
+                }
+                None => Target::Opening(open_window(WindowInit::Settings, cx)),
+            });
         }
-        return;
+        if target.is_none() {
+            return open_or_focus(cx);
+        }
+        // Notepad: starting it again opens another window
+        return Some(Target::Opening(open_window(WindowInit::Empty, cx)));
     }
     let new_window = args.new_window || settings::get(cx).open_files_in == OpenFilesIn::NewWindow;
-    match target.filter(|_| !new_window) {
-        Some((handle, ws)) => {
+    Some(match target.filter(|_| !new_window) {
+        Some(Target::Window(handle, ws)) => {
             let _ = handle.update(cx, |_, window, cx| {
                 window.activate_window();
                 ws.update(cx, |ws, cx| {
@@ -268,36 +288,82 @@ fn open_args(args: Args, cx: &mut App) {
                     }
                 });
             });
+            Target::Window(handle, ws)
         }
-        None => open_window(WindowInit::Files(args.files, enc), cx),
+        Some(Target::Opening(id)) => {
+            if let Some(w) = app::state(cx).opening.get_mut(id) {
+                w.files.extend(args.files.into_iter().map(|f| (f, enc)));
+            }
+            Target::Opening(id)
+        }
+        None => Target::Opening(open_window(WindowInit::Files(args.files, enc), cx)),
+    })
+}
+
+/// The window to send files to: the active one, else the last opened, else the last on its way.
+fn front_target(cx: &mut App) -> Option<Target> {
+    match front_workspace(cx) {
+        Some((handle, ws)) => Some(Target::Window(handle, ws)),
+        None => app::state(cx).opening.last().map(Target::Opening),
     }
 }
 
-/// The window to send files to: the active one, else the last opened.
+/// The open window to send files to: the active one, else the last opened.
 fn front_workspace(cx: &mut App) -> Option<(WindowHandle<gpui_kit::base::Root>, Entity<Workspace>)> {
     let windows = app::state(cx).windows.clone();
     let active = cx.active_window();
-    let pick =
-        windows.iter().copied().find(|w| active.is_some_and(|a| a.window_id() == w.window_id())).or_else(|| windows.last().copied())?;
+    let open = |w: &WindowHandle<gpui_kit::base::Root>, cx: &App| w.read(cx).is_ok();
+    let pick = windows
+        .iter()
+        .copied()
+        .find(|w| active.is_some_and(|a| a.window_id() == w.window_id()))
+        .or_else(|| windows.iter().rev().copied().find(|w| open(w, cx)))?;
     let ws = pick.read(cx).ok()?.view().clone().downcast::<Workspace>().ok()?;
     Some((pick, ws))
 }
 
-/// The tray's "Open": the front window, or the restored session when there is none.
-pub fn open_or_focus(cx: &mut App) {
-    if let Some((handle, _)) = front_workspace(cx) {
-        let _ = handle.update(cx, |_, window, _| window.activate_window());
-        return;
+/// The tray's "Open": the front window, else one on its way, else the restored session.
+pub fn open_or_focus(cx: &mut App) -> Option<Target> {
+    let front = front_workspace(cx);
+    match open_or_focus_plan(front.is_some(), &app::state(cx).opening) {
+        OpenOrFocus::Focus => {
+            let (handle, ws) = front?;
+            let _ = handle.update(cx, |_, window, _| window.activate_window());
+            return Some(Target::Window(handle, ws));
+        }
+        OpenOrFocus::Wait(id) => return Some(Target::Opening(id)),
+        OpenOrFocus::Restore => {}
     }
     let s = settings::get(cx).clone();
     let session = if s.startup == StartupPref::Continue { Session::load() } else { Session::default() };
-    let mut any = false;
+    // windows that failed to open are in the saved session: they are tried again now, not kept twice
+    app::state(cx).opening.failed.clear();
+    let mut last = None;
     for ws in session.windows.into_iter().filter(|w| !w.tabs.is_empty()) {
-        open_window(WindowInit::Session(ws), cx);
-        any = true;
+        last = Some(open_window(WindowInit::Session(ws), cx));
     }
-    if !any {
-        open_window(WindowInit::Empty, cx);
+    let id = last.unwrap_or_else(|| open_window(WindowInit::Empty, cx));
+    Some(Target::Opening(id))
+}
+
+/// What the tray's "Open" (or a plain launch with no window) does.
+#[derive(Debug, PartialEq)]
+enum OpenOrFocus {
+    /// A window is open: bring it forward.
+    Focus,
+    /// Windows are on their way (a second launch right after the first): the session is being
+    /// restored already, so it is not restored again.
+    Wait(u64),
+    Restore,
+}
+
+fn open_or_focus_plan(window_open: bool, opening: &app::Opening) -> OpenOrFocus {
+    if window_open {
+        OpenOrFocus::Focus
+    } else if let Some(id) = opening.last() {
+        OpenOrFocus::Wait(id)
+    } else {
+        OpenOrFocus::Restore
     }
 }
 
@@ -338,9 +404,13 @@ fn window_icon() -> Option<std::sync::Arc<image::RgbaImage>> {
     .clone()
 }
 
-pub fn open_window(init: WindowInit, cx: &mut App) {
+/// Asks for a window; GPUI makes it in a later task. Returns its id in `app::state(cx).opening`,
+/// where it stays until it is made: its restored tabs count in the session, and files sent to it
+/// meanwhile wait there (`window_ready`).
+pub fn open_window(init: WindowInit, cx: &mut App) -> u64 {
     let s = settings::get(cx).clone();
-    let others = app::state(cx).windows.len();
+    // (windows on their way count, or several opened at once would land on each other)
+    let others = app::window_count(cx);
     let default = Bounds::centered(None, size(px(1100.), px(720.)), cx);
     let bounds = match s.window {
         Some(g) => {
@@ -369,7 +439,12 @@ pub fn open_window(init: WindowInit, cx: &mut App) {
     {
         options.icon = window_icon();
     }
-    let result = gpui_kit::open_window(options, cx, move |window, cx| {
+    let session = match &init {
+        WindowInit::Session(ws) => Some(ws.clone()),
+        _ => None,
+    };
+    let id = app::state(cx).opening.begin(session);
+    let task = gpui_kit::open_window(options, cx, move |window, cx| {
         theme::apply(window, cx);
         let ws = cx.new(|cx| Workspace::new(init, window, cx));
         let weak = ws.downgrade();
@@ -396,20 +471,67 @@ pub fn open_window(init: WindowInit, cx: &mut App) {
             }
             close
         });
-        app::state(cx).workspaces.push(ws.downgrade());
+        // registered in the same update as it leaves `opening`: a session saved at any moment
+        // has its tabs once, never twice and never none
+        let handle = window.window_handle().downcast::<gpui_kit::base::Root>();
+        let st = app::state(cx);
+        st.workspaces.push(ws.downgrade());
+        if let Some(h) = handle {
+            st.windows.push(h);
+        }
+        let waiting = st.opening.arrived(id);
+        if let Some(h) = handle {
+            let ws = ws.clone();
+            // (after this update: the window is not in the app's list of windows yet)
+            cx.defer(move |cx| window_ready(h, ws, waiting, cx));
+        }
         ws
     });
-    match result {
-        Ok((handle, _)) => {
-            if let Some(h) = handle.downcast::<gpui_kit::base::Root>() {
-                app::state(cx).windows.push(h);
-            }
-            rp_win::tray::hide();
-            if settings::get(cx).run_in_background {
-                background::sync(cx);
-            }
+    cx.spawn(async move |cx| {
+        if let Err(e) = task.await {
+            log::error!("opening a window: {e:#}");
+            cx.update(|cx| window_failed(id, cx));
         }
-        Err(e) => log::error!("opening a window: {e}"),
+    })
+    .detach();
+    id
+}
+
+/// A window is made: the tray icon goes, and what was sent to it meanwhile is delivered.
+fn window_ready(handle: WindowHandle<gpui_kit::base::Root>, ws: Entity<Workspace>, waiting: Option<app::OpeningWindow>, cx: &mut App) {
+    rp_win::tray::hide();
+    if settings::get(cx).run_in_background {
+        background::sync(cx);
+    }
+    let Some(w) = waiting else { return };
+    if !w.files.is_empty() || w.settings {
+        let _ = handle.update(cx, |_, window, cx| {
+            window.activate_window();
+            ws.update(cx, |ws, cx| {
+                for (f, enc) in w.files {
+                    ws.open_request(f, enc, window, cx);
+                }
+                if w.settings {
+                    ws.open_settings(window, cx);
+                }
+            });
+        });
+    }
+    if let Some(token) = w.token {
+        activate_new(handle, token, cx);
+    }
+}
+
+/// A window could not be made: its restored tabs stay in the saved session (with their recovery
+/// copies), and with no other window the app does what it does after its last window closed.
+fn window_failed(id: u64, cx: &mut App) {
+    let Some(w) = app::state(cx).opening.failed(id) else { return };
+    if !w.files.is_empty() {
+        log::warn!("{} file(s) sent to a window that could not open were not opened", w.files.len());
+    }
+    app::session_dirty(cx);
+    if app::window_count(cx) == 0 {
+        app::last_window_closed(cx);
     }
 }
 
@@ -421,6 +543,8 @@ pub fn quit_all(cx: &mut App) {
         app::quit(cx);
         return;
     }
+    // (windows still on their way have no unsaved text to ask about: the session keeps their tabs)
+    let opening = !app::state(cx).opening.is_empty();
     let windows = app::state(cx).windows.clone();
     app::state(cx).quitting = false;
     for w in windows {
@@ -434,6 +558,30 @@ pub fn quit_all(cx: &mut App) {
         });
     }
     if cx.windows().is_empty() {
+        if opening {
+            app::save_session_now(cx);
+        }
         app::quit(cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rp_core::session::{TabSession, WindowSession};
+
+    use super::{OpenOrFocus, open_or_focus_plan};
+    use crate::app::Opening;
+
+    #[test]
+    fn two_quick_launches_restore_the_session_once() {
+        let mut opening = Opening::default();
+        // the first launch finds no window: the session is restored
+        assert_eq!(open_or_focus_plan(false, &opening), OpenOrFocus::Restore);
+        let tab = TabSession { id: 1, dirty: true, ..Default::default() };
+        let id = opening.begin(Some(WindowSession { tabs: vec![tab], active: 0 }));
+        // the second comes before the restored window is made: it waits for that window
+        assert_eq!(open_or_focus_plan(false, &opening), OpenOrFocus::Wait(id));
+        opening.arrived(id);
+        assert_eq!(open_or_focus_plan(true, &opening), OpenOrFocus::Focus);
     }
 }

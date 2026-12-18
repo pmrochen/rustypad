@@ -20,6 +20,10 @@
 //! (the menu holds the focus, the row is its active descendant), so Narrator and NVDA read the
 //! rows as the arrows move. The rows drawn are not in the tree, so nothing is there twice.
 //!
+//! GPUI makes a popup window in a later task. A level being opened counts as present
+//! (`Popups::opening`), so that the next draw does not ask for it again; when it arrives it is kept
+//! only if the menu still wants exactly that level, otherwise its window is removed at once.
+//!
 //! The editor still handles the right click itself (it moves the cursor there unless the click is
 //! inside the selection, and keeps the selection painted while the menu has the focus); its own
 //! menu is replaced by an empty one, which it does not show, and `open_editor_menu` opens this one.
@@ -197,7 +201,7 @@ pub struct ContextMenu {
     dark: bool,
     /// The levels are popup windows (see the module's notes).
     popup: bool,
-    popups: Vec<Popup>,
+    popups: Popups<WindowHandle<MenuLevel>>,
     closed: bool,
     _activation: Subscription,
 }
@@ -205,11 +209,86 @@ pub struct ContextMenu {
 impl EventEmitter<DismissEvent> for ContextMenu {}
 
 /// A level's popup window, and what it was made for (a level that changes gets a new window).
-struct Popup {
+struct Popup<H> {
     lv: usize,
     open: Option<usize>,
     bounds: Bounds<Pixels>,
-    handle: WindowHandle<MenuLevel>,
+    handle: H,
+}
+
+/// A level's popup window asked for and not made yet. Dropping it (with its task) cancels it.
+struct OpeningPopup {
+    key: u64,
+    lv: usize,
+    open: Option<usize>,
+    bounds: Bounds<Pixels>,
+    task: Option<Task<()>>,
+}
+
+/// A menu's popup windows, shown and on their way (`H`: the window's handle).
+struct Popups<H> {
+    shown: Vec<Popup<H>>,
+    opening: Vec<OpeningPopup>,
+    seq: u64,
+}
+
+impl<H> Default for Popups<H> {
+    fn default() -> Self {
+        Self { shown: Vec::new(), opening: Vec::new(), seq: 0 }
+    }
+}
+
+impl<H> Popups<H> {
+    /// Level `lv` is shown or on its way.
+    fn has(&self, lv: usize) -> bool {
+        self.shown.iter().any(|p| p.lv == lv) || self.opening.iter().any(|p| p.lv == lv)
+    }
+
+    /// Keeps the windows (shown or on their way) of the levels in `want` (level, open submenu,
+    /// bounds); those on their way that are not wanted are cancelled, the shown ones returned to be
+    /// removed.
+    fn keep(&mut self, want: &[(usize, Option<usize>, Bounds<Pixels>)]) -> Vec<H> {
+        let wanted = |lv, open, bounds| want.iter().any(|w| w.0 == lv && w.1 == open && w.2 == bounds);
+        self.opening.retain(|p| wanted(p.lv, p.open, p.bounds));
+        let (keep, gone) = std::mem::take(&mut self.shown).into_iter().partition(|p| wanted(p.lv, p.open, p.bounds));
+        self.shown = keep;
+        gone.into_iter().map(|p| p.handle).collect()
+    }
+
+    /// Records a level's window about to be asked for; its task is given with `started`.
+    fn begin(&mut self, lv: usize, open: Option<usize>, bounds: Bounds<Pixels>) -> u64 {
+        self.seq += 1;
+        self.opening.push(OpeningPopup { key: self.seq, lv, open, bounds, task: None });
+        self.seq
+    }
+
+    fn started(&mut self, key: u64, task: Task<()>) {
+        match self.opening.iter_mut().find(|p| p.key == key) {
+            Some(p) => p.task = Some(task),
+            // (no longer wanted: cancelled)
+            None => drop(task),
+        }
+    }
+
+    /// A level's window is made. It is kept when it is still on the list (the menu is open and still
+    /// wants that level, in that place); otherwise it is returned, to be removed.
+    fn arrived(&mut self, key: u64, handle: H) -> Option<H> {
+        let Some(ix) = self.opening.iter().position(|p| p.key == key) else { return Some(handle) };
+        let p = self.opening.remove(ix);
+        // (the window is made: its task has only its result left to hand over)
+        if let Some(t) = p.task {
+            t.detach();
+        }
+        self.shown.push(Popup { lv: p.lv, open: p.open, bounds: p.bounds, handle });
+        None
+    }
+
+    /// Everything goes (the menu closes): the windows on their way are cancelled, the shown ones
+    /// returned to be removed.
+    fn clear(&mut self) -> Vec<H> {
+        self.opening.clear();
+        self.shown.drain(..).map(|p| p.handle).collect()
+    }
 }
 
 /// Menus as popup windows: on Windows, unless `RUSTYPAD_POPUP_MENUS=0`; elsewhere only with
@@ -278,7 +357,7 @@ impl ContextMenu {
             display: display.map(|d| d.id()),
             dark: Palette::for_window(window, cx).dark,
             popup,
-            popups: Vec::new(),
+            popups: Popups::default(),
             closed: false,
             _activation: activation,
         }
@@ -293,7 +372,8 @@ impl ContextMenu {
     /// Takes the menu's popup windows away (the menu is closing, or another replaces it).
     pub fn dispose(&mut self, cx: &mut Context<Self>) {
         self.closed = true;
-        let handles: Vec<_> = self.popups.drain(..).map(|p| p.handle).collect();
+        // (also cancels the levels still on their way)
+        let handles = self.popups.clear();
         if !handles.is_empty() {
             // (not from inside this update: a window's removal may reach back here)
             cx.defer(move |cx| {
@@ -1155,20 +1235,16 @@ fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
             .collect();
         (want, m.display, m.dark)
     };
-    let old = me.update(cx, |m, _| std::mem::take(&mut m.popups));
-    let mut keep = Vec::new();
-    for p in old {
-        if want.iter().any(|w| w.0 == p.lv && w.1 == p.open && w.2 == p.bounds) {
-            keep.push(p);
-        } else {
-            let _ = p.handle.update(cx, |_, window, _| window.remove_window());
-        }
+    let gone = me.update(cx, |m, _| m.popups.keep(&want));
+    for h in gone {
+        let _ = h.update(cx, |_, window, _| window.remove_window());
     }
     let (background, backdrop, material) = popup_look(cx);
     for (lv, open, bounds) in want {
-        if keep.iter().any(|p| p.lv == lv) {
+        if me.read(cx).popups.has(lv) {
             continue;
         }
+        let key = me.update(cx, |m, _| m.popups.begin(lv, open, bounds));
         let menu = me.downgrade();
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -1184,26 +1260,33 @@ fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
             window_background: background,
             ..Default::default()
         };
-        let made = cx.open_window(options, |window, cx| {
+        let made = cx.open_window(options, move |window, cx| {
             native_popup(window, backdrop, dark);
-            cx.new(|cx| {
+            let view = cx.new(|cx| {
                 let observe = menu.upgrade().map(|m| cx.observe(&m, |_, _, cx| cx.notify()));
-                MenuLevel { menu, lv, material, _observe: observe }
-            })
+                MenuLevel { menu: menu.clone(), lv, material, _observe: observe }
+            });
+            // kept only if the menu still wants it (it may have closed, or moved on to another
+            // submenu, meanwhile); else removed once it is in place
+            if let Some(handle) = window.window_handle().downcast::<MenuLevel>() {
+                let unwanted = match menu.upgrade() {
+                    Some(m) => m.update(cx, |m, _| m.popups.arrived(key, handle)),
+                    None => Some(handle),
+                };
+                if let Some(h) = unwanted {
+                    cx.defer(move |cx| {
+                        let _ = h.update(cx, |_, window, _| window.remove_window());
+                    });
+                }
+            }
+            view
         });
-        match made {
-            Ok(handle) => keep.push(Popup { lv, open, bounds, handle }),
-            Err(e) => log::warn!("menu popup window: {e:#}"),
-        }
-    }
-    // (closed meanwhile: what was made goes too)
-    let closed = me.read(cx).closed;
-    if closed {
-        for p in keep {
-            let _ = p.handle.update(cx, |_, window, _| window.remove_window());
-        }
-    } else {
-        me.update(cx, |m, _| m.popups = keep);
+        let task = cx.spawn(async move |_| {
+            if let Err(e) = made.await {
+                log::warn!("menu popup window: {e:#}");
+            }
+        });
+        me.update(cx, |m, _| m.popups.started(key, task));
     }
 }
 
@@ -1429,4 +1512,42 @@ pub fn open_editor_menu(doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>, 
         let menu = cx.new(|cx| ContextMenu::new(quick, items, pos, None, restore, window, cx));
         ws.show_context_menu(menu, None, window, cx);
     });
+}
+
+#[cfg(test)]
+mod popup_tests {
+    use gpui_kit::{Bounds, Task, point, px, size};
+
+    use super::Popups;
+
+    fn at(x: f32) -> Bounds<gpui_kit::Pixels> {
+        Bounds::new(point(px(x), px(0.)), size(px(200.), px(300.)))
+    }
+
+    #[test]
+    fn a_popup_that_arrives_after_its_menu_closed_is_removed() {
+        let mut p = Popups::<u32>::default();
+        let key = p.begin(0, None, at(0.));
+        p.started(key, Task::ready(()));
+        assert!(p.has(0), "on its way counts as present: the next draw does not ask again");
+        assert!(p.clear().is_empty());
+        assert_eq!(p.arrived(key, 7), Some(7));
+        assert!(!p.has(0));
+    }
+
+    #[test]
+    fn a_popup_no_longer_wanted_when_it_arrives_is_removed() {
+        let mut p = Popups::<u32>::default();
+        // the submenu of row 2 opens, then the pointer moves on to row 5
+        let old = p.begin(1, Some(2), at(200.));
+        p.started(old, Task::ready(()));
+        assert!(p.keep(&[(0, None, at(0.)), (1, Some(5), at(200.))]).is_empty());
+        assert!(!p.has(1));
+        let new = p.begin(1, Some(5), at(200.));
+        assert_eq!(p.arrived(old, 1), Some(1));
+        assert_eq!(p.arrived(new, 2), None);
+        assert!(p.has(1));
+        // closing removes what is shown
+        assert_eq!(p.keep(&[]), [2]);
+    }
 }
