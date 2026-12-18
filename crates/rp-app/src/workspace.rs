@@ -712,7 +712,7 @@ impl Workspace {
     ///
     /// It does not save the session itself: that updates every workspace, this one included,
     /// and GPUI panics when an entity is updated again from inside its own update. A caller that
-    /// gets `true` saves it once this update has returned (`app::save_session_if_last`).
+    /// gets `true` saves it once this update has returned (`app::window_closing`).
     pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let recover = crate::settings::get(cx).recover_unsaved;
         let last = crate::app::workspaces(cx).len() <= 1;
@@ -776,7 +776,7 @@ impl Workspace {
     fn close_window_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let handle = window.window_handle();
         cx.defer(move |cx| {
-            crate::app::save_session_if_last(cx);
+            crate::app::window_closing(handle.window_id(), cx);
             let _ = handle.update(cx, |_, window, _| window.remove_window());
         });
     }
