@@ -109,7 +109,16 @@ const NOT_PROSE: &[&str] = &[
     "tikzpicture",
 ];
 
-pub(super) fn prose(text: &str, out: &mut Ranges) {
+/// The prose of `text`, which starts at byte `base` of the document.
+pub(super) fn prose(text: &str, base: usize, out: &mut Ranges) {
+    let mut doc = Ranges::default();
+    prose_from_start(text, &mut doc);
+    for r in doc.0 {
+        out.push(base + r.start..base + r.end);
+    }
+}
+
+fn prose_from_start(text: &str, out: &mut Ranges) {
     let b = text.as_bytes();
     let mut from = 0;
     let mut i = 0;

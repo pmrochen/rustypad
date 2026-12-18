@@ -7,11 +7,21 @@ use std::ops::Range;
 use super::{Ranges, code};
 use crate::language;
 
-pub(super) fn prose(text: &str, out: &mut Ranges) {
+/// The prose of `text`, which starts at byte `base` of the document. `strings`: also the strings
+/// of code blocks.
+pub(super) fn prose(text: &str, base: usize, strings: bool, out: &mut Ranges) {
+    let mut doc = Ranges::default();
+    prose_from_start(text, strings, &mut doc);
+    for r in doc.0 {
+        out.push(base + r.start..base + r.end);
+    }
+}
+
+fn prose_from_start(text: &str, strings: bool, out: &mut Ranges) {
     let b = text.as_bytes();
     let mut at = 0;
     if let Some((end, toml)) = front_matter(text) {
-        code::comments_at(&text[..end], 0, if toml { "toml" } else { "yaml" }, out);
+        code::prose(&text[..end], 0, if toml { "toml" } else { "yaml" }, strings, out);
         at = end;
     }
     let mut prose_from = at;
@@ -39,7 +49,7 @@ pub(super) fn prose(text: &str, out: &mut Ranges) {
                 close = (line_end(b, close) + 1).min(b.len());
             }
             if !quoted && let Some(lang) = fence_language(info) {
-                code::comments_at(&text[body..close], body, lang, out);
+                super::prose_at(&text[body..close], body, lang, strings, out);
             }
             at = (line_end(b, close) + 1).min(b.len());
             prose_from = at;
@@ -269,8 +279,9 @@ fn fence_language(info: &str) -> Option<&'static str> {
     if word.is_empty() {
         return None;
     }
+    // (an HTML block's text is prose; Markdown or plain text in a block is an example, not prose)
     let lang = language::by_id(&word)?;
-    (!super::is_prose_language(lang.id)).then_some(lang.id)
+    (lang.id == "html" || !super::is_prose_language(lang.id)).then_some(lang.id)
 }
 
 fn line_end(b: &[u8], from: usize) -> usize {

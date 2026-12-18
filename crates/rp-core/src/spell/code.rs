@@ -1,6 +1,7 @@
-//! The comments of source code, the only part of a program that is checked: identifiers,
-//! keywords and string literals are not prose. Strings are still read, so that a comment marker
-//! inside one (`"http://…"`, `'#'`) is not taken for a comment.
+//! The prose of source code: its comments and its documentation strings (Python's and Julia's
+//! docstrings, GraphQL's descriptions, Elixir's `@doc`, Clojure's and Lisp's), and, when asked for,
+//! the text of its other strings. Identifiers and keywords are never checked. Strings are always
+//! read, so that a comment marker inside one (`"http://…"`, `'#'`) is not taken for a comment.
 //!
 //! Each language's comment syntax is in `syntax`. It is a scanner, not a parser: it knows where a
 //! comment or a string starts and ends, which is all that is needed here.
@@ -30,9 +31,8 @@ struct Syntax {
     char_literals: bool,
     /// `"""` and `'''` are strings that may span lines.
     triple: bool,
-    /// A triple-quoted string first on its line is documentation (Python, Julia, GraphQL), and so
-    /// is one after Elixir's `@doc`: it is checked as a comment.
-    docstrings: bool,
+    /// Which strings are documentation, checked as comments are.
+    docs: Docs,
     /// A quote opens a string only where a value starts (YAML: `title: don't # comment`).
     quote_after_space: bool,
     /// Markers in letters match in any case (Batch's and Visual Basic's `REM`).
@@ -48,7 +48,7 @@ impl Syntax {
             quotes,
             char_literals: false,
             triple: false,
-            docstrings: false,
+            docs: Docs::None,
             quote_after_space: false,
             any_case: false,
         }
@@ -65,11 +65,27 @@ impl Syntax {
         self.triple = true;
         self
     }
-    fn docstrings(mut self) -> Self {
-        self.triple = true;
-        self.docstrings = true;
+    fn docs(mut self, docs: Docs) -> Self {
+        self.docs = docs;
         self
     }
+}
+
+/// Where a language keeps documentation in strings.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Docs {
+    None,
+    /// A string that is a statement of its own (Python, Julia): first on its line, nothing after
+    /// it, and not inside a bracket or an expression that the line before leaves open.
+    Statement,
+    /// A string first on its line (GraphQL's descriptions).
+    LineStart,
+    /// After `@doc`, `@moduledoc` or `@typedoc` (Elixir; also `@doc ~S"""`).
+    Attribute,
+    /// After a definition's name: `(defn name "…"`, `(ns name "…"` (Clojure).
+    Clojure,
+    /// After a function's arguments: `(defun name (args) "…"`, Scheme's `(define (f x) "…"`.
+    Lisp,
 }
 
 const A: At = At::Anywhere;
@@ -107,11 +123,11 @@ fn syntax(id: &str) -> Syntax {
         "hs" => Syntax::new(&[("--", A)], &[("{-", "-}")], DQ).chars().nested(),
         "lua" => Syntax::new(&[("--", A)], &[("--[[", "]]")], DSQ),
         "sql" => Syntax::new(&[("--", A)], C_BLOCK, DSQ),
-        "py" => Syntax::new(hash, &[], DSQ).docstrings(),
-        "jl" => Syntax::new(hash, &[("#=", "=#")], DQ).chars().docstrings().nested(),
+        "py" => Syntax::new(hash, &[], DSQ).triple().docs(Docs::Statement),
+        "jl" => Syntax::new(hash, &[("#=", "=#")], DQ).chars().triple().docs(Docs::Statement).nested(),
         "nim" => Syntax::new(hash, &[("#[", "]#")], DQ).chars().triple().nested(),
-        "graphql" => Syntax::new(hash, &[], DQ).docstrings(),
-        "ex" => Syntax::new(hash, &[], DSQ).docstrings(),
+        "graphql" => Syntax::new(hash, &[], DQ).triple().docs(Docs::LineStart),
+        "ex" => Syntax::new(hash, &[], DSQ).triple().docs(Docs::Attribute),
         "rb" => {
             let mut s = Syntax::new(hash, &[], ALL_QUOTES);
             s.block = vec![("=begin", "=end", L)];
@@ -150,8 +166,8 @@ fn syntax(id: &str) -> Syntax {
         "asm" => Syntax::new(&[(";", A)], &[], DSQ),
         "f90" => Syntax::new(&[("!", A)], &[], DSQ),
         "erl" => Syntax::new(&[("%", A)], &[], DQ),
-        "clj" => Syntax::new(&[(";", A)], &[], DQ),
-        "lisp" => Syntax::new(&[(";", A)], &[("#|", "|#")], DQ).nested(),
+        "clj" => Syntax::new(&[(";", A)], &[], DQ).docs(Docs::Clojure),
+        "lisp" => Syntax::new(&[(";", A)], &[("#|", "|#")], DQ).nested().docs(Docs::Lisp),
         "html" => Syntax::new(&[("//", W)], &[("<!--", "-->"), ("/*", "*/")], b""),
         "xml" => Syntax::new(&[], &[("<!--", "-->")], b""),
         "svelte" | "vue" => Syntax::new(&[("//", W)], &[("<!--", "-->"), ("/*", "*/")], b"\"`"),
@@ -171,13 +187,10 @@ fn syntax(id: &str) -> Syntax {
     }
 }
 
-/// The comments of `text` in language `id`, without their markers.
-pub(super) fn comments(text: &str, id: &str, out: &mut Ranges) {
-    comments_at(text, 0, id, out)
-}
-
-/// The same for a piece of a larger text starting at byte `base` (a code block in Markdown).
-pub(super) fn comments_at(text: &str, base: usize, id: &str, out: &mut Ranges) {
+/// The comments and documentation of `text` in language `id`, without their markers; with
+/// `strings`, also the text of its other strings (`string_text`). `base` is where `text` starts in
+/// the document (a code block in Markdown, a script in HTML).
+pub(super) fn prose(text: &str, base: usize, id: &str, strings: bool, out: &mut Ranges) {
     let s = syntax(id);
     let b = text.as_bytes();
     let matches = |i: usize, marker: &str| {
@@ -221,22 +234,25 @@ pub(super) fn comments_at(text: &str, base: usize, id: &str, out: &mut Ranges) {
         if s.quotes.contains(&c)
             && (!s.quote_after_space || i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b':' | b'[' | b'{' | b',' | b'-'))
         {
-            if s.triple && (c == b'"' || c == b'\'') && b.get(i + 1) == Some(&c) && b.get(i + 2) == Some(&c) {
-                let start = i + 3;
-                let end = find_unescaped(b, start, &[c, c, c]).unwrap_or(b.len());
-                if s.docstrings && is_docstring(&text[line_start(i)..i]) {
-                    out.push(base + start..base + end);
+            let (start, end, after) = if s.triple && (c == b'"' || c == b'\'') && b.get(i + 1) == Some(&c) && b.get(i + 2) == Some(&c) {
+                let end = find_unescaped(b, i + 3, &[c, c, c]).unwrap_or(b.len());
+                (i + 3, end, (end + 3).min(b.len()))
+            } else {
+                // a string ends at its quote or, unclosed, at the end of the line (backquoted
+                // strings, JavaScript's templates and Go's raw strings, may span lines)
+                let mut j = i + 1;
+                while j < b.len() && b[j] != c && (b[j] != b'\n' || c == b'`') {
+                    j += if b[j] == b'\\' { 2 } else { 1 };
                 }
-                i = (end + 3).min(b.len());
-                continue;
+                let end = j.min(b.len());
+                (i + 1, end, (end + 1).min(b.len()))
+            };
+            if is_documentation(s.docs, text, i, after) {
+                out.push(base + start..base + end);
+            } else if strings {
+                string_text(text, start..end, base, out);
             }
-            // a string ends at its quote or, unclosed, at the end of the line (backquoted
-            // strings, JavaScript's templates and Go's raw strings, may span lines)
-            let mut j = i + 1;
-            while j < b.len() && b[j] != c && (b[j] != b'\n' || c == b'`') {
-                j += if b[j] == b'\\' { 2 } else { 1 };
-            }
-            i = (j + 1).min(b.len());
+            i = after;
             continue;
         }
         if c == b'\'' && s.char_literals {
@@ -283,12 +299,124 @@ fn find_unescaped(b: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
     None
 }
 
-/// Whether a triple-quoted string after `before` (its line up to the quotes) is documentation:
-/// first on its line (prefixes such as Python's `r` aside), or after `@doc` and the like.
-fn is_docstring(before: &str) -> bool {
+/// Whether the string whose opening quote is at `quote` and which ends before `after` is
+/// documentation.
+fn is_documentation(docs: Docs, text: &str, quote: usize, after: usize) -> bool {
+    let line_start = text[..quote].rfind('\n').map_or(0, |n| n + 1);
+    let before = &text[line_start..quote];
+    // a prefix such as Python's `r` or `u`
     let letters = before.len() - before.trim_end_matches(|c: char| c.is_ascii_alphabetic()).len();
-    let t = if letters <= 2 { &before[..before.len() - letters] } else { before }.trim();
-    t.is_empty() || ["@doc", "@moduledoc", "@typedoc"].contains(&t)
+    let first_on_line = (if letters <= 2 { &before[..before.len() - letters] } else { before }).trim().is_empty();
+    match docs {
+        Docs::None => false,
+        Docs::LineStart => first_on_line,
+        Docs::Statement => {
+            let rest = text[after..].split('\n').next().unwrap_or("").trim();
+            // the code line before, past blank lines and comments
+            let previous = text[..line_start].lines().rev().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#'));
+            first_on_line
+                && (rest.is_empty() || rest.starts_with('#'))
+                && previous.is_none_or(|l| !l.ends_with(['(', '[', '{', ',', '=', '+', '-', '*', '/', '%', '&', '|', '<', '>', '\\']))
+        }
+        Docs::Attribute => {
+            // `@doc ~S"""` and the like
+            let t = before.trim_end();
+            let t = match t.char_indices().rev().nth(1) {
+                Some((n, '~')) if t[n + 1..].chars().all(|c| c.is_ascii_alphabetic()) => &t[..n],
+                _ => t,
+            };
+            ["@doc", "@moduledoc", "@typedoc"].contains(&t.trim())
+        }
+        Docs::Clojure => {
+            let (head, name) = last_two_tokens(&text[..quote]);
+            ["(defn", "(defn-", "(defmacro", "(defmulti", "(defprotocol", "(ns", "(def"].contains(&head)
+                && !name.starts_with(['(', '[', '"'])
+        }
+        Docs::Lisp => {
+            // the argument list, then the name and the definition's head before it
+            let t = text[..quote].trim_end();
+            let Some(args) = t.strip_suffix(')').and_then(|_| list_start(t)) else { return false };
+            let rest = t[..args].trim_end();
+            if rest.ends_with("(define") {
+                return true;
+            }
+            let (head, name) = last_two_tokens(rest);
+            ["(defun", "(defmacro", "(defsubst", "(defgeneric", "(cl-defun", "(cl-defmacro"].contains(&head) && !name.starts_with('(')
+        }
+    }
+}
+
+/// The last two words of `text` (split at white space): the one before the last, and the last.
+fn last_two_tokens(text: &str) -> (&str, &str) {
+    let t = text.trim_end();
+    let last_start = t.rfind(char::is_whitespace).map_or(0, |n| n + 1);
+    let rest = t[..last_start].trim_end();
+    let head_start = rest.rfind(char::is_whitespace).map_or(0, |n| n + 1);
+    (&rest[head_start..], &t[last_start..])
+}
+
+/// Where the list that `text` ends with (its last `)`) opens.
+fn list_start(text: &str) -> Option<usize> {
+    let mut depth = 0;
+    for (i, c) in text.char_indices().rev() {
+        match c {
+            ')' => depth += 1,
+            '(' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The text of a string literal at `span` (between its quotes), for the setting that checks
+/// strings: only a string of two words or more, which is likely a message (one word is more often
+/// a name, a key or a format), and without its escapes (`\n`), placeholders (`{name}`, `${x}`,
+/// `#{x}`, `$name`) and `printf` specifiers (`%s`, `%-5.2f`).
+fn string_text(text: &str, span: std::ops::Range<usize>, base: usize, out: &mut Ranges) {
+    let words = text[span.clone()].split_whitespace().filter(|w| w.chars().any(char::is_alphabetic)).count();
+    if words < 2 {
+        return;
+    }
+    let b = text.as_bytes();
+    let end = span.end;
+    let mut from = span.start;
+    let mut i = span.start;
+    while i < end {
+        let next = |n: usize| b.get(i + n).copied().filter(|_| i + n < end);
+        let stop = match b[i] {
+            b'\\' => Some((i + 1 + text[i + 1..].chars().next().map_or(0, char::len_utf8)).min(end)),
+            // `{{x}}`: a template's expression, or braces written double around a word
+            b'{' if next(1) == Some(b'{') => Some(text[i..end].find("}}").map_or(i + 2, |n| i + n + 2)),
+            b'{' => b[i..end].iter().position(|&c| c == b'}').map(|n| i + n + 1),
+            b'$' | b'#' if next(1) == Some(b'{') => b[i..end].iter().position(|&c| c == b'}').map(|n| i + n + 1),
+            b'$' if next(1).is_some_and(|c| c.is_ascii_alphabetic() || c == b'_') => {
+                Some(i + 1 + b[i + 1..end].iter().take_while(|c| c.is_ascii_alphanumeric() || **c == b'_').count())
+            }
+            b'%' => {
+                let spec = b[i + 1..end].iter().take_while(|c| matches!(c, b'-' | b'+' | b' ' | b'#' | b'0'..=b'9' | b'.')).count();
+                match next(1 + spec) {
+                    Some(b'%') if spec == 0 => Some(i + 2),
+                    Some(c) if c.is_ascii_alphabetic() && !next(2 + spec).is_some_and(|c| c.is_ascii_alphabetic()) => Some(i + 2 + spec),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        match stop {
+            Some(stop) => {
+                out.push(base + from..base + i);
+                from = stop;
+                i = stop;
+            }
+            None => i += text[i..].chars().next().map_or(1, char::len_utf8),
+        }
+    }
+    out.push(base + from..base + end);
 }
 
 /// How many bytes a `'` at `i` takes: a whole character literal (`'x'`, `'\n'`, `'\u{1F600}'`),

@@ -1155,7 +1155,20 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
     // spelling uses the system's dictionaries (rp_win::spell): Windows' own, or Hunspell's on Linux,
     // where there is no Autocorrect (no system list of corrections); NSSpellChecker is still to come
     if rp_win::spell::PORTED {
-        v.extend([section(p, t!("Spelling")), spelling_card(p, s)]);
+        v.extend([
+            section(p, t!("Spelling")),
+            spelling_card(p, s),
+            card_with_notes!(
+                p,
+                L::Quote,
+                t!("Check strings in code"),
+                Some(t!(
+                    "Also underlines misspelled words in the text in quotes in programs and scripts, such as messages. Strings of one word, mostly names and keys, are left out."
+                )),
+                sw("spellstrings", p, s.spell_check_strings, |s, v| s.spell_check_strings = v),
+                spelling_notes(),
+            ),
+        ]);
         if rp_win::spell::AUTOCORRECT {
             v.push(card_with_notes!(
                 p,
@@ -1245,11 +1258,11 @@ fn spelling_card(p: &Palette, s: &Settings) -> Row {
         t!("Spell checking"),
         Some(if cfg!(windows) {
             t!(
-                "Underlines misspelled words with Windows' own dictionaries, the ones Notepad uses. In code, only comments are checked. Right-click a word for suggestions."
+                "Underlines misspelled words with Windows' own dictionaries, the ones Notepad uses. In code, comments and documentation are checked. Right-click a word for suggestions."
             )
         } else {
             t!(
-                "Underlines misspelled words with the Hunspell dictionaries installed on the system, the ones LibreOffice and GNOME's apps use. In code, only comments are checked. Right-click a word for suggestions."
+                "Underlines misspelled words with the Hunspell dictionaries installed on the system, the ones LibreOffice and GNOME's apps use. In code, comments and documentation are checked. Right-click a word for suggestions."
             )
         }),
         sw("spellcheck", p, s.spell_check, |s, v| s.spell_check = v),

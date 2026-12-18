@@ -311,7 +311,7 @@ impl Document {
 
     pub fn set_language(&mut self, id: String, forced: bool, cx: &mut Context<Self>) {
         self.language_forced = forced;
-        // another language has other comments to check
+        // another language has other prose to check
         let changed = self.language != id;
         self.language = id;
         if changed {
@@ -476,6 +476,7 @@ impl Document {
             return;
         }
         let setting = s.spell_language.clone();
+        let strings = s.spell_check_strings;
         let serial = self.edit_serial;
         self.spell_job = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(500)).await;
@@ -492,7 +493,7 @@ impl Document {
                     let Some(lang) = crate::spelling::resolve(&setting, ui) else { return (None, text, Vec::new()) };
                     let started = std::time::Instant::now();
                     let mut out = Vec::new();
-                    let ranges = rp_core::spell::prose_ranges(&text, &language);
+                    let ranges = rp_core::spell::prose_ranges(&text, &language, strings);
                     for issue in rp_win::spell::check_ranges(&lang, &text, &ranges, with_check) {
                         if !rp_core::spell::ignorable(&text, &issue.range) {
                             out.push((issue.range, with_check.then_some(issue.suggestions)));
@@ -615,7 +616,7 @@ impl Document {
             let rope = self.editor.read(cx).text();
             let from = if cursor <= rp_core::spell::MAX_BYTES { 0 } else { line_start };
             let head = rope.slice(from..cursor.min(rope.len())).to_string();
-            rp_core::spell::is_prose_at(&head, &self.language, line_start - from + word_range.start)
+            rp_core::spell::is_prose_at(&head, &self.language, line_start - from + word_range.start, s.spell_check_strings)
         };
         if !in_prose {
             return;
