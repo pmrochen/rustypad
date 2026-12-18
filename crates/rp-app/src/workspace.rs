@@ -133,6 +133,10 @@ pub struct Workspace {
     context_menu_dismiss: Option<Subscription>,
     /// The last time each document was checked for outside changes.
     disk_prompt_open: bool,
+    /// Files being read to open as tabs (`open_path`), with their tabs' ids. They are in the
+    /// session meanwhile: a file opened just before the window closes (rustypad launched with it,
+    /// then the window closed at once) comes back with the others instead of being dropped.
+    opening: Vec<(u64, PathBuf)>,
     _subs: Vec<Subscription>,
 }
 
@@ -184,6 +188,7 @@ impl Workspace {
             context_menu: None,
             context_menu_dismiss: None,
             disk_prompt_open: false,
+            opening: Vec::new(),
             _subs: subs,
         };
         match init {
@@ -441,30 +446,51 @@ impl Workspace {
             self.replace_or_insert(doc, window, cx);
             return;
         }
+        // already being read (launched twice at once): one tab
+        if self.opening.iter().any(|(_, p)| *p == path) {
+            return;
+        }
+        let id = crate::app::take_id(cx);
+        self.opening.push((id, path.clone()));
         let read_path = path.clone();
         cx.spawn_in(window, async move |this, cx| {
             let loaded = cx.background_spawn(async move { document::read_file(&read_path, enc) }).await;
-            let _ = this.update_in(cx, |this, window, cx| match loaded {
-                Ok(loaded) => {
-                    let id = crate::app::take_id(cx);
-                    let doc = this.make_doc(id, 0, window, cx);
-                    doc.update(cx, |d, cx| {
-                        d.load(path.clone(), loaded, window, cx);
-                        if let Some((l, c)) = at {
-                            d.go_to(l, c, window, cx);
-                        }
-                    });
-                    crate::settings::update_quiet(cx, |s| s.note_recent(&path.display().to_string()));
-                    this.replace_or_insert(doc, window, cx);
-                }
-                Err(e) => this.error(
-                    &crate::i18n::tf("Couldn't open {name}: {error}", &[("name", &path.display().to_string()), ("error", &e)]),
-                    window,
-                    cx,
-                ),
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.opening.retain(|(i, _)| *i != id);
+                this.opened(id, path, at, loaded, window, cx);
             });
         })
         .detach();
+    }
+
+    /// A file read by `open_path`: its tab, or why it could not be opened.
+    fn opened(
+        &mut self,
+        id: u64,
+        path: PathBuf,
+        at: Option<(u32, u32)>,
+        loaded: Result<document::Loaded, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match loaded {
+            Ok(loaded) => {
+                let doc = self.make_doc(id, 0, window, cx);
+                doc.update(cx, |d, cx| {
+                    d.load(path.clone(), loaded, window, cx);
+                    if let Some((l, c)) = at {
+                        d.go_to(l, c, window, cx);
+                    }
+                });
+                crate::settings::update_quiet(cx, |s| s.note_recent(&path.display().to_string()));
+                self.replace_or_insert(doc, window, cx);
+            }
+            Err(e) => self.error(
+                &crate::i18n::tf("Couldn't open {name}: {error}", &[("name", &path.display().to_string()), ("error", &e)]),
+                window,
+                cx,
+            ),
+        }
     }
 
     /// A file opened into a window whose only tab is an empty untitled one takes its place.
@@ -532,6 +558,10 @@ impl Workspace {
                 }
                 tabs.push(d.session_entry(cx));
             }
+        }
+        // files still being read open from their paths next time
+        for (id, path) in &self.opening {
+            tabs.push(TabSession { id: *id, path: Some(path.display().to_string()), ..TabSession::default() });
         }
         WindowSession { tabs, active }
     }
