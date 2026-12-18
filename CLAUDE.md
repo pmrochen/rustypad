@@ -511,16 +511,21 @@ release build and a start-up check (PORTING.md).
     could then go, its fix replaced by the new highlighter.
 - Checked on Windows by the owner (December 2026): spell checking (including the underlines of a
   recovered unsaved file after a restart), Autocorrect (with an entry added to the system's
-  `default.acl`; since December 2026 it uses `ComprehensiveCheck` and also fixes common English typos
-  without one: to check again, see below), and Velopack updates (0.1.0 → 0.2.0, and ARM64 0.3.0 → 0.4.0 with the vendored
+  `default.acl`), and Velopack updates (0.1.0 → 0.2.0, and ARM64 0.3.0 → 0.4.0 with the vendored
   Velopack and a delta package). Still to check on a real Windows machine: an x64 update on the
   `win-x64` channel (first possible from 0.4.0 to the next release) and the file associations.
-  Autocorrect with `ComprehensiveCheck` (en-US, Autocorrect on): typing
-  `teh recieve adn becuase thier seperate accross ` should give
+- Autocorrect with `ComprehensiveCheck` and the batched underlines (`check_ranges`), checked on
+  Windows 11 (build 26300, 18 December 2026; debug build, en-US and pl-PL dictionaries, nothing in
+  `default.acl`), typing with SendInput: `teh recieve adn becuase thier seperate accross ` gives
   `teh receive adn because their separate across `, as Notepad does; one Ctrl+Z after a correction
-  brings the typed word back; "Recieve" becomes "Receive"; in pl-PL "wogóle " still becomes
-  "w ogóle "; fast typing does not queue up (about 4 ms a word on the spell thread). The Windows-only
-  test `windows_corrects_what_it_is_sure_of` (rp-win) runs where an en-US dictionary is installed.
+  brings the typed word back (it is left selected, as the editor's undo selects what it puts back, so
+  the next key replaces it); "Recieve" and "Thier" at the start of a line become "Receive" and
+  "Their" (Windows is sure only of the word in small letters, so `Service::replacement` asks again
+  with a small first letter); in pl-PL "wogóle" becomes "w ogóle" and "Wogóle" "W ogóle"; a
+  paragraph with nine typos typed at 21 to 1,400 characters a second is corrected in order, and is
+  right 0–41 ms after the last key. Underlines: prose and the comments of a Markdown code block and
+  of a .rs file are underlined, a misspelled two-word string only with "Check strings in code" on.
+  The Windows-only test `windows_corrects_what_it_is_sure_of` (rp-win) passes with en-US installed.
 - **To check on Windows: right-to-left text in the Markdown preview.** With gpui-base 0.11 short
   Arabic and Hebrew lines show right-aligned and in the right order (checked on Linux), but a long
   paragraph that wraps breaks up on Linux (GPUI's Linux text backend, as in the editor). Check long

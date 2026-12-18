@@ -152,8 +152,21 @@ mod imp {
         /// has three suggestions), as Notepad's Autocorrect does; `Check` gives one only for the
         /// user's list and the dictionary's built-in fixes, none in English. The underlines stay on
         /// `Check`: over a whole document it flags the same words 2.3 times faster.
+        ///
+        /// Windows is sure only of the word in small letters: "Recieve" gets suggestions, not a
+        /// replacement (checked on Windows 11, December 2026). So a capitalised word is asked again
+        /// with a small first letter, and `keep_capital` puts the capital back.
         pub(super) fn replacement(&mut self, lang: &str, word: &str) -> Option<String> {
             let checker = self.checker(lang)?;
+            Self::sure_fix(&checker, word).or_else(|| {
+                let mut chars = word.chars();
+                let first = chars.next().filter(|c| c.is_uppercase())?;
+                Self::sure_fix(&checker, &first.to_lowercase().chain(chars).collect::<String>())
+            })
+        }
+
+        /// `ComprehensiveCheck`'s replacement when it covers the whole of `word`.
+        fn sure_fix(checker: &ISpellChecker, word: &str) -> Option<String> {
             let errors = unsafe { checker.ComprehensiveCheck(&HSTRING::from(word)) }.ok()?;
             let whole = word.encode_utf16().count() as u32;
             loop {
@@ -396,6 +409,10 @@ mod tests {
         assert_eq!(auto_correction("en-US", "recieve").as_deref(), Some("receive"));
         assert_eq!(auto_correction("en-US", "becuase").as_deref(), Some("because"));
         assert_eq!(auto_correction("en-US", "Recieve").as_deref(), Some("Receive"));
+        assert_eq!(auto_correction("en-US", "Thier").as_deref(), Some("Their"));
+        assert_eq!(auto_correction("en-US", "seperate").as_deref(), Some("separate"));
+        assert_eq!(auto_correction("en-US", "accross").as_deref(), Some("across"));
+        assert_eq!(auto_correction("en-US", "adn"), None);
         // several suggestions: no automatic fix
         assert_eq!(auto_correction("en-US", "teh"), None);
         assert_eq!(auto_correction("en-US", "receive"), None);
