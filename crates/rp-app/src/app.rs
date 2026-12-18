@@ -159,6 +159,7 @@ fn apply_settings_change(before: &rp_core::settings::Settings, cx: &mut App) {
         || before.insert_spaces != after.insert_spaces
         || before.detect_indentation != after.detect_indentation
         || before.spell_check != after.spell_check
+        || before.spell_check_strings != after.spell_check_strings
         || before.spell_language != after.spell_language;
     for w in workspaces(cx) {
         w.update(cx, |w, cx| w.settings_changed(editor_changed, cx));

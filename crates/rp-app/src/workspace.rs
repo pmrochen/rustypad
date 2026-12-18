@@ -1058,6 +1058,19 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Shift+F10 or the context-menu key: the editor's right-click menu, at the caret. Only while the
+    /// editor has the keyboard (the command palette gives it back before it runs a command); in the
+    /// find bar, Settings or a question the keys are left to what has the focus.
+    fn editor_menu_from_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.active_doc().cloned().filter(|d| d.read(cx).editor.read(cx).focus_handle(cx).is_focused(window)) else {
+            cx.propagate();
+            return;
+        };
+        let (doc, ws) = (doc.downgrade(), cx.entity().downgrade());
+        // (outside this update: the menu reads the workspace and shows itself in it)
+        window.defer(cx, move |window, cx| crate::ctx_menu::open_editor_menu_at_caret(&doc, &ws, window, cx));
+    }
+
     fn search_web(&mut self, cx: &mut Context<Self>) {
         let Some(d) = self.active_doc() else { return };
         let doc = d.read(cx);
@@ -1446,6 +1459,7 @@ impl Render for Workspace {
                     });
                 })
             }))
+            .on_action(cx.listener(|this, _: &ShowContextMenu, window, cx| this.editor_menu_from_keys(window, cx)))
             .on_action(cx.listener(|this, a: &crate::spelling::ReplaceMisspelling, window, cx| {
                 this.with_doc(window, cx, |d, window, cx| d.replace_misspelling(&a.0, window, cx))
             }))

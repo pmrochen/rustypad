@@ -77,7 +77,7 @@ pub fn current_tag(setting: &str, cx: &mut App) -> Option<String> {
 }
 
 /// The items of the Spelling submenu: Spell checking, Autocorrect where the system has it (Windows),
-/// and at the end the dictionary's language under its heading ("Same as the app" or one of the
+/// Check strings in code, and at the end the dictionary's language under its heading ("Same as the app" or one of the
 /// system's dictionaries). The languages are left out while the dictionaries are still being read.
 pub fn menu_items(s: &rp_core::settings::Settings, cx: &mut App) -> Vec<Item> {
     let toggle = |label: &str, icon: L, on: bool, set: fn(&mut rp_core::settings::Settings, bool)| Item::Action {
@@ -93,6 +93,7 @@ pub fn menu_items(s: &rp_core::settings::Settings, cx: &mut App) -> Vec<Item> {
     if rp_win::spell::AUTOCORRECT {
         items.push(toggle(t!("Autocorrect"), L::WandSparkles, s.auto_correct, |s, v| s.auto_correct = v));
     }
+    items.push(toggle(t!("Check strings in code"), L::Quote, s.spell_check_strings, |s, v| s.spell_check_strings = v));
     if let Some(langs) = loaded_languages(cx).filter(|l| !l.is_empty()) {
         let choice = |label: String, checked: bool, tag: String| Item::Action {
             label: label.into(),
