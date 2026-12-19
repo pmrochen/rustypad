@@ -281,16 +281,58 @@ system dialog…" stays Windows only.
   `rustybuzz` (Arabic joining, ligatures, marks), and glyphs keep the font's own advances, as the
   preview draws them. A ToUnicode map makes the text selectable and searchable; the document's name
   is the PDF's title (shown by viewers, `DisplayDocTitle`); line numbers, header and footer are grey
-  (`0.376`, Windows' `#606060`) in colour, black otherwise. Fonts that have no bold of their own get a
-  stroke when the editor's weight is 600 or more. `subsetter` is built without its variable-font
-  feature (that would bring a second set of font crates, `skrifa`/`write-fonts` of other versions),
-  so a variable font prints its default instance. That matters because Cascadia Mono, in the default
-  font list, is a variable font on Linux (`fonts-cascadia-code`): checked, its Regular prints right
-  and Bold gets the stroke (it looks bold, but is not the font's own Bold design); a light weight
-  prints as Regular. **To do with printing the rendered Markdown preview** (owner's decision,
-  December 2026): turn on `subsetter`'s `variable-fonts` feature then (headings and bold text need
-  real weights), embedding the instance fontconfig names (the upper 16 bits of `FC_INDEX`, dropped in
-  `print/fonts.rs` today) with `subsetter::subset_with_variations`.
+  (`0.376`, Windows' `#606060`) in colour, black otherwise. A font that has no bold of its own (a
+  static Regular found for weight 700, a fallback font without a Bold) gets a stroke when the
+  editor's weight is 600 or more.
+- **Variable fonts** (December 2026). Many Linux systems' monospace fonts are variable: Ubuntu Mono
+  and Ubuntu Sans Mono on Ubuntu 24.04 (`fonts-ubuntu`; Ubuntu Mono is in the default font list),
+  Cascadia Mono (`fonts-cascadia-code`, also in the list), Fedora's Noto Sans CJK
+  (`google-noto-sans-cjk-vf-fonts`, `NotoSansCJK-VF.ttc`, CFF2 outlines, whose default instance is
+  Thin; Zed issue 64123). Such a font is printed at the editor's weight, as CSS does: its `wght`
+  axis is set to the weight, within the axis' range (300 in a font from 400 to 700 prints at 400),
+  for shaping (`rustybuzz::Face::set_variations`), for the glyphs' widths (ttf-parser, which applies
+  HVAR) and for the embedded font, an instance made by `subsetter::subset_with_variations` with its
+  `variable-fonts` feature. A CFF2 font becomes TrueType outlines on the way (PDF has no variable
+  fonts, and `subsetter` cannot write CFF2), embedded as CIDFontType2. At the axis' default the font
+  is embedded as before, hinting and all. An instance is named after its weight
+  (`CascadiaMono-wght700`), and its weight is part of the subset's tag. fontconfig's named instance
+  (the upper 16 bits of `FC_INDEX`) is not needed and still dropped: the weight is set directly,
+  which also covers weights without an instance (550).
+  - *Before*: the default instance was printed at every weight, Bold with a stroke (Cascadia Mono's
+    10 % too heavy, Ubuntu Mono's 8 % too light, letters not of the Bold design), Light as Regular;
+    and a CFF2 font could not be printed at all, at any weight ("Couldn't print: couldn't embed a
+    font: unsupported feature in font"), also when it was only the fallback for some characters, so
+    Chinese and Japanese text could likely not be printed on a stock Fedora.
+  - *Checked* (sandbox, Ubuntu 24.04): Cascadia Mono and Ubuntu Mono at 700 against a static Bold
+    made from each with fontTools' instancer: the same ink (14.75 % against 14.76 %, 14.07 % against
+    14.08 %), 92 and 0 pixels of 297,600 different at 300 dpi, against about 15,000 before; Cascadia
+    Mono at 300 prints light (7.7 % ink against 11.5 % at 400); at 400 the PDF is the same as before.
+    Source Code Pro's variable font (`SourceCodeVF-Upright.otf`, CFF2) and Noto Sans CJK JP's
+    (`NotoSansCJKjp-VF.otf`, CFF2) print at 400 and 700, the text extractable, `qpdf --check` clean. A
+    1 MB text takes as long as before (0.42–0.63 s in this sandbox, either way). Unit tests print the
+    fonts `print/fixtures/make_test_fonts.py` makes (`test-variable.ttf`, `test-variable-cff2.otf`, a
+    bar whose width is the weight's, made with fontTools, nobody else's font) and read the bar's width
+    back from the embedded font at weights 100 to 1000; a static Regular at 700 still gets its stroke.
+  - *Cost*: `subsetter`'s `variable-fonts` feature brings `write-fonts` 0.48 (new), `read-fonts` 0.39
+    and `skrifa` 0.42 (a third version of each beside the ones GPUI uses; `kurbo` and `polycool` were
+    in the build). The release binary (thin LTO, stripped) grows from 49.24 MB to 50.27 MB (+1.03 MB,
+    2.1 %); about 30 s more compile work in release (`write-fonts` 15 s, `read-fonts` 9 s, `skrifa`
+    6 s). Nothing at start-up: the code runs only when printing.
+- **Known issue: the screen shows variable fonts at their default weight** (GPUI's Linux text
+  system, not printing). With Font weight set to 700 in Settings, the editor and the print preview
+  draw Cascadia Mono and Ubuntu Mono at Regular (a font with a Bold file of its own, DejaVu Sans
+  Mono, is drawn bold; checked in the sandbox, December 2026), so the paper (now the real Bold) is
+  bolder than the preview. `gpui_renderer_wgpu` 0.3.0 (`cosmic_text_system.rs`, `load_family` and
+  the fallback lookup) loads every face with `get_font(id, cosmic_text::Weight::NORMAL)`, and fontdb
+  lists a variable file as one face of weight 400; cosmic-text would set the `wght` axis to the weight
+  it is given. Upstream: gpui issue 122 (Zed issue 64123 was closed as its duplicate), fixed by gpui
+  PR 359 ("gpui_renderer_wgpu: Apply requested weight to variable and fallback fonts", merged 12
+  December 2026: the font is loaded at the requested weight, clamped to its `wght` axis; fallback
+  fonts too). Not in a release yet: crates.io has only `gpui_renderer_wgpu` 0.3.0 (December 2026).
+  Updating to the gpui release that has it fixes the screen; check then that the preview and the
+  paper agree (and that a proportional variable font wraps the same: the print layout measures with
+  GPUI's widths, which would be the Regular's until then). On Windows and macOS, gpui 419 and 420
+  track the same for DirectWrite and CoreText (named instances only).
 - **CUPS without libcups** (`rp_win::print::cups`). Printers from `lpstat -e`, the default from
   `lpstat -d`; papers, two-sided printing and colour models from `lpoptions -p NAME -l`, which has the
   user's own defaults (`~/.cups/lpoptions`). The PPD, which CUPS serves at `/printers/NAME.ppd` (the

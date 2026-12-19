@@ -423,6 +423,11 @@ release build and a start-up check (PORTING.md).
   fields are combo boxes (Expand opens their lists, which take the focus), the page shown in the
   preview is a live region. Static text (a card's
   words, About) is heard through the controls' names and descriptions, not as text of its own.
+- **Known issue on Linux: the editor and the print preview draw a variable font at its default
+  weight** (Cascadia Mono and Ubuntu Mono with Font weight 700 look Regular), while printing uses the
+  real weight. GPUI's `gpui_renderer_wgpu` 0.3.0 loads every face at Normal; fixed upstream in gpui
+  PR 359 (issue 122, merged 12 December 2026), not released yet: update GPUI when it is (PORTING.md,
+  "Printing").
 - **Linux and macOS ports**: what is done, how Linux ships, what is left to build and to check on
   real machines, and the macOS plan are in PORTING.md.
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
@@ -488,9 +493,8 @@ release build and a start-up check (PORTING.md).
   CSV/TSV, JSON), printing should be able to print what the preview shows: rendered Markdown
   (headings, lists, tables, code blocks, alerts, pictures), the CSV table, the JSON tree. That needs
   a page layout of the rendered blocks for the print preview and for `rp_win::print`, and a choice
-  in the Print dialog (the text or the preview). On Linux it also means turning on `subsetter`'s
-  `variable-fonts` feature in `rp-win` (owner's decision, December 2026): the PDF embeds only a
-  variable font's default instance today, so bold and other weights need it (PORTING.md, "Printing").
+  in the Print dialog (the text or the preview). On Linux the PDF already embeds variable fonts at
+  any weight (`subsetter`'s `variable-fonts`, December 2026; PORTING.md, "Printing").
 - **Possible future enhancements** (not done; ask the owner first):
   - Task-list checkboxes in the Markdown preview that tick `[ ]` / `[x]` in the source (gpui-base's
     `on_task_toggle`), as an edit of the document that Undo can take back.
