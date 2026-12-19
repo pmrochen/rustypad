@@ -64,8 +64,8 @@ unsafe fn file_of(pat: *mut fc::FcPattern) -> Option<FontRef> {
         let path = PathBuf::from(CStr::from_ptr(file as *const _).to_string_lossy().into_owned());
         let mut index = 0;
         fc::FcPatternGetInteger(pat, FC_INDEX.as_ptr(), 0, &mut index);
-        // (the upper bits name a variable font's instance, which the subsetter cannot make: its
-        // default instance is printed)
+        // (the upper bits name a variable font's named instance; pdf.rs sets the weight axis to the
+        // editor's weight itself, which also covers weights without an instance of their own)
         Some(FontRef { path, index: (index & 0xffff) as u32 })
     }
 }

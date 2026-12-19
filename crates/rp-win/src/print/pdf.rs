@@ -10,6 +10,12 @@
 //! layout's own widths are those of the same font). Every glyph is mapped back to its characters
 //! (ToUnicode), so the text can be selected, searched and copied, and the document's name is the
 //! PDF's title.
+//!
+//! A variable font (Ubuntu Mono and Ubuntu Sans Mono on Ubuntu, Cascadia Mono, Fedora's Noto Sans
+//! CJK) is printed at the editor's weight, as CSS does: the weight axis is set to it, within the
+//! axis' range, for shaping, for the glyphs' widths and for the embedded font, which `subsetter`
+//! makes as an instance at that weight (a CFF2 font becomes TrueType outlines on the way; PDF has no
+//! variable fonts). Only a font without a bold of its own gets a stroke to look bold.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::Write as _;
@@ -59,7 +65,11 @@ struct Glyph {
 struct Font {
     data: Vec<u8>,
     index: u32,
+    /// The weight axis' value to print at (a variable font asked for a weight other than its default).
+    wght: Option<f32>,
 }
+
+const WGHT: [u8; 4] = *b"wght";
 
 /// What the document uses of a font.
 #[derive(Default)]
@@ -70,17 +80,38 @@ struct Usage {
 }
 
 fn face(f: &Font) -> Option<rustybuzz::Face<'_>> {
-    rustybuzz::Face::from_slice(&f.data, f.index)
+    let mut face = rustybuzz::Face::from_slice(&f.data, f.index)?;
+    if let Some(w) = f.wght {
+        face.set_variations(&[rustybuzz::Variation { tag: ttf_parser::Tag::from_bytes(&WGHT), value: w }]);
+    }
+    Some(face)
+}
+
+/// The font as ttf-parser reads it at the weight it is printed at (advances follow HVAR / gvar).
+fn ttf(f: &Font) -> anyhow::Result<ttf_parser::Face<'_>> {
+    let mut face = ttf_parser::Face::parse(&f.data, f.index)?;
+    if let Some(w) = f.wght {
+        face.set_variation(ttf_parser::Tag::from_bytes(&WGHT), w);
+    }
+    Ok(face)
 }
 
 fn covers(f: &Font, c: char) -> bool {
     ttf_parser::Face::parse(&f.data, f.index).ok().and_then(|face| face.glyph_index(c)).is_some_and(|g| g.0 != 0)
 }
 
-fn load(r: &FontRef) -> Option<Font> {
+fn load(r: &FontRef, weight: u16) -> Option<Font> {
     let data = std::fs::read(&r.path).ok()?;
-    ttf_parser::Face::parse(&data, r.index).ok()?;
-    Some(Font { data, index: r.index })
+    let face = ttf_parser::Face::parse(&data, r.index).ok()?;
+    // the editor's weight within what the font's weight axis allows, as CSS does; at the axis'
+    // default the font is used as it is (`None`), hinting and all
+    let wght = face
+        .variation_axes()
+        .into_iter()
+        .find(|a| a.tag == ttf_parser::Tag::from_bytes(&WGHT) && a.min_value <= a.max_value)
+        .map(|a| ((weight as f32).clamp(a.min_value, a.max_value), a.def_value))
+        .and_then(|(w, default)| (w != default).then_some(w));
+    Some(Font { data, index: r.index, wght })
 }
 
 /// Marks and joiners stay in the font of the character before them (when it has them), so a base
@@ -90,7 +121,7 @@ fn clings(c: char) -> bool {
 }
 
 /// Chooses a font for every character of the sheets: the editor's when it has it, else a fallback.
-fn assign(sheets: &[Vec<Text>], src: &mut dyn Fonts) -> anyhow::Result<(Vec<Font>, HashMap<char, usize>)> {
+fn assign(sheets: &[Vec<Text>], weight: u16, src: &mut dyn Fonts) -> anyhow::Result<(Vec<Font>, HashMap<char, usize>)> {
     let chars: BTreeSet<char> = sheets.iter().flatten().flat_map(|t| t.text.chars()).collect();
     let mut fonts: Vec<Font> = Vec::new();
     let mut refs: Vec<FontRef> = Vec::new();
@@ -99,7 +130,7 @@ fn assign(sheets: &[Vec<Text>], src: &mut dyn Fonts) -> anyhow::Result<(Vec<Font
         return Ok((fonts, of));
     }
     let primary = src.primary().ok_or_else(|| anyhow::anyhow!("no font was found to print with"))?;
-    fonts.push(load(&primary).ok_or_else(|| anyhow::anyhow!("couldn't read the font {}", primary.path.display()))?);
+    fonts.push(load(&primary, weight).ok_or_else(|| anyhow::anyhow!("couldn't read the font {}", primary.path.display()))?);
     refs.push(primary);
     for c in chars {
         if c.is_control() {
@@ -112,7 +143,7 @@ fn assign(sheets: &[Vec<Text>], src: &mut dyn Fonts) -> anyhow::Result<(Vec<Font
         {
             found = match refs.iter().position(|x| *x == r) {
                 Some(i) => covers(&fonts[i], c).then_some(i),
-                None => load(&r).filter(|f| covers(f, c)).map(|f| {
+                None => load(&r, weight).filter(|f| covers(f, c)).map(|f| {
                     fonts.push(f);
                     refs.push(r);
                     fonts.len() - 1
@@ -202,7 +233,7 @@ fn compress(data: &[u8]) -> Vec<u8> {
 
 /// The sheets as a PDF document.
 pub fn write(doc: &Doc, sheets: &[Vec<Text>], src: &mut dyn Fonts) -> anyhow::Result<Vec<u8>> {
-    let (fonts, of) = assign(sheets, src)?;
+    let (fonts, of) = assign(sheets, doc.weight, src)?;
     let mut usage: Vec<Usage> = fonts.iter().map(|_| Usage::default()).collect();
     // each font's glyph widths in thousandths of an em (the PDF's unit), and whether it needs a
     // stroke to look bold
@@ -213,14 +244,16 @@ pub fn write(doc: &Doc, sheets: &[Vec<Text>], src: &mut dyn Fonts) -> anyhow::Re
     let pages_id = next();
     let info_id = next();
     for (i, f) in fonts.iter().enumerate() {
-        let face = ttf_parser::Face::parse(&f.data, f.index)?;
+        let face = ttf(f)?;
         let upem = face.units_per_em() as f32;
         widths.push(
             (0..face.number_of_glyphs())
                 .map(|g| face.glyph_hor_advance(ttf_parser::GlyphId(g)).unwrap_or(0) as f32 * 1000. / upem)
                 .collect::<Vec<f32>>(),
         );
-        fake_bold.push(doc.weight >= 600 && face.weight().to_number() < 600);
+        // a variable font printed at its weight is bold already
+        let drawn = f.wght.unwrap_or(face.weight().to_number() as f32);
+        fake_bold.push(doc.weight >= 600 && drawn < 600.);
         names.push(format!("F{i}"));
     }
     let font_ids: Vec<Ref> = fonts.iter().map(|_| next()).collect();
@@ -339,9 +372,12 @@ pub fn write(doc: &Doc, sheets: &[Vec<Text>], src: &mut dyn Fonts) -> anyhow::Re
 
 /// A Type 0 font of the subset of `f` the pages use (CIDs are the subset's glyph ids).
 fn write_font(pdf: &mut Pdf, next: &mut impl FnMut() -> Ref, id: Ref, n: usize, f: &Font, u: &Usage, widths: &[f32]) -> anyhow::Result<()> {
-    let face = ttf_parser::Face::parse(&f.data, f.index)?;
-    let cff = face.tables().cff.is_some();
-    let subset = subsetter::subset(&f.data, f.index, &u.remap).map_err(|e| anyhow::anyhow!("couldn't embed a font: {e}"))?;
+    let face = ttf(f)?;
+    // an instance at the printed weight; a CFF2 font becomes TrueType outlines on the way
+    let coords: Vec<(subsetter::Tag, f32)> = f.wght.map(|w| (subsetter::Tag::new(&WGHT), w)).into_iter().collect();
+    let subset = subsetter::subset_with_variations(&f.data, f.index, &coords, &u.remap)
+        .map_err(|e| anyhow::anyhow!("couldn't embed a font: {e}"))?;
+    let cff = ttf_parser::RawFace::parse(&subset, 0).ok().and_then(|r| r.table(ttf_parser::Tag::from_bytes(b"CFF "))).is_some();
     let file = if cff {
         // the bare CFF table (CIDFontType0C), which PDF 1.3 readers know
         ttf_parser::RawFace::parse(&subset, 0)
@@ -369,7 +405,16 @@ fn write_font(pdf: &mut Pdf, next: &mut impl FnMut() -> Ref, id: Ref, n: usize, 
     for g in u.remap.remapped_gids() {
         h = (h ^ g as u32).wrapping_mul(16777619);
     }
+    // (an instance is another font: its weight is in the tag and the name, "CascadiaMono-Roman" being
+    // the default instance's name)
+    if let Some(w) = f.wght {
+        h = (h ^ w.to_bits()).wrapping_mul(16777619);
+    }
     let tag: String = (0..6).map(|k| (b'A' + ((h >> (k * 5)) % 26) as u8) as char).collect();
+    let ps = match f.wght {
+        Some(w) => format!("{}-wght{}", ps.split('-').next().unwrap_or(&ps), w.round() as i32),
+        None => ps,
+    };
     let base = format!("{tag}+{ps}");
 
     let (cid_id, desc_id, file_id, cmap_id) = (next(), next(), next(), next());
@@ -411,7 +456,7 @@ fn write_font(pdf: &mut Pdf, next: &mut impl FnMut() -> Ref, id: Ref, n: usize, 
         .ascent(ascent)
         .descent(face.descender() as f32 * k)
         .cap_height(face.capital_height().map_or(ascent, |c| c as f32 * k))
-        .stem_v(10. + 0.244 * (face.weight().to_number() as f32 - 50.));
+        .stem_v(10. + 0.244 * (f.wght.unwrap_or(face.weight().to_number() as f32) - 50.));
     if cff {
         d.font_file3(file_id);
     } else {
@@ -534,9 +579,9 @@ mod tests {
     fn missing_characters_come_from_fallback_fonts() {
         let Some(main) = fonts::find("monospace", 400) else { return };
         let sheets = vec![vec![run("abc 中文 שלום مرحبا", 20.0, 30.0, false)]];
-        let (fonts, of) = assign(&sheets, &mut System("monospace")).unwrap();
+        let (fonts, of) = assign(&sheets, 400, &mut System("monospace")).unwrap();
         // the CJK characters have a font of their own when the editor's lacks them
-        let main_font = load(&main).unwrap();
+        let main_font = load(&main, 400).unwrap();
         if !covers(&main_font, '中') && fonts::fallback("monospace", 400, '中').is_some() {
             assert_ne!(of[&'中'], 0);
         }
@@ -552,12 +597,123 @@ mod tests {
         }
         let text = "ab שלום";
         let sheets = vec![vec![run(text, 0.0, 10.0, false)]];
-        let (fonts, of) = assign(&sheets, &mut System("monospace")).unwrap();
+        let (fonts, of) = assign(&sheets, 400, &mut System("monospace")).unwrap();
         let faces: Vec<rustybuzz::Face> = fonts.iter().map(|f| face(f).unwrap()).collect();
         let glyphs = shape(text, &of, &fonts, &faces);
         let order: String = glyphs.iter().filter_map(|g| g.text.clone()).collect();
         // "ab " left to right, then the Hebrew word from its last letter to its first
         assert_eq!(order, "ab םולש");
         assert!(glyphs.windows(2).all(|w| w[0].x <= w[1].x));
+    }
+
+    /// One font file, and nothing to fall back to.
+    struct File(&'static str);
+
+    impl Fonts for File {
+        fn primary(&mut self) -> Option<FontRef> {
+            Some(FontRef { path: format!("{}/src/print/fixtures/{}", env!("CARGO_MANIFEST_DIR"), self.0).into(), index: 0 })
+        }
+        fn fallback(&mut self, _: char) -> Option<FontRef> {
+            None
+        }
+    }
+
+    /// The PDF's streams, inflated.
+    fn streams(pdf: &[u8]) -> Vec<Vec<u8>> {
+        let mut out = Vec::new();
+        let mut rest = pdf;
+        while let Some(at) = rest.windows(7).position(|w| w == b"stream\n") {
+            let body = &rest[at + 7..];
+            let end = body.windows(9).position(|w| w == b"endstream").unwrap_or(body.len());
+            let mut v = Vec::new();
+            if flate2::read::ZlibDecoder::new(&body[..end]).read_to_end(&mut v).is_ok() {
+                out.push(v);
+            }
+            rest = body.get(end + 9..).unwrap_or_default();
+        }
+        out
+    }
+
+    /// The width of the bar the test fonts draw for "l" (the subset's glyph 1), in the embedded font.
+    fn embedded_stem(pdf: &[u8]) -> f32 {
+        struct Xs(f32, f32);
+        impl ttf_parser::OutlineBuilder for Xs {
+            fn move_to(&mut self, x: f32, _: f32) {
+                (self.0, self.1) = (self.0.min(x), self.1.max(x));
+            }
+            fn line_to(&mut self, x: f32, y: f32) {
+                self.move_to(x, y)
+            }
+            fn quad_to(&mut self, _: f32, _: f32, x: f32, y: f32) {
+                self.move_to(x, y)
+            }
+            fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, x: f32, y: f32) {
+                self.move_to(x, y)
+            }
+            fn close(&mut self) {}
+        }
+        let font = streams(pdf).into_iter().find(|s| ttf_parser::Face::parse(s, 0).is_ok()).expect("an embedded TrueType font");
+        let face = ttf_parser::Face::parse(&font, 0).unwrap();
+        let mut xs = Xs(f32::MAX, f32::MIN);
+        face.outline_glyph(ttf_parser::GlyphId(1), &mut xs).expect("the bar");
+        xs.1 - xs.0
+    }
+
+    fn print_l(font: &'static str, weight: u16) -> Vec<u8> {
+        write(&Doc { weight, ..doc() }, &[vec![run("l l", 20.0, 30.0, false)]], &mut File(font)).unwrap()
+    }
+
+    /// Whether a stroke is drawn around the text to make it look bold (text rendering mode 2).
+    fn stroked(pdf: &[u8]) -> bool {
+        streams(pdf).iter().any(|s| String::from_utf8_lossy(s).lines().any(|l| l.trim() == "2 Tr"))
+    }
+
+    #[test]
+    fn variable_fonts_print_at_the_editors_weight() {
+        // the bar is 40 units wide at 100, 100 at 400 and 260 at 900: in between, interpolated
+        for (weight, stem) in [(100, 40.0), (300, 80.0), (400, 100.0), (700, 196.0), (900, 260.0), (1000, 260.0)] {
+            let pdf = print_l("test-variable.ttf", weight);
+            assert!((embedded_stem(&pdf) - stem).abs() < 1.0, "weight {weight}: {} instead of {stem}", embedded_stem(&pdf));
+            // its own bold: no stroke drawn around it
+            assert!(!stroked(&pdf), "weight {weight}");
+        }
+        // an instance is named after its weight; the default instance keeps the font's own name
+        assert!(String::from_utf8_lossy(&print_l("test-variable.ttf", 700)).contains("+RustypadTestVariable-wght700"));
+        assert!(String::from_utf8_lossy(&print_l("test-variable.ttf", 400)).contains("+RustypadTestVariable-W400"));
+    }
+
+    #[test]
+    fn cff2_fonts_are_embedded_as_truetype() {
+        // (subsetter cannot write CFF2, and PDF has no variable fonts)
+        for (weight, stem) in [(400, 100.0), (700, 196.0)] {
+            let pdf = print_l("test-variable-cff2.otf", weight);
+            let s = String::from_utf8_lossy(&pdf);
+            assert!(s.contains("/FontFile2") && s.contains("/CIDFontType2"), "weight {weight}");
+            assert!((embedded_stem(&pdf) - stem).abs() < 1.0, "weight {weight}: {}", embedded_stem(&pdf));
+        }
+    }
+
+    #[test]
+    fn a_font_without_a_bold_gets_a_stroke() {
+        // a static font of weight 400 asked for at 700 (fontconfig had no Bold to give)
+        struct Regular(FontRef);
+        impl Fonts for Regular {
+            fn primary(&mut self) -> Option<FontRef> {
+                Some(self.0.clone())
+            }
+            fn fallback(&mut self, _: char) -> Option<FontRef> {
+                None
+            }
+        }
+        let Some(r) = fonts::find("monospace", 400) else { return };
+        let Ok(bytes) = std::fs::read(&r.path) else { return };
+        let Ok(f) = ttf_parser::Face::parse(&bytes, r.index) else { return };
+        if f.variation_axes().into_iter().next().is_some() || f.weight().to_number() >= 600 {
+            eprintln!("no static Regular monospace font here: skipped");
+            return;
+        }
+        let print = |weight| write(&Doc { weight, ..doc() }, &[vec![run("bold?", 20.0, 30.0, false)]], &mut Regular(r.clone())).unwrap();
+        assert!(stroked(&print(700)));
+        assert!(!stroked(&print(400)));
     }
 }
