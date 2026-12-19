@@ -2,8 +2,9 @@
 //! and a tar.gz has no setup either: the applications menu entry (`rustypad.desktop`, which a
 //! Wayland desktop also reads for the window's icon), the icons it names, and through them "Open
 //! with" for text files (`assoc`) and the start at sign-in (`startup`). The entry is written for
-//! an installed copy at every start, so it follows the AppImage when it is moved or updated.
-//! Elsewhere the functions do nothing.
+//! an installed copy at every start, so it follows the AppImage when it is moved or updated. A copy
+//! installed from a .deb or .rpm (`from_package`) has the package's entry and icons in /usr/share;
+//! it writes an entry of its own only for "Open with". Elsewhere the functions do nothing.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -27,7 +28,11 @@ pub fn init(info: Info) {
     #[cfg(all(unix, not(target_os = "macos")))]
     if integrates() {
         let _ = std::thread::Builder::new().name("desktop-entry".into()).spawn(|| {
-            if let Err(e) = imp::write_menu_entry(None) {
+            // a package's own entry is in the menu already: only the user's "Open with" entry, if
+            // there is one, is kept up to date
+            if (!from_package() || imp::current_entry().is_some())
+                && let Err(e) = imp::write_menu_entry(None)
+            {
                 log::warn!("desktop entry: {e}");
             }
             // the start at sign-in names the program too
@@ -63,6 +68,16 @@ pub fn integrates() -> bool {
             Ok("0") => false,
             _ => std::env::var_os("APPIMAGE").is_some() || !cfg!(debug_assertions),
         }
+}
+
+/// Whether this copy was installed by the system's package manager (a .deb or .rpm, which put
+/// the binary in /usr/bin). The package brings the menu entry (without the MIME types: "Open with"
+/// stays opt-in) and the icons, and takes them away when it is removed; the app neither updates
+/// nor removes such a copy.
+pub fn from_package() -> bool {
+    cfg!(all(unix, not(target_os = "macos")))
+        && std::env::var_os("APPIMAGE").is_none()
+        && std::env::current_exe().is_ok_and(|exe| exe.starts_with("/usr/"))
 }
 
 /// The AppImage this process runs from, if it does: what "Remove rustypad from this computer"
@@ -107,6 +122,22 @@ pub fn remove_appimage() -> anyhow::Result<()> {
     }
 }
 
+/// The menu entry a Linux package installs in /usr/share/applications: the program at `exec`,
+/// without the MIME types. The release makes it with rp-app's `desktop_entry` example.
+pub fn package_menu_entry(info: &Info, exec: &str) -> String {
+    entry_text(info, exec, false)
+}
+
+fn entry_text(info: &Info, exec: &str, mime_types: bool) -> String {
+    rp_core::desktop_entry::menu_entry(&rp_core::desktop_entry::MenuEntry {
+        exec,
+        comment: &info.comment,
+        new_window: &info.new_window,
+        translations: &info.translations,
+        mime_types,
+    })
+}
+
 /// Whether the menu entry lists the text MIME types (rustypad in "Open with").
 pub fn lists_mime_types() -> bool {
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -119,11 +150,12 @@ pub fn lists_mime_types() -> bool {
     }
 }
 
-/// Writes the menu entry with or without the MIME types.
+/// Writes the menu entry with or without the MIME types. A copy from a package removes its entry
+/// instead of listing none, which brings back the package's own.
 pub fn set_mime_types(on: bool) -> anyhow::Result<()> {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        imp::write_menu_entry(Some(on))
+        if !on && from_package() { imp::remove_menu_entry() } else { imp::write_menu_entry(Some(on)) }
     }
     #[cfg(not(all(unix, not(target_os = "macos"))))]
     {
@@ -162,15 +194,13 @@ pub(crate) mod imp {
         let path = entry_path().ok_or_else(|| anyhow::anyhow!("no applications folder"))?;
         let mime = mime_types.unwrap_or_else(lists_mime_types);
         let hicolor = rp_core::paths::hicolor_dir().ok_or_else(|| anyhow::anyhow!("no icons folder"))?;
-        let mut icons = write_if_changed(&hicolor.join("256x256/apps/rustypad.png"), info.icon_png)?;
-        icons |= write_if_changed(&hicolor.join("scalable/apps/rustypad.svg"), info.icon_svg)?;
-        let text = desktop_entry::menu_entry(&desktop_entry::MenuEntry {
-            exec: &exec.to_string_lossy(),
-            comment: &info.comment,
-            new_window: &info.new_window,
-            translations: &info.translations,
-            mime_types: mime,
-        });
+        // a package's icons are in /usr/share/icons already
+        let mut icons = false;
+        if !from_package() {
+            icons |= write_if_changed(&hicolor.join("256x256/apps/rustypad.png"), info.icon_png)?;
+            icons |= write_if_changed(&hicolor.join("scalable/apps/rustypad.svg"), info.icon_svg)?;
+        }
+        let text = entry_text(info, &exec.to_string_lossy(), mime);
         let before = current_entry();
         if write_if_changed(&path, text.as_bytes())? {
             log::info!("desktop entry written: {}", path.display());
@@ -185,6 +215,22 @@ pub(crate) mod imp {
             run_quietly("gtk-update-icon-cache", &["-q".as_ref(), "-t".as_ref(), hicolor.as_os_str()]);
         }
         Ok(())
+    }
+
+    /// Removes the user's entry (a copy from a package: its own entry in /usr/share is used again).
+    pub fn remove_menu_entry() -> anyhow::Result<()> {
+        let path = entry_path().ok_or_else(|| anyhow::anyhow!("no applications folder"))?;
+        match std::fs::remove_file(&path) {
+            Ok(()) => {
+                log::info!("desktop entry removed: {}", path.display());
+                if let Some(dir) = path.parent() {
+                    run_quietly("update-desktop-database", &[dir.as_os_str()]);
+                }
+                Ok(())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// The package id the release gives Velopack (`vpk pack -u rustypad` in release.yml).

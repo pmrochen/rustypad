@@ -25,3 +25,7 @@ rustc-ice-*.txt
 
 # tools/splash3d's three.js (npm install there)
 node_modules/
+
+# the .deb and .rpm made locally (packaging/nfpm.yaml)
+packaging/out/
+/rustypad-linux-*

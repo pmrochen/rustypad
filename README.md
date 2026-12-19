@@ -59,13 +59,22 @@ From 0.8.0, each release's files are scanned on
 GitHub's build provenance: `gh attestation verify <file> --repo pmrochen/rustypad` shows that a file
 was built by this repository's release workflow.
 
-**Linux** (x64 and ARM64; Ubuntu 22.04, Debian 12, Fedora 36 or newer): download
-`rustypad-linux-x64.AppImage` or `rustypad-linux-arm64.AppImage`, make it executable
-(`chmod +x rustypad-linux-x64.AppImage`) and start it. It adds itself to the applications menu and
-updates itself like the Windows version. The `rustypad-linux-<arch>.tar.gz` archives hold the
-program alone, for those who would rather not use an AppImage; they do not update themselves.
+**Linux** (x86_64 and aarch64; Ubuntu 22.04, Debian 12, Fedora 36 or newer). The files are named
+after the architecture, `x86_64` or `aarch64` (up to 0.8.0: `x64` and `arm64`; the .deb and .rpm come
+with the release after 0.8.0):
+
+- `rustypad-linux-x86_64.AppImage`: make it executable (`chmod +x rustypad-linux-x86_64.AppImage`)
+  and start it. It adds itself to the applications menu and updates itself like the Windows version.
+- `rustypad-linux-x86_64.deb` (Debian, Ubuntu, Mint) and `rustypad-linux-x86_64.rpm` (Fedora,
+  openSUSE): install it with the system's package manager, e.g.
+  `sudo apt install ./rustypad-linux-x86_64.deb` or `sudo dnf install ./rustypad-linux-x86_64.rpm`.
+  It does not update itself: install the next release's package over it. Remove it as any other
+  package (`sudo apt remove rustypad`, `sudo dnf remove rustypad`).
+- `rustypad-linux-x86_64.tar.gz`: the program alone, for those who would rather not use an AppImage
+  or a package; it does not update itself.
+
 Spell checking (with the system's Hunspell dictionaries) and printing (CUPS printers and Save to
-PDF) come to Linux with 0.8.0; Autocorrect is Windows only.
+PDF) came to Linux with 0.8.0; Autocorrect is Windows only.
 
 To remove the AppImage, use Settings › Files and saving › Remove rustypad from this computer: it
 deletes the AppImage, its menu entry, Open with, the start at sign-in and downloaded updates, and

@@ -26,21 +26,50 @@ changing platform code.
   `ubuntu-22.04-arm` (GitHub's free ARM runners, for public repositories). Ubuntu 22.04 is the oldest
   base: its glibc 2.35 runs on Ubuntu 22.04+, Debian 12+, Fedora 36+ and current Arch, openSUSE and
   Mint.
-  - `vpk pack -r linux-<arch> -c linux-<arch>` makes `rustypad-linux-<arch>.AppImage` with the update
-    package and feed (`releases.linux-<arch>.json`), with deltas from the previous release
-    (`vpk download`). vpk needs .NET 8 (`actions/setup-dotnet`) and `mksquashfs` (package
-    `squashfs-tools`).
-  - `rustypad-linux-<arch>.tar.gz`: the binary, `rustypad.png`, `rustypad.svg` and the licence.
+  - File names: the release files a person downloads name the architecture as Linux does,
+    `rustypad-linux-x86_64.*` and `rustypad-linux-aarch64.*` (since the release after 0.8.0; up to
+    0.8.0 `x64` and `arm64`). Velopack's channels keep `linux-x64` and `linux-arm64`, and so do the
+    update packages and feeds (`rustypad-<version>-linux-x64-full.nupkg`,
+    `releases.linux-x64.json`): installed AppImages look for those names.
+  - `vpk pack -r linux-<arch> -c linux-<arch>` makes the AppImage with the update package and feed,
+    with deltas from the previous release (`vpk download`). vpk needs .NET 8 (`actions/setup-dotnet`)
+    and `mksquashfs` (package `squashfs-tools`). vpk names the AppImage after the channel
+    (`rustypad-linux-x64.AppImage`); `linux-publish` renames it in the release once vpk has uploaded
+    it (`PATCH releases/assets/<id>`), and the job attests a copy under the release name.
+  - `rustypad-linux-<x86_64|aarch64>.tar.gz`: the binary, `rustypad.png`, `rustypad.svg` and the
+    licence.
+  - `.deb` and `.rpm` (since the release after 0.8.0), made by nfpm from `packaging/nfpm.yaml` through
+    `scripts/linux_packages.sh` (which downloads nfpm, its version and checksums pinned there): `/usr/bin/rustypad`,
+    the menu entry in `/usr/share/applications` (printed by rp-app's `desktop_entry` example: the
+    same text and translations as the AppImage's own entry, without the MIME types), the icons in
+    `/usr/share/icons/hicolor` and the licence. The .deb depends on Debian's and Ubuntu's package
+    names (glibc 2.35, fontconfig, xcb, xkbcommon, Vulkan, Wayland) and recommends a Vulkan driver
+    and `cups-client`; the .rpm requires the libraries themselves (`libvulkan.so.1()(64bit)` …), so
+    one file suits Fedora, openSUSE and the others. No install scripts: the distributions' triggers
+    refresh the menu and icon caches. Checked in the sandbox (Ubuntu 24.04, December 2026): `apt
+    install ./rustypad_….deb` pulled in the dependencies, the app started from `/usr/bin` and wrote
+    no entry or icons of its own, Settings' "Open with" switch wrote the user's entry with the MIME
+    types and removed it when switched off, and `apt remove` took the files away. The .rpm was read
+    with `rpm -qip` / `--requires` / `-qlp`, not installed (no Fedora here).
   - Job `linux-publish` runs after the Windows job, which makes the GitHub release, and merges both
-    channels into it (`vpk upload github --merge`, `--pre` for a beta) and uploads the tarballs.
+    channels into it (`vpk upload github --merge`, `--pre` for a beta), renames the AppImages and
+    uploads the tarballs and packages; it fails if any of the eight Linux files is missing.
+- **A copy from a .deb or .rpm** (`rp_win::desktop::from_package`: the binary under `/usr`, not an
+  AppImage) has the package's menu entry and icons. It writes no entry or icons of its own at start;
+  Settings' "Open with" writes the user's entry (`~/.local/share/applications/rustypad.desktop`, the
+  same name, so it stands in for the package's) with the MIME types, and switching it off removes
+  that entry rather than writing one without them. "Remove rustypad from this computer" is not
+  shown: the package manager removes it.
 - **Updates**: only the AppImage updates itself (Velopack finds it through `$APPIMAGE`). Every other
-  copy (tar.gz, a build from source) gets `State::NotInstalled`, and About says "Only the AppImage
-  updates itself: get updates for this copy from GitHub." with a Releases page button.
+  copy (.deb, .rpm, tar.gz, a build from source) gets `State::NotInstalled`, and About says "Only the
+  AppImage updates itself: get updates for this copy from GitHub." with a Releases page button.
 - **CI** (`.github/workflows/ci.yml`, job `linux`): x64 and ARM64 on Ubuntu 22.04: tests, a release
   build, and `scripts/smoke_linux.sh`. That script starts the binary under Xvfb with a file, waits up
   to 30 s for its window, takes a screenshot (in the job's artifact) and fails if the app ends at
   start-up or shows no window. It needs `xvfb xdotool imagemagick mesa-vulkan-drivers` (software
-  Vulkan, as runners have no GPU).
+  Vulkan, as runners have no GPU). Since the packages came, the job also makes the .deb and .rpm,
+  checks the menu entry with `desktop-file-validate`, installs the .deb with apt (so its dependencies
+  must resolve on Ubuntu 22.04) and runs the start-up check on the installed `/usr/bin/rustypad`.
 - **First release**: 0.6.0-beta.1 (December 2026). The published x64 AppImage was run in the
   sandbox: it starts, About shows "0.6.0-beta.1 · 91809ff", "Check for updates" reads the real
   `linux-x64` feed, and the menu entry it writes points at the AppImage file.

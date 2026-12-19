@@ -377,6 +377,13 @@ fn open_or_focus_plan(window_open: bool, opening: &app::Opening) -> OpenOrFocus 
     }
 }
 
+/// The applications menu entry of the Linux packages (.deb, .rpm), in every UI language, for the
+/// program at `exec`: `examples/desktop_entry.rs` prints it for the release workflow.
+#[doc(hidden)]
+pub fn package_menu_entry(exec: &str) -> String {
+    rp_win::desktop::package_menu_entry(&desktop_info(), exec)
+}
+
 /// What the Linux applications menu entry says, in every UI language, and its icons.
 fn desktop_info() -> rp_win::desktop::Info {
     // desktop entries name a language alone unless its countries differ (pt_BR, zh_CN, zh_TW)

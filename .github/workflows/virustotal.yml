@@ -1,6 +1,6 @@
 name: VirusTotal
 
-# A release's Windows installers and portable zips and its Linux AppImages and tar.gz archives go to VirusTotal, and the links
+# A release's Windows installers and portable zips and its Linux AppImages, tar.gz archives, .deb and .rpm go to VirusTotal, and the links
 # to its reports are written at the end of the release notes (between the `<!-- virustotal -->` mark and the end, replaced on a
 # second run). The release workflow calls this once the Linux files are in the release; it can also be run by hand for an older
 # tag. It needs the VT_API_KEY secret (a VirusTotal account's API key; the free one allows 4 requests a minute); without it
@@ -36,14 +36,14 @@ jobs:
     steps:
       - name: Download the installers
         if: ${{ env.VT_API_KEY != '' }}
-        run: gh release download "$TAG" --repo "${{ github.repository }}" --dir vt --pattern '*Setup.exe' --pattern '*Portable.zip' --pattern '*.AppImage' --pattern '*.tar.gz'
+        run: gh release download "$TAG" --repo "${{ github.repository }}" --dir vt --pattern '*Setup.exe' --pattern '*Portable.zip' --pattern '*.AppImage' --pattern '*.tar.gz' --pattern '*.deb' --pattern '*.rpm'
       - name: Scan on VirusTotal
         id: vt
         if: ${{ env.VT_API_KEY != '' }}
         # Each file is looked up by its SHA-256 first: one VirusTotal already has (sent by the release run, or the same bytes as
         # before) gets its existing report, and only unknown files are uploaded (a file VirusTotal is still analysing answers 409
         # to a second upload; its report link is given all the same). The links go out as `analysis` ("path=url,path=url").
-        # The free API allows 4 requests a minute: eight files take about five minutes.
+        # The free API allows 4 requests a minute: twelve files take about eight minutes.
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import glob, hashlib, json, os, sys, time, urllib.error, urllib.request, uuid
