@@ -608,9 +608,36 @@ release build and a start-up check (PORTING.md).
   puts its lines in the wrong order (its first words on its fifth line, next to its last ones), as
   if the whole paragraph were reordered for display before it was broken into lines. With gpui-kit
   0.11 on Windows all of it was unreadable (letters disconnected, words reversed), in the preview
-  and the editor alike. On Linux (gpui-base 0.11) the same wrapped paragraphs broke up. rustyfiles'
-  DirectLook has its own `rtl_markdown` plug-in (about 1,300 lines) to borrow; otherwise it is
-  gpui-base's text view.
+  and the editor alike. On Linux (gpui-base 0.11) the same wrapped paragraphs broke up.
+  - *Cause* (found December 2026, in gpui 0.3.0, not in rustypad or gpui-base): a plain paragraph
+    goes through gpui-base's `Inline` to GPUI's `StyledText` and `shape_text`.
+    `LineLayoutCache::layout_wrapped_line` (`text_system/line_layout.rs`) lays the whole paragraph
+    out as one line, then `compute_wrap_boundaries` picks the breaks by walking the glyphs in the
+    order the platform returns them, measuring each row as the rise in x; `paint_line` starts a row
+    at each break in the same order. That works only for left-to-right text. On Windows DirectWrite
+    returns the glyphs left to right on screen (an RTL paragraph's last word first), so the rows are
+    cut from the paragraph's end: a 12-word Hebrew paragraph at 150 px reads 12 | 11 10 | 9–6 | 5–3 |
+    2 1. On Linux cosmic-text returns them in reading order with x falling, so every row after the
+    first glyph measures negative and the paragraph is cut once, after its first glyph (checked with
+    GPUI's own Linux text system). The editor is right because gpui-base's editor picks breaks in
+    reading order (`display_map/text_wrapper.rs`) and shapes each row on its own. Headings, list
+    items and table cells are right only because they are short enough not to wrap.
+  - *Upstream* (checked 19 December 2026): zed-industries/gpui issue 438 ("Wrapped RTL paragraphs
+    put their lines in reverse order", the same cause), open, a sub-issue of the RTL tracking issue
+    262. Two PRs for it (453, 479) were closed unmerged on 14 December: PR 519 (merged) rewrote the
+    text rows, and the maintainer said they would likely look into a follow-up. Merged so far, none released (gpui is
+    still 0.3.0): PR 484 (Linux returns RTL glyphs left to right, as the other platforms; issue
+    474) and PR 429 (Windows lays out an RTL paragraph with a right-to-left base direction). GPUI's
+    main still picks breaks in visual order. zed's PR 67197 (the same fix in zed's tree) is open.
+  - *Decision (owner, December 2026)*: wait for the fix in GPUI. It reaches rustypad once a gpui
+    release has it and gpui-kit moves to that release; check the preview then.
+  - *If it cannot wait*, two ways, each a new vendored crate (ask the owner): 1) vendor gpui-base
+    and make `Inline` (`text/inline.rs`) split a paragraph into rows itself, breaks in reading
+    order with GPUI's `LineWrapper`, each row shaped on its own, as gpui-base's editor and its
+    `InlineFlow` do; rustyfiles' DirectLook `rtl_markdown` plug-in (about 1,300 lines) does
+    something similar to borrow from. 2) vendor gpui and fix `compute_wrap_boundaries` and the
+    rows it gives `paint_line` (as PRs 453 and 479 did), which fixes every wrapped `StyledText` but
+    is a large crate to carry, and on Linux needs PR 484 too.
 - **Checked after the move to gpui-kit 1.0** (Windows 11 build 26300, 18 December 2026, release
   builds of gpui-kit 0.11 (`ab33d41`) and 1.0 (`68c7131`) side by side, each with its own
   `RUSTYPAD_CONFIG_DIR`, driven through UI Automation and posted messages):
