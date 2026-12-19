@@ -270,7 +270,13 @@ a separate single-instance group.
    update packages to the GitHub release. Each architecture is its own Velopack channel (`win-x64`,
    `win-arm64`; x64 was the unnamed `win` channel up to 0.3.0, whose copies don't see later releases).
    Linux x64 and ARM64 are built in the same run (AppImages and tar.gz archives) and added to the
-   release after the Windows job has made it: see PORTING.md.
+   release after the Windows job has made it: see PORTING.md. Every file built (not the
+   `releases.*.json` feeds) gets a build provenance attestation (`actions/attest`, before it is
+   published; `gh attestation verify <file> --repo pmrochen/rustypad`). Then `virustotal.yml` (as
+   rustyfiles') sends the installers, portable zips, AppImages and archives to VirusTotal, adds the
+   report links to the end of the release notes (after `<!-- virustotal -->`: keep that part when
+   editing the notes) and shows the x64 installer's report under Deployments › VirusTotal. It needs
+   the `VT_API_KEY` secret (without it the job does nothing) and can be run by hand for an older tag.
 4. Installed copies check 30 s after start and every 2 h, download in the background, and apply at
    the next start or via About › Restart and update. Not inside another app's package (see Known gaps).
 

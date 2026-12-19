@@ -54,6 +54,11 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
 **Windows:** download `rustypad-win-x64-Setup.exe` (x64) or `rustypad-win-arm64-Setup.exe` (ARM64)
 from the [releases](https://github.com/pmrochen/rustypad/releases), or the portable zip.
 
+From the first release after 0.7.1-beta.1, each release's files are scanned on
+[VirusTotal](https://www.virustotal.com) (the reports are linked at the end of its notes) and carry
+GitHub's build provenance: `gh attestation verify <file> --repo pmrochen/rustypad` shows that a file
+was built by this repository's release workflow.
+
 **Linux** (x64 and ARM64; Ubuntu 22.04, Debian 12, Fedora 36 or newer): download
 `rustypad-linux-x64.AppImage` or `rustypad-linux-arm64.AppImage`, make it executable
 (`chmod +x rustypad-linux-x64.AppImage`) and start it. It adds itself to the applications menu and

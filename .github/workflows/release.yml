@@ -10,12 +10,23 @@ name: Release
 # A BETA is a tag whose version has a hyphen (v0.2.0-beta.1). It is published as a GitHub
 # PRE-RELEASE: installed copies leave pre-releases out when they look for updates (unless their
 # beta switch is on, or they are a beta themselves), as in rustyfiles.
+#
+# Every file of a release that is built here (Setup.exe, the portable zip, the update packages, the
+# AppImages and the tar.gz archives) gets a build provenance attestation: a statement signed through
+# GitHub's Sigstore instance that this workflow, at this tag, made a file with that SHA-256. Anyone can
+# check one with `gh attestation verify <file> --repo pmrochen/rustypad`; stores such as Rustyard
+# read them to tell people the files were built by GitHub Actions here. The Velopack feeds
+# (releases.*.json) are not attested: they are lists that point at the packages, not programs.
+# After publishing, the installers and archives go to VirusTotal (virustotal.yml, as in rustyfiles).
 on:
   push:
     tags: ["v*"]
 
 permissions:
   contents: write
+  # for the build provenance attestations (actions/attest): a token to sign with, and storing them
+  id-token: write
+  attestations: write
 
 env:
   # keep in step with the velopack crate in crates/rp-app/Cargo.toml
@@ -67,6 +78,19 @@ jobs:
         run: vpk download github -c win-arm64 -o Releases-arm64 --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '' }}
       - name: Pack (ARM64)
         run: vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r win-arm64 -c win-arm64 -o Releases-arm64 -p publish-arm64 -e rustypad.exe --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.ico -s crates/rp-app/assets/splash.png --splashProgressColor "#ff6a1a"
+      - name: Attest build provenance
+        # Before publishing, so a release never goes out without them. The paths name this version's files
+        # only: the Releases folders also hold the previous release's package, downloaded above for the deltas,
+        # which was not built by this run.
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            Releases/rustypad-${{ steps.v.outputs.version }}-win-x64-*.nupkg
+            Releases/rustypad-win-x64-Setup.exe
+            Releases/rustypad-win-x64-Portable.zip
+            Releases-arm64/rustypad-${{ steps.v.outputs.version }}-win-arm64-*.nupkg
+            Releases-arm64/rustypad-win-arm64-Setup.exe
+            Releases-arm64/rustypad-win-arm64-Portable.zip
       - name: Publish
         if: steps.v.outputs.pre != 'true'
         run: vpk upload github -c win-x64 --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} --publish --releaseName "rustypad ${{ steps.v.outputs.version }}" --tag ${{ github.ref_name }}
@@ -132,6 +156,14 @@ jobs:
           mkdir -p tarball/rustypad
           cp target/release/rustypad LICENSE crates/rp-app/assets/rustypad.png crates/rp-app/assets/rustypad.svg tarball/rustypad/
           tar -C tarball -czf rustypad-linux-${{ matrix.arch }}.tar.gz rustypad
+      - name: Attest build provenance
+        # this version's files only, as in the Windows job (Releases also holds the previous package)
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            Releases/rustypad-${{ steps.v.outputs.version }}-linux-${{ matrix.arch }}-*.nupkg
+            Releases/rustypad-linux-${{ matrix.arch }}.AppImage
+            rustypad-linux-${{ matrix.arch }}.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch }}
@@ -168,3 +200,12 @@ jobs:
             vpk upload github -c linux-$arch -o linux-$arch/Releases --merge --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} $mode --releaseName "rustypad $v" --tag ${{ github.ref_name }}
           done
           gh release upload ${{ github.ref_name }} linux-x64/rustypad-linux-x64.tar.gz linux-arm64/rustypad-linux-arm64.tar.gz --repo ${{ github.repository }} --clobber
+
+  virustotal:
+    # once every file is in the release: the installers, portable zips, AppImages and archives go to
+    # VirusTotal and the report links into the release notes; see virustotal.yml (needs VT_API_KEY)
+    needs: linux-publish
+    uses: ./.github/workflows/virustotal.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit
