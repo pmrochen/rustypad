@@ -1,8 +1,8 @@
 # PORTING.md
 
-Everything about rustypad on systems other than Windows: the Linux port (shipping as a beta since
-0.6.0-beta.1, December 2026) and the planned macOS port. What is done, how it ships, what is left to
-build, and what was never checked on a real machine. CLAUDE.md has the rest; read both before
+Everything about rustypad on systems other than Windows: the Linux port (betas from 0.6.0-beta.1,
+released since 0.8.0, December 2026) and the planned macOS port. What is done, how it ships, what is
+left to build, and what was never checked on a real machine. CLAUDE.md has the rest; read both before
 changing platform code.
 
 ## Rules for portable code
@@ -137,9 +137,9 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
   - the menu entry (`~/.local/share/applications/rustypad.desktop`, with Open with's MIME types):
     hidden by its `TryExec`, which names the AppImage; GIO (GNOME's menus and Open with) and KDE's
     KService skip an entry whose `TryExec` program is missing. The small file stays.
-  - the sign-in entry (`$XDG_CONFIG_HOME/autostart/rustypad.desktop`): has a `TryExec` too since the
-    release after 0.7.1-beta.1 (written again at every start, so older entries get it then). Before, the
-    desktop tried to start the missing file at every sign-in. Checked with systemd's
+  - the sign-in entry (`$XDG_CONFIG_HOME/autostart/rustypad.desktop`): has a `TryExec` too since 0.8.0
+    (written again at every start, so older entries get it then). Before, the desktop tried to start
+    the missing file at every sign-in. Checked with systemd's
     `systemd-xdg-autostart-generator` (used by GNOME and KDE on systemd systems): with the file
     present it makes `app-rustypad@autostart.service`; without it, "not generating unit, could not
     find TryExec= binary". The Desktop Application Autostart Specification asks every
@@ -481,7 +481,6 @@ Everything so far ran in the sandbox: virtual displays and software rendering on
   default margins), and CUPS 3 (not packaged for Ubuntu 24.04; it has no PPDs, so the same fallback
   applies, and its `lpoptions` was never seen). PAPPL printer applications are driverless IPP
   printers to CUPS 2, as the sandbox's `ippeveprinter`.
-- When it is stable: CLAUDE.md's Platforms row can say Linux is released, not in progress.
 
 ## macOS (planned)
 

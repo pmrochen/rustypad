@@ -54,7 +54,7 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
 **Windows:** download `rustypad-win-x64-Setup.exe` (x64) or `rustypad-win-arm64-Setup.exe` (ARM64)
 from the [releases](https://github.com/pmrochen/rustypad/releases), or the portable zip.
 
-From the first release after 0.7.1-beta.1, each release's files are scanned on
+From 0.8.0, each release's files are scanned on
 [VirusTotal](https://www.virustotal.com) (the reports are linked at the end of its notes) and carry
 GitHub's build provenance: `gh attestation verify <file> --repo pmrochen/rustypad` shows that a file
 was built by this repository's release workflow.
@@ -65,7 +65,7 @@ was built by this repository's release workflow.
 updates itself like the Windows version. The `rustypad-linux-<arch>.tar.gz` archives hold the
 program alone, for those who would rather not use an AppImage; they do not update themselves.
 Spell checking (with the system's Hunspell dictionaries) and printing (CUPS printers and Save to
-PDF) come to Linux with the first release after 0.7.1-beta.1; Autocorrect is Windows only.
+PDF) come to Linux with 0.8.0; Autocorrect is Windows only.
 
 To remove the AppImage, use Settings › Files and saving › Remove rustypad from this computer: it
 deletes the AppImage, its menu entry, Open with, the start at sign-in and downloaded updates, and
