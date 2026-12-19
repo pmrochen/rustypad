@@ -315,7 +315,12 @@ fn sub(label: &str, icon: L, items: Vec<Item>) -> Item {
 
 /// A submenu that is grayed out (and does not open) unless `enabled`.
 fn sub_if(label: &str, icon: L, items: Vec<Item>, enabled: bool) -> Item {
-    Item::Sub { label: label.to_string().into(), icon: Some(icon), enabled, items }
+    Item::Sub { label: label.to_string().into(), icon: Some(icon), enabled, items, fit: false }
+}
+
+/// A list's submenu (Language, Line ending): as `sub_if`, as wide as its longest row's text.
+fn list_sub_if(label: &str, icon: L, items: Vec<Item>, enabled: bool) -> Item {
+    Item::Sub { label: label.to_string().into(), icon: Some(icon), enabled, items, fit: true }
 }
 
 /// A list's choices as rows: the words alone, the current one ticked, each section under its
@@ -594,9 +599,9 @@ fn view_items(b: &Build, ws: &WeakEntity<Workspace>, st: &DocState) -> Vec<Item>
         b.cmd_if(t!("Fold all"), L::FoldVertical, a(FoldAll), st.folds),
         b.cmd_if(t!("Unfold all"), L::UnfoldVertical, a(UnfoldAll), st.folds),
         Item::Separator,
-        sub_if(t!("Language"), L::FileCode, choice_items(language_choices(ws, cx)), st.doc),
+        list_sub_if(t!("Language"), L::FileCode, choice_items(language_choices(ws, cx)), st.doc),
         sub_if(t!("Encoding"), L::Binary, choice_items(encoding_choices(ws, false, cx)), st.doc),
-        sub_if(t!("Line ending"), L::CornerDownLeft, choice_items(eol_choices(ws, cx)), st.doc),
+        list_sub_if(t!("Line ending"), L::CornerDownLeft, choice_items(eol_choices(ws, cx)), st.doc),
         Item::Separator,
         b.cmd(t!("Command palette"), L::Command, a(CommandPalette)),
         b.cmd(t!("Full screen"), L::Maximize, a(ToggleFullScreen)),
