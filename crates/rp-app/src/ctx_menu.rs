@@ -63,6 +63,8 @@ pub enum Item {
         /// Grayed out, and does not open, when nothing in it would do anything now.
         enabled: bool,
         items: Vec<Item>,
+        /// As wide as its longest row's text (`fit_w`), instead of the menus' width.
+        fit: bool,
     },
     /// Two actions side by side on one row (Undo and Redo), each half with its icon, name and
     /// shortcut. Up and Down reach the row, Left and Right move between its halves.
@@ -102,6 +104,8 @@ const WIDEN_TO_FIT: bool = true;
 const MENU_MAX_W: f32 = 600.;
 /// Between the halves of an `Item::Pair`.
 const PAIR_GAP: f32 = 2.;
+/// The room a level's scrollbar takes beside its rows (gpui-base's scrollbar: 4 + 8 + 4).
+const SCROLLBAR_W: f32 = 16.;
 /// How close to the window's edge a menu may come.
 const EDGE: f32 = 8.;
 /// How long the pointer rests on another row before an open submenu gives way (rustyfiles').
@@ -180,8 +184,11 @@ pub struct ContextMenu {
     m: MenuMetrics,
     /// How the buttons on top look (the setting, when the menu opened).
     look: QuickLook,
-    /// The first level's width (see `first_level_w`). Submenus are `m.menu_w` wide.
+    /// The first level's width (see `first_level_w`), or its text's with `fit_to_text`.
     width: f32,
+    /// The width of the submenu of each row of the first level: `m.menu_w`, or its text's for a
+    /// submenu made with `fit` (measured once, when the menu opens).
+    sub_w: Vec<f32>,
     items: Vec<Item>,
     /// Where the pointer was, in the window (or under the caret, from the keyboard).
     pos: Point<Pixels>,
@@ -354,6 +361,13 @@ impl ContextMenu {
             m,
             look,
             width: first_level_w(&quick, &items, look, window),
+            sub_w: items
+                .iter()
+                .map(|i| match i {
+                    Item::Sub { items, fit: true, .. } => fit_w(&m, items, f32::from(area.size.height) - 2. * EDGE, window),
+                    _ => m.menu_w,
+                })
+                .collect(),
             quick,
             items,
             pos,
@@ -385,6 +399,22 @@ impl ContextMenu {
         self.caret_line = f32::from(line);
         self.hl = first_enabled(&self.items).map(|i| (0, i));
         self.half = first_half(self.hl.and_then(|(_, i)| self.items.get(i)));
+        self
+    }
+
+    /// Makes the first level as wide as its longest row's text needs (a list such as Line ending,
+    /// whose few short rows would leave most of the menus' width empty).
+    pub fn fit_to_text(mut self, window: &Window) -> Self {
+        if self.quick.is_empty() {
+            // (the room the level has: above or below its button, else the whole height)
+            let (top, bottom) = (f32::from(self.area.top()) + EDGE, f32::from(self.area.bottom()) - EDGE);
+            let room = match &self.anchor {
+                Some(a) if a.above => f32::from(a.bounds.top()) - 2. - top,
+                Some(a) => bottom - f32::from(a.bounds.bottom()) - 2.,
+                None => bottom - top,
+            };
+            self.width = fit_w(&self.m, &self.items, room, window);
+        }
         self
     }
 
@@ -449,7 +479,7 @@ impl ContextMenu {
 
     /// The width of level `lv`.
     fn w(&self, lv: usize) -> f32 {
-        if lv == 0 { self.width } else { self.m.menu_w }
+        if lv == 0 { self.width } else { self.open.and_then(|ix| self.sub_w.get(ix).copied()).unwrap_or(self.m.menu_w) }
     }
 
     /// The height of the buttons on top of level `lv` (with their line), or 0 where there are none.
@@ -663,9 +693,10 @@ impl ContextMenu {
         {
             let full1 = level_h(&m, items, 0.);
             let h1 = full1.min(vh - edge_y - EDGE);
-            let (right, left) = (x0 + w0 - m.pad, x0 - m.menu_w + m.pad);
+            let w1 = self.w(1);
+            let (right, left) = (x0 + w0 - m.pad, x0 - w1 + m.pad);
             let mut x1 = if rtl { left } else { right };
-            if x1 + m.menu_w > vw - EDGE || x1 < edge_x {
+            if x1 + w1 > vw - EDGE || x1 < edge_x {
                 x1 = if rtl { right } else { left };
             }
             // (beside its row where the first level has scrolled to)
@@ -1107,7 +1138,7 @@ impl ContextMenu {
                                     .absolute()
                                     .left(px(x1 - left))
                                     .top(px(y1 - top))
-                                    .w(px(m.menu_w))
+                                    .w(px(self.w(1)))
                                     .h(px(h1))
                                     .role(Role::Menu)
                                     .aria_label(label.clone())
@@ -1366,6 +1397,18 @@ fn first_level_w(quick: &[Quick], items: &[Item], look: QuickLook, window: &Wind
         return m.menu_w;
     }
     (2. * m.pad + n * need + (n - 1.) * look.gap()).ceil().min(MENU_MAX_W)
+}
+
+/// The width of a level as wide as its longest row's text needs (`row_w`), and the scrollbar's
+/// when it is taller than `room` and scrolls (Language), at most `MENU_MAX_W`; the menus' width
+/// for a level without text.
+fn fit_w(m: &MenuMetrics, items: &[Item], room: f32, window: &Window) -> f32 {
+    let w = items.iter().map(|i| row_w(m, i, window)).fold(0., f32::max);
+    if w <= 0. {
+        return m.menu_w;
+    }
+    let scrollbar = if level_h(m, items, 0.) > room { SCROLLBAR_W } else { 0. };
+    (w + scrollbar).ceil().min(MENU_MAX_W)
 }
 
 /// The width a level needs for this row's text not to be cut short, as `render_row` lays it out:
@@ -1649,7 +1692,7 @@ fn open_editor_menu_at(
     // same items open from the status bar's spelling part
     if crate::spelling::offered(cx) {
         let sub = crate::spelling::menu_items(&s, cx);
-        items.push(Item::Sub { label: t!("Spelling").into(), icon: Some(L::SpellCheck), enabled: true, items: sub });
+        items.push(Item::Sub { label: t!("Spelling").into(), icon: Some(L::SpellCheck), enabled: true, items: sub, fit: true });
     }
     let restore = window.focused(cx);
     ws.update(cx, |ws, cx| {

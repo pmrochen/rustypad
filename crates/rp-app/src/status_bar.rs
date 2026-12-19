@@ -201,6 +201,9 @@ fn open_list(this: &mut Workspace, which: usize, window: &mut Window, cx: &mut C
         };
         let menu = cx.new(|cx| {
             let menu = ContextMenu::new(Vec::new(), items, bounds.origin, Some(anchor), restore, window, cx);
+            // (the lists of a few short rows are as wide as their text; Encoding keeps the menus'
+            // width, its names and notes are long)
+            let menu = if which == 3 { menu } else { menu.fit_to_text(window) };
             match name {
                 Some(name) => menu.named(name),
                 None => menu,
