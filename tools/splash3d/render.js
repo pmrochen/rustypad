@@ -8,8 +8,10 @@
 //
 // Needs Node and Chrome (or Chromium): set CHROME to its path when it is not in the usual place.
 // WebGL runs in software (SwiftShader), so no graphics card is needed and the result is the same
-// everywhere. Done after changing crates/rp-app/assets/rustypad.svg or the scene; the pictures are
-// committed, so make-icon itself needs neither Node nor Chrome.
+// everywhere. Done after changing crates/rp-app/assets/rustypad-graphite.svg or the scene. Only
+// the logo's shapes are read (the scene has its own colours), so the splash stays graphite whatever
+// colours make-icon gives the app's icon. The pictures are committed, so make-icon itself needs
+// neither Node nor Chrome.
 
 const http = require("http");
 const fs = require("fs");
@@ -23,7 +25,7 @@ const three = path.join(here, "node_modules", "three");
 const out = path.join(root, "tools", "make-icon", "splash");
 const files = {
   "/": path.join(here, "scene.html"),
-  "/logo.svg": path.join(root, "crates", "rp-app", "assets", "rustypad.svg"),
+  "/logo.svg": path.join(root, "crates", "rp-app", "assets", "rustypad-graphite.svg"),
 };
 const types = { ".html": "text/html", ".js": "text/javascript", ".svg": "image/svg+xml" };
 
