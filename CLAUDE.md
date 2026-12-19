@@ -168,7 +168,10 @@ tools/splash3d   the splash's 3-D logo, as rustyfiles' splash scene (three.js in
                  WebGL): extruded sheets with bevels, the `</>` glowing in slots. After changing the logo:
                  `cd tools/splash3d && npm install && node render.js && node render.js --banner`
                  (CHROME=path if Chrome is elsewhere), then `cargo run -p make-icon`
-scripts/         i18n_source.py, i18n_check.py, i18n_merge.py; smoke_linux.sh (CI's start-up check on Linux)
+scripts/         i18n_source.py, i18n_check.py, i18n_merge.py; smoke_linux.sh (CI's start-up check on Linux);
+                 linux_packages.sh (the .deb and .rpm, for release.yml and CI)
+packaging/       nfpm.yaml: the Linux .deb and .rpm (release.yml; the menu entry from
+                 crates/rp-app/examples/desktop_entry.rs; PORTING.md, "How it ships")
 PORTING.md       the Linux and macOS ports
 ```
 
@@ -269,8 +272,8 @@ a separate single-instance group.
    (`vpk`, version pinned to the `velopack` crate), publishes Setup.exe, the portable zip and the
    update packages to the GitHub release. Each architecture is its own Velopack channel (`win-x64`,
    `win-arm64`; x64 was the unnamed `win` channel up to 0.3.0, whose copies don't see later releases).
-   Linux x64 and ARM64 are built in the same run (AppImages and tar.gz archives) and added to the
-   release after the Windows job has made it: see PORTING.md. Every file built (not the
+   Linux x86_64 and aarch64 are built in the same run (AppImages, tar.gz archives, .deb and .rpm)
+   and added to the release after the Windows job has made it: see PORTING.md. Every file built (not the
    `releases.*.json` feeds) gets a build provenance attestation (`actions/attest`, before it is
    published; `gh attestation verify <file> --repo pmrochen/rustypad`). Then `virustotal.yml` (as
    rustyfiles') sends the installers, portable zips, AppImages and archives to VirusTotal, adds the

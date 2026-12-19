@@ -1,0 +1,92 @@
+# The .deb and .rpm packages of rustypad, made by nfpm (https://nfpm.goreleaser.com) through
+# scripts/linux_packages.sh, in the release workflow's and CI's Linux jobs (PORTING.md, "How it
+# ships"). The script sets VERSION (the tag without its v) and ARCH (amd64 or arm64, which nfpm names
+# x86_64 and aarch64 in the .rpm) and puts the files named below in place: the release binary, and the
+# menu entry printed by rp-app's desktop_entry example.
+# A package's copy neither updates itself nor offers its own removal: the package manager does both.
+name: rustypad
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+version_schema: semver
+release: 1
+section: editors
+priority: optional
+maintainer: Paweł Mrocheń <pmrochen@users.noreply.github.com>
+vendor: Paweł Mrocheń
+homepage: https://github.com/pmrochen/rustypad
+license: MIT
+description: |-
+  A fast text editor with syntax highlighting
+  A Notepad replacement written in Rust: tabs, syntax highlighting, a minimap,
+  Markdown, CSV and JSON previews, spell checking with the system's Hunspell
+  dictionaries, and printing through CUPS.
+
+contents:
+  - src: target/release/rustypad
+    dst: /usr/bin/rustypad
+    file_info:
+      mode: 0755
+  - src: packaging/out/rustypad.desktop
+    dst: /usr/share/applications/rustypad.desktop
+    file_info:
+      mode: 0644
+  - src: crates/rp-app/assets/rustypad.png
+    dst: /usr/share/icons/hicolor/256x256/apps/rustypad.png
+    file_info:
+      mode: 0644
+  - src: crates/rp-app/assets/rustypad.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/rustypad.svg
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/doc/rustypad/copyright
+    packager: deb
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/licenses/rustypad/LICENSE
+    packager: rpm
+    type: license
+    file_info:
+      mode: 0644
+
+# Libraries the binary links (readelf -d) and those GPUI opens at run time (Vulkan, Wayland).
+# Debian and Ubuntu by package name; the .rpm by library, so the same file suits Fedora, openSUSE
+# and the others whatever their packages are called. glibc 2.35: the release builds on Ubuntu 22.04.
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.35)
+      - libgcc-s1
+      - libfontconfig1
+      - libxcb1
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libvulkan1
+      - libwayland-client0
+    recommends:
+      - mesa-vulkan-drivers | vulkan-icd
+      - cups-client
+    suggests:
+      - hunspell-dictionary
+  rpm:
+    depends:
+      - libfontconfig.so.1()(64bit)
+      - libxcb.so.1()(64bit)
+      - libxkbcommon.so.0()(64bit)
+      - libxkbcommon-x11.so.0()(64bit)
+      - libvulkan.so.1()(64bit)
+      - libwayland-client.so.0()(64bit)
+    recommends:
+      - mesa-vulkan-drivers
+      - cups-client
+    suggests:
+      - hunspell
+
+deb:
+  fields:
+    Bugs: https://github.com/pmrochen/rustypad/issues
+rpm:
+  group: Applications/Editors
+  summary: A fast text editor with syntax highlighting
