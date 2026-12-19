@@ -625,10 +625,11 @@ release build and a start-up check (PORTING.md).
   - *Upstream* (checked 19 December 2026): zed-industries/gpui issue 438 ("Wrapped RTL paragraphs
     put their lines in reverse order", the same cause), open, a sub-issue of the RTL tracking issue
     262. Two PRs for it (453, 479) were closed unmerged on 14 December: PR 519 (merged) rewrote the
-    text rows, and the maintainer said they would likely look into a follow-up. Merged so far, none released (gpui is
-    still 0.3.0): PR 484 (Linux returns RTL glyphs left to right, as the other platforms; issue
-    474) and PR 429 (Windows lays out an RTL paragraph with a right-to-left base direction). GPUI's
-    main still picks breaks in visual order. zed's PR 67197 (the same fix in zed's tree) is open.
+    text rows, and the maintainer said they would likely look into a follow-up. Merged so far, none
+    released (gpui is still 0.3.0): PR 484 (Linux returns RTL glyphs left to right, as the other
+    platforms; issue 474) and PR 429 (Windows lays out an RTL paragraph with a right-to-left base
+    direction). GPUI's main still picks breaks in visual order. zed's PR 67197 (the same fix in
+    zed's tree) is open.
   - *Decision (owner, December 2026)*: wait for the fix in GPUI. It reaches rustypad once a gpui
     release has it and gpui-kit moves to that release; check the preview then.
   - *If it cannot wait*, two ways, each a new vendored crate (ask the owner): 1) vendor gpui-base
