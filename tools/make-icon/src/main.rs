@@ -1,13 +1,17 @@
-//! `cargo run -p make-icon` — renders `crates/rp-app/assets/rustypad.svg` (and the simplified
-//! `rustypad-small.svg` for 32 px and below) into:
-//! * `rustypad.ico` (16–256 px, PNG frames), the exe's and installer's icon;
-//! * `rustypad.png` (256 px), the logo alone;
+//! `cargo run -p make-icon` — renders the logo, `crates/rp-app/assets/rustypad-graphite.svg` (and
+//! the simplified `rustypad-graphite-small.svg` for 32 px and below), into:
+//! * `rustypad.svg` and `rustypad-small.svg`, the logo in the app's colours (`ICON_COLOURS`): ember
+//!   (the default since December 2026, the colours of rustyfiles lite's icon: an ember sheet with a
+//!   cream `</>`) or graphite (the sources as they are). The app shows them (the small one in the
+//!   window's corner and the tray, the big one as the Linux menu's icon);
+//! * `rustypad.ico` (16–256 px, PNG frames), the exe's and installer's icon, in those colours;
+//! * `rustypad.png` (256 px), the logo alone, in those colours;
 //! * `rustypad-wordmark.svg` and `rustypad-wordmark-on-light.svg`, the wordmark: the logo beside
 //!   the name, "rusty" in ink and "pad" in ember, as rustyfiles' (its `tools/make_wordmark.py`:
 //!   the same font, colours, sizes and spacing). The letters are outlines from Bricolage Grotesque
 //!   96pt SemiBold (`fonts/`, SIL OFL 1.1), so the files need no font to show. The first has the
 //!   ink for dark backgrounds (`#f2f0ec`), the second for light ones (`#1b1a1f`, rustyfiles' About
-//!   page on a light theme). The About page shows them;
+//!   page on a light theme). The About page shows them. The logo in them has those colours;
 //! * `splash.png`, the Velopack installer's splash: the logo and the name placed as on
 //!   rustyfiles' splash (520 × 300, the name in one colour and in Bold), drawn still, on a dark
 //!   background of rustypad's own Rust code in Cascadia Mono with letters sparkling. The logo is the 3-D render in `splash/` (made by tools/splash3d
@@ -19,6 +23,9 @@
 //! * `rustypad-banner.png`, the README's banner: the splash made as wide as the page (1280 × 300,
 //!   drawn at twice that), the logo 1.25 times and the name 1.9 times as big, with the same flags.
 //!   Its 3-D logo is its own render (`node render.js --banner`), sharp at that size.
+//!
+//! The splash and the banner keep the graphite logo whatever `ICON_COLOURS` says (the 3-D render
+//! has its own colours; the flat one is drawn from the graphite source).
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -26,6 +33,73 @@ use std::path::Path;
 use image::codecs::ico::{IcoEncoder, IcoFrame};
 use image::{ExtendedColorType, RgbaImage};
 use rustybuzz::ttf_parser;
+
+/// The colours of the app's icon and of the wordmark's logo. To go back to the original graphite
+/// sheet with the ember `</>`, set `Colours::Graphite` and run `cargo run -p make-icon` again.
+const ICON_COLOURS: Colours = Colours::Ember;
+
+#[allow(dead_code)] // (one of the two is always unused)
+#[derive(Clone, Copy, PartialEq)]
+enum Colours {
+    /// The sources as they are: a graphite sheet with an ember `</>`, in rustyfiles' colours.
+    Graphite,
+    /// rustyfiles lite's colours (its `tools/lite/make_assets.py`): the dark sheets become ember
+    /// and the ember `</>` cream, so the icon stands out on the taskbar.
+    Ember,
+}
+
+/// From graphite to ember: each source colour (with enough around it to be found once) and its
+/// replacement. The sheets and the `</>` take rustyfiles lite's values; the folded corner, which
+/// rustyfiles' folder has not, is a lighter ember as it is a lighter graphite in the source.
+const EMBER_TINT: &[(&str, &str)] = &[
+    // the sheet behind (rustyfiles lite's folder back)
+    ("stop-color=\"#4a4a4f\"", "stop-color=\"#ffa060\""),
+    ("stop-color=\"#1c1c1f\"", "stop-color=\"#c2410c\""),
+    // the front sheet (its front)
+    ("stop-color=\"#2c2c31\"", "stop-color=\"#ff7a2a\""),
+    ("stop-color=\"#050506\"", "stop-color=\"#b8380a\""),
+    // the folded corner
+    ("stop-color=\"#6a6a71\"", "stop-color=\"#ffc08c\""),
+    ("stop-color=\"#3a3a3f\"", "stop-color=\"#f07a32\""),
+    // the `</>` (rustyfiles lite's bolt); the glow's #ff6a1a stays
+    (
+        "stop-color=\"#ffd2a6\"/><stop offset=\"1\" stop-color=\"#ff6a1a\"",
+        "stop-color=\"#ffffff\"/><stop offset=\"1\" stop-color=\"#ffe7d1\"",
+    ),
+];
+
+/// The same for the small logo, whose sheet and fold are a little lighter in graphite (so that
+/// they show on a dark taskbar); in ember they take the big logo's values.
+const EMBER_TINT_SMALL: &[(&str, &str)] = &[
+    ("stop-color=\"#3a3a40\"", "stop-color=\"#ff7a2a\""),
+    ("stop-color=\"#0c0c0e\"", "stop-color=\"#b8380a\""),
+    ("stop-color=\"#77777e\"", "stop-color=\"#ffc08c\""),
+    ("stop-color=\"#46464c\"", "stop-color=\"#f07a32\""),
+    (
+        "stop-color=\"#ffd2a6\"/><stop offset=\"1\" stop-color=\"#ff6a1a\"",
+        "stop-color=\"#ffffff\"/><stop offset=\"1\" stop-color=\"#ffe7d1\"",
+    ),
+];
+
+/// The logo in `ICON_COLOURS`, from its graphite source, its first comment saying where it comes
+/// from. Each colour must be in the source exactly once, so a change there is not missed.
+fn coloured(source: &str, file: &str, tint: &[(&str, &str)]) -> String {
+    let mut svg = source.to_owned();
+    let what = match ICON_COLOURS {
+        Colours::Graphite => "graphite",
+        Colours::Ember => {
+            for (old, new) in tint {
+                let n = svg.matches(old).count();
+                assert!(n == 1, "{file}: {old} is in it {n} times, not once; update the tint in tools/make-icon");
+                svg = svg.replacen(old, new, 1);
+            }
+            "ember (rustyfiles lite's colours)"
+        }
+    };
+    let note = format!("<!-- Made by tools/make-icon from {file}, in {what}: edit that file, not this one. -->\n");
+    svg.insert_str(0, &note);
+    svg
+}
 
 /// The name's ink on a dark background, and on a light one; "pad" is always ember.
 const INK: &str = "#f2f0ec";
@@ -579,8 +653,13 @@ fn round_corners(pixmap: &mut resvg::tiny_skia::Pixmap, r: f32) {
 
 fn main() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/rp-app/assets");
-    let big = std::fs::read_to_string(dir.join("rustypad.svg")).expect("rustypad.svg");
-    let small = std::fs::read_to_string(dir.join("rustypad-small.svg")).expect("rustypad-small.svg");
+    let graphite = std::fs::read_to_string(dir.join("rustypad-graphite.svg")).expect("rustypad-graphite.svg");
+    let graphite_small = std::fs::read_to_string(dir.join("rustypad-graphite-small.svg")).expect("rustypad-graphite-small.svg");
+    // the app's logo in its colours; the splash and the banner keep the graphite one
+    let big = coloured(&graphite, "rustypad-graphite.svg", EMBER_TINT);
+    let small = coloured(&graphite_small, "rustypad-graphite-small.svg", EMBER_TINT_SMALL);
+    std::fs::write(dir.join("rustypad.svg"), &big).expect("rustypad.svg");
+    std::fs::write(dir.join("rustypad-small.svg"), &small).expect("rustypad-small.svg");
     let sizes = [16u32, 20, 24, 32, 40, 48, 64, 96, 128, 256];
     let frames: Vec<IcoFrame> = sizes
         .iter()
@@ -613,7 +692,7 @@ fn main() {
             eprintln!("note: no {render}.png in {} (tools/splash3d renders it): the flat logo instead", renders.display());
         }
         let flat = flat_asked || !rendered;
-        let layers = splash(&font, &bold, &mono, &big, flat, sparks, at);
+        let layers = splash(&font, &bold, &mono, &graphite, flat, sparks, at);
         let mut pixmap = resvg::tiny_skia::Pixmap::new((at.w * scale) as u32, (300.0 * scale) as u32).expect("pixmap");
         draw(&layers.back, &mut pixmap, scale);
         if flat {
@@ -633,7 +712,9 @@ fn main() {
     round_corners(&mut banner, 24.0);
     banner.save_png(dir.join("rustypad-banner.png")).expect("banner");
     println!(
-        "wrote rustypad.ico, rustypad.png, rustypad-wordmark(-on-light).svg, splash.png and rustypad-banner.png ({}) in {}",
+        "wrote rustypad(-small).svg, rustypad.ico, rustypad.png, rustypad-wordmark(-on-light).svg ({}), splash.png and \
+         rustypad-banner.png ({}) in {}",
+        if ICON_COLOURS == Colours::Ember { "ember" } else { "graphite" },
         if flat { "2-D logo" } else { "3-D logo" },
         dir.display()
     );

@@ -42,7 +42,7 @@ Notepad and like rustyfiles**.
 | UI languages | 21: en, pl-PL, de-DE, fr-FR, es-ES, it-IT, nl-NL, pt-BR, ru-RU, uk-UA, tr-TR, id-ID, vi-VN, th-TH, hi-IN, ja-JP, ko-KR, zh-CN, zh-TW, ar, he-IL (id, nl, vi, th and hi added in December 2026: the languages ibis Office has that rustypad had not) |
 | Replacing Notepad | opt-in, both ways: per-user file associations (HKCU) **and** an IFEO `notepad.exe` redirect (elevated helper); both off by default |
 | rustyfiles companion | same look & settings layout; CLI/single-instance hooks so rustyfiles can use rustypad as its editor; "Open containing folder" opens the folder in rustyfiles when it is installed (`rustyfiles.exe --select <file>`: a new tab, the file selected), else Explorer; same Velopack/update/About setup. No "Match rustyfiles" option: rustypad never reads rustyfiles' settings (removed at the owner's request) |
-| App icon | graphite notepad sheet with orange `</>` brackets, rustyfiles' palette (`#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) |
+| App icon | a notepad sheet with `</>` brackets. Since December 2026 in rustyfiles lite's colours: an ember sheet (`#ffa060→#c2410c`, `#ff7a2a→#b8380a`) with a cream `</>` (`#ffffff→#ffe7d1`), in the app's icon and the About page's wordmark. The original graphite one (rustyfiles' palette, `#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) is the source, kept for the splash and the README's banner; to go back, `ICON_COLOURS = Colours::Graphite` in tools/make-icon |
 | Wordmark | the icon beside the name, made like rustyfiles' (`tools/make_wordmark.py` there): its font (Bricolage Grotesque 96pt SemiBold), sizes and colours, "rusty" in ink and "pad" in ember. At the top of About, on the installer splash (placed as rustyfiles' splash, the logo in 3-D as there; the flat one with `--splash-2d`). The README opens with a banner made the same way as the splash, the full width of the page |
 | Defaults | system theme and language; the editor font is the first installed of `ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', 'Ubuntu Mono', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', Consolas, 'Courier New', monospace` (the universal list, as a reference across systems); word wrap on; line numbers on; minimap off; Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only); large icon buttons in the context menu off (small icon-only buttons); Compact menus off on Windows, on elsewhere |
 | Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; the underlines from `Check`, Autocorrect from `ComprehensiveCheck` as Notepad's (the user's `default.acl`, the dictionary's built-in fixes and the corrections Windows is sure of: "recieve" → "receive", not "teh", which has several suggestions; a capital at the start is kept); prose and document formats (plain text, Markdown, LaTeX, HTML, reStructuredText, AsciiDoc, Org…) are checked throughout but for the code and markup in them (a Markdown code block is checked as code; LaTeX's commands and math and HTML's tags are not checked, HTML's text attributes such as `alt` and `title` are), programs, scripts and data files in their comments and documentation strings (Python's and Julia's docstrings, GraphQL's descriptions, Elixir's `@doc`, Clojure's and Lisp's), string literals only with Check strings in code (`spell_check_strings`, off by default; strings of two words or more, without escapes and placeholders) (`rp_core::spell`). Linux: the system's Hunspell dictionaries through `spellbook` (pure Rust, `rp_win::spell`'s `hunspell.rs`), added words in Enchant's personal list (`~/.config/enchant/<lang>.dic`, shared with GNOME's apps), no Autocorrect (no system list of corrections; PORTING.md). macOS: NSSpellChecker (planned) |
@@ -142,13 +142,16 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/installer.rs    Velopack: hooks, periodic checks, restart to update (same model as rustyfiles)
   src/single_instance.rs, background.rs, actions.rs, assets.rs
   locales/            <code>.json ({"English": "translation"}), _source.json (all keys)
-  assets/             rustypad.svg (+ -small.svg), generated .ico/.png/splash.png, the wordmark
+  assets/             rustypad-graphite.svg (+ -small.svg), the logo's source; generated from it
+                      rustypad.svg (+ -small.svg) in the icon's colours, .ico/.png/splash.png, the wordmark
                       (rustypad-wordmark.svg for dark backgrounds, -on-light.svg; About) and the
                       README's banner (rustypad-banner.png; not built into the app)
 vendor/          temporary patched copies of crates.io crates (velopack, accesskit_windows, markdown,
                  gpui-component), see each
                  VENDORED.md and "Vendored crates" below
-tools/make-icon  renders the SVGs into rustypad.ico, rustypad.png, splash.png and the README's banner
+tools/make-icon  colours the graphite logo (`ICON_COLOURS`: ember, rustyfiles lite's colours, or graphite) into
+                 rustypad.svg and rustypad-small.svg, renders those into rustypad.ico and rustypad.png and
+                 the graphite logo into splash.png and the README's banner
                  (rustypad-banner.png: the splash made 1280 × 300, drawn at 2×, the logo 1.25 and the name
                  1.9 times as big, rounded corners; its 3-D logo is banner-3d.png from
                  `node render.js --banner`), and writes the wordmark
@@ -181,7 +184,7 @@ cargo test --workspace                      # unit tests (rp-core has most of th
 cargo clippy --workspace -- -D warnings     # must be clean (CI enforces it)
 cargo fmt --all                             # rustfmt.toml: max_width 140
 cargo build --profile fast -p rp-app        # optimized without LTO, for quick perf checks
-cargo run -p make-icon                      # after editing assets/rustypad*.svg (icon, wordmark, 3-D splash)
+cargo run -p make-icon                      # after editing assets/rustypad-graphite*.svg (icon, wordmark, 3-D splash)
 cargo run -p make-icon -- --splash-2d       # the same, with the flat logo on the splash instead of the 3-D one
 cd tools/splash3d && npm install && node render.js && node render.js --banner   # redraw the 3-D logo (Node + Chrome), then make-icon
 python3 scripts/i18n_source.py              # after adding/changing UI strings
