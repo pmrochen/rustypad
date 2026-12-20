@@ -290,7 +290,9 @@ a separate single-instance group.
    is missing (`release.yml`'s first step), so the tag must be pushed after the commit with the notes.
    vpk takes the file with `--releaseNotes`: it becomes the GitHub release's text and is stored in
    the update packages. To change the notes of a published release, edit the file and run
-   `python3 scripts/release_notes.py <tag>` (it keeps the VirusTotal links; `--dry-run` shows the text).
+   `python3 scripts/release_notes.py <tag>` (or `--all`; it keeps the VirusTotal links, `--dry-run`
+   shows the text). It needs `gh` signed in with write access, so the owner runs it on their own
+   machine: Claude's cloud sessions are not allowed to edit releases.
 3. Commit, then tag `vX.Y.Z` (a hyphen, e.g. `v0.2.0-beta.1`, makes a beta = GitHub pre-release).
 4. Pushing the tag runs `.github/workflows/release.yml`: builds x64 and ARM64, packs with Velopack
    (`vpk`, version pinned to the `velopack` crate), publishes Setup.exe, the portable zip and the
