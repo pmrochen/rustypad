@@ -174,7 +174,9 @@ tools/splash3d   the splash's 3-D logo, as rustyfiles' splash scene (three.js in
                  `cd tools/splash3d && npm install && node render.js && node render.js --banner`
                  (CHROME=path if Chrome is elsewhere), then `cargo run -p make-icon`
 scripts/         i18n_source.py, i18n_check.py, i18n_merge.py; smoke_linux.sh (CI's start-up check on Linux);
-                 linux_packages.sh (the .deb and .rpm, for release.yml and CI)
+                 linux_packages.sh (the .deb and .rpm, for release.yml and CI); release_notes.py (puts
+                 a tag's notes on its published GitHub release, keeping the VirusTotal links)
+.github/release-notes/  each release's notes, <tag>.md, written for it (see "Release workflow")
 packaging/       nfpm.yaml: the Linux .deb and .rpm (release.yml; the menu entry from
                  crates/rp-app/examples/desktop_entry.rs; PORTING.md, "How it ships")
 PORTING.md       the Linux and macOS ports
@@ -272,8 +274,25 @@ a separate single-instance group.
 ## Release workflow
 
 1. Bump `version` in the root `Cargo.toml` (`[workspace.package]`, stays `0.x.y` for now).
-2. Commit, then tag `vX.Y.Z` (a hyphen, e.g. `v0.2.0-beta.1`, makes a beta = GitHub pre-release).
-3. Pushing the tag runs `.github/workflows/release.yml`: builds x64 and ARM64, packs with Velopack
+2. Write the release notes in `.github/release-notes/<tag>.md` (`v0.8.0.md`, `v0.8.1-beta.1.md`), in
+   the same commit. They are written for each release, as rustyfiles' are, not GitHub's generated list of pull
+   requests: for the people who use rustypad, not for its developers. The layout (see the files there):
+   a beta starts with a `> **Beta.**` line (who gets it: Settings › About › Take beta versions too;
+   everyone else stays on the last release); one bold sentence that sums up the release; then
+   `### New`, `### Fixed` (each item a bold first sentence saying what the person sees, then what it
+   does or why, plain sentences, no code names unless the person types them), and as needed
+   `### Linux` / `### Windows` (for what only one system gets, or "Nothing new for Windows in this
+   beta"), a section for those coming from a beta whose settings changed, `### Known issues`,
+   `### Not checked yet` (honestly: what was tried, where and on which architecture, and what was not),
+   `### Downloads` (which file is which, with this release's names), and `### Thanks` when someone
+   else contributed. A stable release after betas sums up everything since the last stable one. No
+   VirusTotal part: `virustotal.yml` adds it after the notes. Release builds stop at once if the file
+   is missing (`release.yml`'s first step), so the tag must be pushed after the commit with the notes.
+   vpk takes the file with `--releaseNotes`: it becomes the GitHub release's text and is stored in
+   the update packages. To change the notes of a published release, edit the file and run
+   `python3 scripts/release_notes.py <tag>` (it keeps the VirusTotal links; `--dry-run` shows the text).
+3. Commit, then tag `vX.Y.Z` (a hyphen, e.g. `v0.2.0-beta.1`, makes a beta = GitHub pre-release).
+4. Pushing the tag runs `.github/workflows/release.yml`: builds x64 and ARM64, packs with Velopack
    (`vpk`, version pinned to the `velopack` crate), publishes Setup.exe, the portable zip and the
    update packages to the GitHub release. Each architecture is its own Velopack channel (`win-x64`,
    `win-arm64`; x64 was the unnamed `win` channel up to 0.3.0, whose copies don't see later releases).
@@ -285,7 +304,7 @@ a separate single-instance group.
    report links to the end of the release notes (after `<!-- virustotal -->`: keep that part when
    editing the notes) and shows the x64 installer's report under Deployments › VirusTotal. It needs
    the `VT_API_KEY` secret (without it the job does nothing) and can be run by hand for an older tag.
-4. Installed copies check 30 s after start and every 2 h, download in the background, and apply at
+5. Installed copies check 30 s after start and every 2 h, download in the background, and apply at
    the next start or via About › Restart and update. Not inside another app's package (see Known gaps).
 
 CI (`.github/workflows/ci.yml`) runs on pushes to main and PRs: fmt, clippy, tests and the
