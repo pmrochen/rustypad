@@ -38,6 +38,14 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Release notes
+        # Written by hand for each tag, as rustyfiles' (.github/release-notes/<tag>.md, committed with the version
+        # bump). A tag without them stops here, before the build. vpk puts them in the packages and makes them the
+        # release's text; virustotal.yml adds its links after them.
+        shell: bash
+        run: |
+          f=".github/release-notes/${{ github.ref_name }}.md"
+          [ -s "$f" ] || { echo "::error::$f is missing: write the release notes, commit them and tag again"; exit 1; }
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-pc-windows-msvc
@@ -69,7 +77,7 @@ jobs:
         continue-on-error: true
         run: vpk download github -c win-x64 --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '' }}
       - name: Pack (x64)
-        run: vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r win-x64 -c win-x64 -p publish -e rustypad.exe --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.ico -s crates/rp-app/assets/splash.png --splashProgressColor "#ff6a1a"
+        run: vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r win-x64 -c win-x64 -p publish -e rustypad.exe --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.ico -s crates/rp-app/assets/splash.png --splashProgressColor "#ff6a1a" --releaseNotes .github/release-notes/${{ github.ref_name }}.md
       # Each architecture is a Velopack channel of its own (win-x64, win-arm64), so the file names say which
       # it is and an installed copy only ever takes its own architecture's build. (x64 was the unnamed "win"
       # channel up to 0.3.0: copies installed from those releases do not see later ones and are reinstalled once.)
@@ -77,7 +85,7 @@ jobs:
         continue-on-error: true
         run: vpk download github -c win-arm64 -o Releases-arm64 --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '' }}
       - name: Pack (ARM64)
-        run: vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r win-arm64 -c win-arm64 -o Releases-arm64 -p publish-arm64 -e rustypad.exe --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.ico -s crates/rp-app/assets/splash.png --splashProgressColor "#ff6a1a"
+        run: vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r win-arm64 -c win-arm64 -o Releases-arm64 -p publish-arm64 -e rustypad.exe --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.ico -s crates/rp-app/assets/splash.png --splashProgressColor "#ff6a1a" --releaseNotes .github/release-notes/${{ github.ref_name }}.md
       - name: Attest build provenance
         # Before publishing, so a release never goes out without them. The paths name this version's files
         # only: the Releases folders also hold the previous release's package, downloaded above for the deltas,
@@ -155,7 +163,7 @@ jobs:
         # vpk names it after the channel (rustypad-linux-x64.AppImage); linux-publish renames it in the
         # release, and the copy under its release name is what is attested
         run: |
-          vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r linux-${{ matrix.arch }} -c linux-${{ matrix.arch }} -p publish -e rustypad --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.png --categories "Utility;TextEditor"
+          vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r linux-${{ matrix.arch }} -c linux-${{ matrix.arch }} -p publish -e rustypad --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.png --categories "Utility;TextEditor" --releaseNotes .github/release-notes/${{ github.ref_name }}.md
           cp Releases/rustypad-linux-${{ matrix.arch }}.AppImage rustypad-linux-${{ matrix.name }}.AppImage
       - name: Archive (tar.gz)
         # for those who would rather not run an AppImage: the program, its icon and the licence; it adds
