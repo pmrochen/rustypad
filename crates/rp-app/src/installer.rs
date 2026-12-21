@@ -28,13 +28,54 @@ fn applies_at_start(first_arg: Option<&str>, packaged: bool) -> bool {
 
 /// The first thing `main` does: Velopack's install/update/uninstall hooks run here and exit.
 pub fn startup() {
-    let first = std::env::args().nth(1);
-    let applies = applies_at_start(first.as_deref(), rp_win::package::is_packaged());
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let applies = applies_at_start(args.first().map(String::as_str), rp_win::package::is_packaged());
+    // Velopack would apply an update waiting here with its plain progress box; on Windows it is
+    // applied behind rustypad's own window instead, and this process ends. (Not right after an
+    // update restarted the app, as Velopack does not either: a failing update would loop.)
+    if applies && cfg!(windows) && std::env::var_os("VELOPACK_RESTART").is_none() {
+        apply_waiting_update(&args);
+    }
+    // (left to Velopack when ours could not start or failed: its box, as before)
     let app = VelopackApp::build().set_auto_apply_on_startup(applies);
     #[cfg(windows)]
     let app = app.on_before_uninstall_fast_callback(|_| before_uninstall());
     let mut app = app;
     app.run();
+}
+
+/// Whether the folder Velopack keeps its packages in (`packages` beside `current`) may hold a
+/// downloaded update: a full package of a version other than this one. Only file names are read,
+/// so an ordinary start pays for a folder listing, not for opening the packages. This version's own
+/// is `rustypad-<version>-<channel>-full.nupkg` (the channel `win-x64`, `win-arm64`, or `win` up to
+/// 0.3.0), or without the channel.
+fn update_may_wait(packages: &std::path::Path, version: &str) -> bool {
+    let mine = format!("rustypad-{}-", version.to_lowercase());
+    std::fs::read_dir(packages).into_iter().flatten().flatten().any(|e| {
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        let own = name.strip_prefix(&mine).is_some_and(|rest| rest == "full.nupkg" || rest.starts_with("win"));
+        name.ends_with("-full.nupkg") && !own
+    })
+}
+
+/// Applies a downloaded update at start-up with the update window (`update_splash`), and ends
+/// this process when it is on its way. Returns when there is none, or it could not start.
+fn apply_waiting_update(args: &[String]) {
+    let Some(packages) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.parent()?.join("packages"))) else { return };
+    if !update_may_wait(&packages, env!("CARGO_PKG_VERSION")) {
+        return;
+    }
+    let Some(um) = manager() else { return };
+    let Some(asset) = um.get_update_pending_restart() else { return };
+    let Some(mut splash) = crate::update_splash::launch() else { return };
+    log::info!("update: applying {} at start-up", asset.Version);
+    match um.wait_exit_then_apply_updates(&asset, true, true, args.to_vec()) {
+        Ok(()) => std::process::exit(0),
+        Err(e) => {
+            log::warn!("update: applying {} at start-up failed: {e}", asset.Version);
+            let _ = splash.kill();
+        }
+    }
 }
 
 /// Undo what rustypad registered (file types, start with Windows, Notepad redirection cannot be
@@ -233,7 +274,22 @@ pub fn restart_to_update(cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::applies_at_start;
+    use super::{applies_at_start, update_may_wait};
+
+    #[test]
+    fn only_another_versions_package_may_be_an_update() {
+        let dir = std::env::temp_dir().join(format!("rp-packages-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!update_may_wait(&dir, "0.8.1"), "empty");
+        std::fs::write(dir.join("rustypad-0.8.1-win-x64-full.nupkg"), b"").unwrap();
+        std::fs::write(dir.join("rustypad-0.8.2-win-x64-delta.nupkg"), b"").unwrap();
+        assert!(!update_may_wait(&dir, "0.8.1"), "this version's own package, and a delta");
+        assert!(update_may_wait(&dir, "0.8.1-beta.2"), "0.8.1 is another version than its beta");
+        std::fs::write(dir.join("rustypad-0.8.1-beta.3-win-x64-full.nupkg"), b"").unwrap();
+        assert!(update_may_wait(&dir, "0.8.1"), "a beta of the same numbers is another version");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn an_update_is_applied_by_an_ordinary_start_only() {

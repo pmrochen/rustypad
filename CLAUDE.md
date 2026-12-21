@@ -145,7 +145,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/theme.rs        Palette (rustyfiles' Fluent values), backdrop, gpui-component theme sync
   src/i18n.rs         t!() / tf(), locale loading, RTL
   src/installer.rs    Velopack: hooks, periodic checks, restart to update (same model as rustyfiles)
-  src/update_splash.rs  the window shown while an update is applied on Windows, as rustyfiles': the
+  src/update_splash.rs  the window shown while an update is applied on Windows (Restart and update, and
+                      a downloaded update at the next start), as rustyfiles': the
                       installer's splash.png with a running orange bar, from a copy of the exe in the
                       temporary folder (`--update-splash`), while Velopack applies the update silently
                       (its own `Update.exe apply` shows a plain progress box; its splash picture is only
@@ -315,9 +316,11 @@ a separate single-instance group.
    editing the notes) and shows the x64 installer's report under Deployments › VirusTotal. It needs
    the `VT_API_KEY` secret (without it the job does nothing) and can be run by hand for an older tag.
 5. Installed copies check 30 s after start and every 2 h, download in the background, and apply at
-   the next start or via About › Restart and update (on Windows with rustypad's own splash window,
-   `update_splash.rs`, instead of Velopack's progress box; an update applied at start-up still shows
-   Velopack's box). Not inside another app's package (see Known gaps).
+   the next start or via About › Restart and update. On Windows both show rustypad's own splash window
+   (`update_splash.rs`) while Velopack applies the update silently, instead of Velopack's progress
+   box: at start-up `installer::startup` applies a waiting update itself (`apply_waiting_update`,
+   after a look at the package folder's file names, so an ordinary start opens no package), and
+   leaves it to Velopack, with its box, only when the window could not start. Not inside another app's package (see Known gaps).
 
 CI (`.github/workflows/ci.yml`) runs on pushes to main and PRs: fmt, clippy, tests and the
 translation check on Windows, release builds for x64 and ARM64, and on Linux x64 and ARM64 tests, a

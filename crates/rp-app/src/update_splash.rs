@@ -4,10 +4,10 @@
 //! only when it installs; applying an update (`Update.exe apply`) always opens a task dialog with
 //! a progress bar unless it is told to be silent.
 //!
-//! `installer::restart_to_update` copies this exe to a temporary folder (the installed one is
-//! being replaced) and starts the copy with [`ARG`]; the update is then applied silently. The
-//! window closes when the updated rustypad has a window on the taskbar, after two minutes at
-//! most, or at a click.
+//! `installer::restart_to_update`, and `installer::startup` for an update downloaded earlier,
+//! copy this exe to a temporary folder (the installed one is being replaced) and start the copy
+//! with [`ARG`]; the update is then applied silently. The window closes when the updated rustypad
+//! has a window on the taskbar, after two minutes at most, or at a click.
 
 use std::path::PathBuf;
 
