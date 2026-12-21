@@ -216,9 +216,17 @@ pub fn restart_to_update(cx: &mut App) {
                 None => return,
             },
         };
-        match um.wait_exit_then_apply_updates(&asset, false, true, Vec::<String>::new()) {
+        // our window with the installer's picture while Velopack applies the update silently
+        // (its own box is a plain progress dialog); Velopack's box when ours couldn't start
+        let splash = crate::update_splash::launch();
+        match um.wait_exit_then_apply_updates(&asset, splash.is_some(), true, Vec::<String>::new()) {
             Ok(()) => std::process::exit(0),
-            Err(e) => set(State::Failed(e.to_string())),
+            Err(e) => {
+                if let Some(mut s) = splash {
+                    let _ = s.kill();
+                }
+                set(State::Failed(e.to_string()));
+            }
         }
     });
 }
@@ -233,7 +241,7 @@ mod tests {
             assert!(applies_at_start(open, false), "{open:?}");
             assert!(!applies_at_start(open, true), "{open:?} inside another app's package");
         }
-        for helper in ["--background", "--settings", "--veloapp-updated"] {
+        for helper in ["--background", "--settings", "--veloapp-updated", crate::update_splash::ARG] {
             assert!(!applies_at_start(Some(helper), false), "{helper}");
             assert!(!applies_at_start(Some(helper), true), "{helper}");
         }
