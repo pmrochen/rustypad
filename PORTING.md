@@ -28,14 +28,25 @@ changing platform code.
   Mint.
   - File names: the release files a person downloads name the architecture as Linux does,
     `rustypad-linux-x86_64.*` and `rustypad-linux-aarch64.*` (since the release after 0.8.0; up to
-    0.8.0 `x64` and `arm64`). Velopack's channels keep `linux-x64` and `linux-arm64`, and so do the
-    update packages and feeds (`rustypad-<version>-linux-x64-full.nupkg`,
-    `releases.linux-x64.json`): installed AppImages look for those names.
-  - `vpk pack -r linux-<arch> -c linux-<arch>` makes the AppImage with the update package and feed,
-    with deltas from the previous release (`vpk download`). vpk needs .NET 8 (`actions/setup-dotnet`)
-    and `mksquashfs` (package `squashfs-tools`). vpk names the AppImage after the channel
-    (`rustypad-linux-x64.AppImage`); `linux-publish` renames it in the release once vpk has uploaded
-    it (`PATCH releases/assets/<id>`), and the job attests a copy under the release name.
+    0.8.0 `x64` and `arm64`). Velopack's channels and so its update files follow them since the
+    release after 0.8.1-beta.2: channels `linux-x86_64` and `linux-aarch64`, update packages
+    `rustypad-<version>-linux-x86_64-full.nupkg` (and `-delta`), feeds `releases.linux-x86_64.json`
+    and `assets.linux-x86_64.json`. Up to 0.8.1-beta.2 they were `linux-x64` and `linux-arm64`.
+  - **Updates from the old channels stop there.** An AppImage follows the channel it was packed
+    with, so copies of 0.6.0-beta.1 to 0.8.1-beta.2 keep asking for `releases.linux-x64.json` /
+    `releases.linux-arm64.json`, which later releases do not publish: Velopack merges the feeds of
+    every release, finds nothing newer than 0.8.1-beta.2 and says the copy is up to date. Their
+    owners download the new AppImage once; it updates itself from then on. The owner accepted this
+    (December 2026). Keeping them updating would take a bridge: for a while, each release also packed
+    and uploaded under the old channels (same binary), and the app moving itself to the new channel
+    with Velopack's `UpdateOptions::ExplicitChannel` when its own channel is an old one (not done).
+  - `vpk pack -r linux-<x64|arm64> -c linux-<x86_64|aarch64>` (`-r` is .NET's runtime identifier,
+    which has only the `x64`/`arm64` names) makes the AppImage with the update package and feed,
+    with deltas from the previous release of the channel (`vpk download`; none for the first release
+    of the new channels). vpk needs .NET 8 (`actions/setup-dotnet`) and `mksquashfs` (package
+    `squashfs-tools`). vpk names the AppImage after the channel (`rustypad-linux-x86_64.AppImage`),
+    which is the release name, so it is uploaded and attested as it is (up to 0.8.1-beta.2
+    `linux-publish` renamed `rustypad-linux-x64.AppImage` in the release).
   - `rustypad-linux-<x86_64|aarch64>.tar.gz`: the binary, `rustypad.png`, `rustypad.svg` and the
     licence.
   - `.deb` and `.rpm` (since the release after 0.8.0), made by nfpm from `packaging/nfpm.yaml` through
@@ -52,8 +63,8 @@ changing platform code.
     types and removed it when switched off, and `apt remove` took the files away. The .rpm was read
     with `rpm -qip` / `--requires` / `-qlp`, not installed (no Fedora here).
   - Job `linux-publish` runs after the Windows job, which makes the GitHub release, and merges both
-    channels into it (`vpk upload github --merge`, `--pre` for a beta), renames the AppImages and
-    uploads the tarballs and packages; it fails if any of the eight Linux files is missing.
+    channels into it (`vpk upload github --merge`, `--pre` for a beta) and uploads the tarballs and
+    packages; it fails if any of the eight Linux files or the two update feeds is missing.
 - **A copy from a .deb or .rpm** (`rp_win::desktop::from_package`: the binary under `/usr`, not an
   AppImage) has the package's menu entry and icons. It writes no entry or icons of its own at start;
   Settings' "Open with" writes the user's entry (`~/.local/share/applications/rustypad.desktop`, the

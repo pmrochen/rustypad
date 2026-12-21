@@ -4,7 +4,7 @@ name: Release
 # portable zip and the update packages) and publishes the GitHub release that installed copies
 # update from. Linux x64 and ARM64 are built at the same time on Ubuntu 22.04 (the oldest base: its
 # glibc 2.35 runs on Ubuntu 22.04+, Debian 12+, Fedora 36+), packed as AppImages by Velopack (they
-# update themselves, channels linux-x64 and linux-arm64) and as tar.gz archives, and added to the
+# update themselves, channels linux-x86_64 and linux-aarch64) and as tar.gz archives, and added to the
 # release once the Windows job has made it.
 #
 # A BETA is a tag whose version has a hyphen (v0.2.0-beta.1). It is published as a GitHub
@@ -120,8 +120,9 @@ jobs:
     strategy:
       matrix:
         include:
-          # arch: Velopack's channel (linux-x64, linux-arm64: kept, as installed AppImages follow them);
-          # name: in the files' names, as Linux names the architectures
+          # arch: the .NET runtime identifier vpk packs for (linux-x64, linux-arm64);
+          # name: Linux's name for the architecture, in the files' names and Velopack's channel
+          # (linux-x86_64, linux-aarch64; up to 0.8.1-beta.2 the channels were linux-x64 and linux-arm64)
           - arch: x64
             name: x86_64
             runner: ubuntu-22.04
@@ -157,14 +158,14 @@ jobs:
         run: dotnet tool install -g vpk --version ${{ env.VPK_VERSION }}
       - name: Previous release (for delta updates)
         continue-on-error: true
-        run: vpk download github -c linux-${{ matrix.arch }} --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '' }}
+        run: vpk download github -c linux-${{ matrix.name }} --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '' }}
       - name: Pack (AppImage)
         # rustypad writes its own menu entry and icons at start (rp_win::desktop), pointing at $APPIMAGE.
-        # vpk names it after the channel (rustypad-linux-x64.AppImage); linux-publish renames it in the
-        # release, and the copy under its release name is what is attested
+        # vpk names the AppImage, the update packages and the feed after the channel
+        # (rustypad-linux-x86_64.AppImage, rustypad-<version>-linux-x86_64-full.nupkg, releases.linux-x86_64.json)
         run: |
-          vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r linux-${{ matrix.arch }} -c linux-${{ matrix.arch }} -p publish -e rustypad --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.png --categories "Utility;TextEditor" --releaseNotes .github/release-notes/${{ github.ref_name }}.md
-          cp Releases/rustypad-linux-${{ matrix.arch }}.AppImage rustypad-linux-${{ matrix.name }}.AppImage
+          vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r linux-${{ matrix.arch }} -c linux-${{ matrix.name }} -p publish -e rustypad --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.png --categories "Utility;TextEditor" --releaseNotes .github/release-notes/${{ github.ref_name }}.md
+          test -f Releases/rustypad-linux-${{ matrix.name }}.AppImage
       - name: Archive (tar.gz)
         # for those who would rather not run an AppImage: the program, its icon and the licence; it adds
         # itself to the applications menu at its first start, and does not update itself
@@ -181,14 +182,14 @@ jobs:
         uses: actions/attest@v4
         with:
           subject-path: |
-            Releases/rustypad-${{ steps.v.outputs.version }}-linux-${{ matrix.arch }}-*.nupkg
-            rustypad-linux-${{ matrix.name }}.AppImage
+            Releases/rustypad-${{ steps.v.outputs.version }}-linux-${{ matrix.name }}-*.nupkg
+            Releases/rustypad-linux-${{ matrix.name }}.AppImage
             rustypad-linux-${{ matrix.name }}.tar.gz
             rustypad-linux-${{ matrix.name }}.deb
             rustypad-linux-${{ matrix.name }}.rpm
       - uses: actions/upload-artifact@v4
         with:
-          name: linux-${{ matrix.arch }}
+          name: linux-${{ matrix.name }}
           path: |
             Releases
             rustypad-linux-${{ matrix.name }}.tar.gz
@@ -203,12 +204,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: linux-x64
-          path: linux-x64
+          name: linux-x86_64
+          path: linux-x86_64
       - uses: actions/download-artifact@v4
         with:
-          name: linux-arm64
-          path: linux-arm64
+          name: linux-aarch64
+          path: linux-aarch64
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
@@ -221,23 +222,14 @@ jobs:
           v='${{ github.ref_name }}'; v="${v#v}"
           if [[ "$v" == *-* ]]; then mode=--pre; else mode=--publish; fi
           repo=${{ github.repository }}; tag=${{ github.ref_name }}
-          for arch in x64 arm64; do
-            vpk upload github -c linux-$arch -o linux-$arch/Releases --merge --repoUrl https://github.com/$repo --token ${{ github.token }} $mode --releaseName "rustypad $v" --tag $tag
+          # each channel's AppImage, update packages and feed, all named after the channel (linux-x86_64, linux-aarch64)
+          for name in x86_64 aarch64; do
+            vpk upload github -c linux-$name -o linux-$name/Releases --merge --repoUrl https://github.com/$repo --token ${{ github.token }} $mode --releaseName "rustypad $v" --tag $tag
           done
-          # the AppImages under Linux's names for the architectures (vpk uploads them under the channels');
-          # the update packages and feeds keep the channels' names, which installed copies look for
+          gh release upload $tag linux-x86_64/rustypad-linux-x86_64.{tar.gz,deb,rpm} linux-aarch64/rustypad-linux-aarch64.{tar.gz,deb,rpm} --repo $repo --clobber
+          # every Linux file there, the update feeds too, or the job fails
           asset() { gh api "repos/$repo/releases/tags/$tag" --jq ".assets[] | select(.name == \"$1\") | .id"; }
-          for pair in x64:x86_64 arm64:aarch64; do
-            old=rustypad-linux-${pair%%:*}.AppImage; new=rustypad-linux-${pair##*:}.AppImage
-            id=$(asset "$old")
-            [ -n "$id" ] || continue
-            # a re-run: the earlier run's renamed copy goes first
-            stale=$(asset "$new"); [ -z "$stale" ] || gh api -X DELETE "repos/$repo/releases/assets/$stale"
-            gh api -X PATCH "repos/$repo/releases/assets/$id" -f name="$new" --silent
-          done
-          gh release upload $tag linux-x64/rustypad-linux-x86_64.{tar.gz,deb,rpm} linux-arm64/rustypad-linux-aarch64.{tar.gz,deb,rpm} --repo $repo --clobber
-          # every Linux file there, or the job fails
-          for f in rustypad-linux-{x86_64,aarch64}.{AppImage,tar.gz,deb,rpm}; do [ -n "$(asset $f)" ] || { echo "::error::$f is missing from the release"; exit 1; }; done
+          for f in rustypad-linux-{x86_64,aarch64}.{AppImage,tar.gz,deb,rpm} releases.linux-{x86_64,aarch64}.json; do [ -n "$(asset $f)" ] || { echo "::error::$f is missing from the release"; exit 1; }; done
 
   virustotal:
     # once every file is in the release: the installers, portable zips, AppImages and archives go to

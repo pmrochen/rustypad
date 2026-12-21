@@ -65,6 +65,8 @@ with the release after 0.8.0):
 
 - `rustypad-linux-x86_64.AppImage`: make it executable (`chmod +x rustypad-linux-x86_64.AppImage`)
   and start it. It adds itself to the applications menu and updates itself like the Windows version.
+  An AppImage of 0.8.1-beta.2 or earlier does not see releases after it (their update files were
+  renamed): download the new AppImage once, and it updates itself from then on.
 - `rustypad-linux-x86_64.deb` (Debian, Ubuntu, Mint) and `rustypad-linux-x86_64.rpm` (Fedora,
   openSUSE): install it with the system's package manager, e.g.
   `sudo apt install ./rustypad-linux-x86_64.deb` or `sudo dnf install ./rustypad-linux-x86_64.rpm`.

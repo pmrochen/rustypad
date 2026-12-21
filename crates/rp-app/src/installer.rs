@@ -3,7 +3,9 @@
 //! two hours, downloaded in the background (deltas when smaller), and applied at the next start
 //! or by "Restart and update". Betas (versions with a hyphen) are only taken with the beta
 //! switch on, or by a copy that is a beta itself. Each architecture follows its own channel
-//! (win-x64, win-arm64), the one its package was built with.
+//! (win-x64, win-arm64, linux-x86_64, linux-aarch64), the one its package was built with. The
+//! Linux channels were linux-x64 and linux-arm64 up to 0.8.1-beta.2; AppImages of those versions
+//! don't see later releases.
 
 use std::sync::Mutex;
 use std::time::Duration;
