@@ -37,7 +37,7 @@ use rp_core::cli::{self, Args};
 use rp_core::session::Session;
 use rp_core::settings::{OpenFilesIn, StartupPref};
 
-use crate::workspace::{WindowInit, Workspace};
+use crate::workspace::{OpenFile, WindowInit, Workspace};
 
 /// Opens a file in the window it is dispatched in (Settings > Edit settings file).
 #[derive(Clone, PartialEq, Debug, Action)]
@@ -293,9 +293,7 @@ fn open_args(args: Args, cx: &mut App) -> Option<Target> {
             let _ = handle.update(cx, |_, window, cx| {
                 window.activate_window();
                 ws.update(cx, |ws, cx| {
-                    for f in args.files {
-                        ws.open_request(f, enc, window, cx);
-                    }
+                    ws.open_files(args.files.into_iter().map(|f| OpenFile::asked(f, enc)), window, cx);
                 });
             });
             Target::Window(handle, ws)
@@ -525,9 +523,7 @@ fn window_ready(handle: WindowHandle<gpui_kit::base::Root>, ws: Entity<Workspace
         let _ = handle.update(cx, |_, window, cx| {
             window.activate_window();
             ws.update(cx, |ws, cx| {
-                for (f, enc) in w.files {
-                    ws.open_request(f, enc, window, cx);
-                }
+                ws.open_files(w.files.into_iter().map(|(f, enc)| OpenFile::asked(f, enc)), window, cx);
                 if w.settings {
                     ws.open_settings(window, cx);
                 }

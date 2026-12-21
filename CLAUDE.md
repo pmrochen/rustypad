@@ -79,8 +79,11 @@ crates/rp-win    Windows integration with the same API everywhere (stubs where n
 crates/rp-app    the GPUI app (binary `rustypad`)
   src/lib.rs          start-up order: Velopack hooks → elevated helper → single instance → GPUI
   src/app.rs          windows, session saving, settings side effects, quit/background
-  src/workspace.rs    a window: tab strip (rustyfiles' look), commands, file open/save, close logic
-  src/document.rs     one document: EditorState + path/encoding/EOL/dirty, markers, recovery, reload
+  src/workspace.rs    a window: tab strip (rustyfiles' look), commands, file open/save, close logic. Files
+                      opened together (`open_files`: one command line, drop or Open dialog) are read at the
+                      same time and arrive in any order; `Batch` puts their tabs in the order asked for
+  src/document.rs     one document: EditorState + path/encoding/EOL/dirty, markers, recovery, reload, the
+                      paler selection of an inactive window (`mark_inactive_selection`)
   src/editor_view.rs  editor + minimap + preview; minimap.rs, preview.rs
   src/preview.rs      Markdown (gpui-base's TextView on a TextViewState; alerts as block surfaces;
                       pictures resolved next to the file, `data:` decoded here; links: web in the
@@ -471,6 +474,16 @@ release build and a start-up check (PORTING.md).
 - **Linux and macOS ports**: what is done, how Linux ships, what is left to build and to check on
   real machines, and the macOS plan are in PORTING.md.
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
+- **Selection in an inactive window** (December 2026): gpui-base paints an input's selection only while
+  its window is active, with no option for it. In the editor rustypad draws it itself as a range
+  decoration, at half strength (`INACTIVE_SELECTION`). Text selected in a small box (the find bar, the
+  Settings search) still loses its highlight: those have no decorations, so that needs a change in
+  gpui-base.
+  gpui-base. Text selected in the Markdown preview keeps its highlight at full strength:
+  gpui-component's `TextViewStyle` has no selection colour (gpui-base's has).
+- A **debug build** ends when a Markdown preview opens (seen with one test file, December 2026): GPUI
+  asserts that no two accessibility nodes share an id, and a release build leaves the second one out.
+  The duplicate node is not looked into yet.
 - Undo and Redo are never grayed out, and Unfold all only when nothing can fold: gpui-base (0.11 and
   1.0) keeps its undo history and the folded ranges private (`undo_manager`, `display_map`).
 - **Preview timings** (December 2026, Linux sandbox, `--profile fast`, software rendering; a desktop
