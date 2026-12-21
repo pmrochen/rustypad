@@ -5,7 +5,10 @@
 //!   for every window; for a menu that would take the focus (and the active look, Mica) from the
 //!   window the menu belongs to, which keeps the keyboard. A window subclass answers
 //!   `MA_NOACTIVATE` instead; everything else goes on to GPUI.
-//! - Windows 11's small rounded corners, as its own menus have.
+//! - Windows 11's small rounded corners and its thin grey frame, as its own menus have. GPUI (0.3.0)
+//!   hides the frame of every popup (`DWMWA_BORDER_COLOR` = none), and without it the corners
+//!   could not be seen either: the menu's colour is close to the editor's under it. The frame is
+//!   given back the system's colour, which also follows the theme (`DWMWA_USE_IMMERSIVE_DARK_MODE`).
 //! - The material: GPUI makes the window with a Mica backdrop (so it draws a transparent
 //!   background), and this sets the backdrop the menu asked for: Mica, Mica Alt or Acrylic
 //!   (Windows' flyout material), dark or light as the app's theme.
@@ -28,8 +31,9 @@ pub fn prepare(hwnd: isize, backdrop: Backdrop, dark: bool) {
     unsafe {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::Graphics::Dwm::{
-            DWMSBT_MAINWINDOW, DWMSBT_TABBEDWINDOW, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
-            DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUNDSMALL, DwmSetWindowAttribute,
+            DWMSBT_MAINWINDOW, DWMSBT_TABBEDWINDOW, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT,
+            DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUNDSMALL,
+            DwmSetWindowAttribute,
         };
         use windows::Win32::UI::Shell::SetWindowSubclass;
         let hwnd = HWND(hwnd as *mut core::ffi::c_void);
@@ -39,6 +43,8 @@ pub fn prepare(hwnd: isize, backdrop: Backdrop, dark: bool) {
         };
         // (ignored where Windows does not know it: Windows 10 keeps square corners)
         set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUNDSMALL.0);
+        // the system's frame, which GPUI turned off (Windows 10 has none and ignores it)
+        set(DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT as i32);
         let kind = match backdrop {
             Backdrop::Keep => return,
             Backdrop::Mica => DWMSBT_MAINWINDOW,
