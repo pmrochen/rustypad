@@ -479,6 +479,11 @@ release build and a start-up check (PORTING.md).
   decoration, at half strength (`INACTIVE_SELECTION`). Text selected in a small box (the find bar, the
   Settings search) still loses its highlight: those have no decorations, so that needs a change in
   gpui-base.
+  gpui-base. Text selected in the Markdown preview keeps its highlight at full strength:
+  gpui-component's `TextViewStyle` has no selection colour (gpui-base's has).
+- A **debug build** ends when a Markdown preview opens (seen with one test file, December 2026): GPUI
+  asserts that no two accessibility nodes share an id, and a release build leaves the second one out.
+  The duplicate node is not looked into yet.
 - Undo and Redo are never grayed out, and Unfold all only when nothing can fold: gpui-base (0.11 and
   1.0) keeps its undo history and the folded ranges private (`undo_manager`, `display_map`).
 - **Preview timings** (December 2026, Linux sandbox, `--profile fast`, software rendering; a desktop
