@@ -9,6 +9,7 @@ pub mod notepad;
 pub mod package;
 pub mod popup;
 pub mod print;
+pub mod process;
 pub mod spell;
 pub mod startup;
 pub mod system;
