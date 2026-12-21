@@ -321,12 +321,15 @@ release build and a start-up check (PORTING.md).
   way counts as present (`Popups::opening`), and one that arrives after its menu closed or moved on is
   removed at once; closing the menu cancels those still on their way. `rp_win::popup`
   subclasses each to answer `WM_MOUSEACTIVATE` with `MA_NOACTIVATE` (GPUI answers `MA_ACTIVATE`, which
-  would take the focus and the active look from the main window), sets small rounded corners and the
+  would take the focus and the active look from the main window), sets small rounded corners, the
+  system's thin grey frame (gpui 0.3.0 hides it on every popup, `DWMWA_BORDER_COLOR` = none; without it
+  the corners did not show either, December 2026) and the
   backdrop (GPUI is asked for Mica so it draws a transparent background). The main window keeps the
   keyboard and the click-away; another app taking the focus closes the menu. Levels keep to the
-  display's work area (`window.bounds().origin` is the client area's screen origin). Upstream issues
-  to watch: a second monitor of another DPI (such windows are placed wrong: zed PR 65002 is open) and
-  the 1 px system border (removed upstream after 0.3.15, zed PR 66680). The in-window menus remain
+  display's work area (`window.bounds().origin` is the client area's screen origin). Upstream issue
+  to watch: a second monitor of another DPI (such windows are placed wrong: zed PR 65002 is open). The
+  1 px system border that upstream removed (zed PR 66680, in gpui 0.3.0) is the menus' frame, given back
+  by `rp_win::popup::prepare`. The in-window menus remain
   (elsewhere than Windows, and with `RUSTYPAD_POPUP_MENUS=0`); the default is in `ctx_menu::popup_menus`.
 - Per-document right-to-left reading order (Notepad's Ctrl+Right Shift) is not available: the
   editor aligns RTL paragraphs automatically, and the UI mirrors for Arabic and Hebrew (on Linux, long
