@@ -2,7 +2,9 @@
 //! the editor (with minimap and preview beside it) and the status bar. Every command of the app
 //! is handled here for the active tab.
 
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName as L;
@@ -133,11 +135,69 @@ pub struct Workspace {
     context_menu_dismiss: Option<Subscription>,
     /// The last time each document was checked for outside changes.
     disk_prompt_open: bool,
-    /// Files being read to open as tabs (`open_path`), with their tabs' ids. They are in the
+    /// Files being read to open as tabs (`open_file`), with their tabs' ids. They are in the
     /// session meanwhile: a file opened just before the window closes (rustypad launched with it,
     /// then the window closed at once) comes back with the others instead of being dropped.
     opening: Vec<(u64, PathBuf)>,
     _subs: Vec<Subscription>,
+}
+
+/// A file to open as a tab: where to put the cursor (line, column) and the encoding, if asked for.
+pub struct OpenFile {
+    pub path: PathBuf,
+    pub at: Option<(u32, u32)>,
+    pub enc: Option<TextEncoding>,
+}
+
+impl OpenFile {
+    pub fn new(path: PathBuf) -> Self {
+        Self { path, at: None, enc: None }
+    }
+
+    /// A file named on the command line, or sent by another launch.
+    pub fn asked(req: OpenRequest, enc: Option<TextEncoding>) -> Self {
+        Self { path: PathBuf::from(&req.path), at: req.line.map(|l| (l, req.column.unwrap_or(1))), enc }
+    }
+}
+
+/// Files opened together (one command line, drop or Open dialog). Each is read on its own, so a
+/// slow one holds back no other, and they arrive in any order: this keeps the order asked for.
+#[derive(Default)]
+struct Batch {
+    /// The files' tab ids, in the order asked for.
+    ids: Vec<u64>,
+    /// The file that took the place of an empty untitled tab.
+    took_empty: Option<u64>,
+    /// A file that was open already was gone to after this many of `ids`: the ones before it do
+    /// not take the focus from it.
+    went_to: usize,
+}
+
+impl Batch {
+    fn order(&self, id: u64) -> usize {
+        self.ids.iter().position(|i| *i == id).unwrap_or(self.ids.len())
+    }
+
+    /// Where the tab of `id` goes among `tabs` (their ids): after the nearest file before it, else
+    /// before the nearest one after it. `None` when no other file of the batch has a tab yet.
+    fn place(&self, id: u64, tabs: &[Option<u64>]) -> Option<usize> {
+        let tab = |i: &u64| tabs.iter().position(|t| *t == Some(*i));
+        let n = self.order(id);
+        let before = self.ids[..n].iter().rev().find_map(tab).map(|ix| ix + 1);
+        before.or_else(|| self.ids.iter().skip(n + 1).find_map(tab))
+    }
+
+    /// Whether the tab of `id` is shown when it arrives, with `active` the tab shown now. The last
+    /// file asked for ends up in front; without `focus` (Settings: new tabs open behind), only the
+    /// first one does, when it takes the place of an empty tab.
+    fn shows(&self, id: u64, tabs: &[Option<u64>], active: Option<u64>, focus: bool) -> bool {
+        let n = self.order(id);
+        if focus {
+            n >= self.went_to && !self.ids.iter().skip(n + 1).any(|i| tabs.contains(&Some(*i)))
+        } else {
+            self.took_empty.is_some_and(|first| active == Some(first) && n < self.order(first))
+        }
+    }
 }
 
 impl Focusable for Workspace {
@@ -194,9 +254,7 @@ impl Workspace {
         match init {
             WindowInit::Session(ws) => this.restore(ws, window, cx),
             WindowInit::Files(files, enc) => {
-                for f in files {
-                    this.open_request(f, enc, window, cx);
-                }
+                this.open_files(files.into_iter().map(|f| OpenFile::asked(f, enc)), window, cx);
             }
             WindowInit::Settings => this.open_settings(window, cx),
             WindowInit::Empty => {}
@@ -233,6 +291,10 @@ impl Workspace {
 
     fn insert_tab(&mut self, tab: Tab, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
         let at = if self.tabs.is_empty() { 0 } else { self.active + 1 };
+        self.insert_tab_at(at, tab, focus, window, cx);
+    }
+
+    fn insert_tab_at(&mut self, at: usize, tab: Tab, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.tabs.insert(at.min(self.tabs.len()), tab);
         if focus || self.tabs.len() == 1 {
             self.activate(at.min(self.tabs.len() - 1), window, cx);
@@ -395,7 +457,7 @@ impl Workspace {
         let Some(path) = entry.path.clone() else {
             return;
         };
-        self.open_path(PathBuf::from(path), None, None, window, cx);
+        self.open_path(PathBuf::from(path), window, cx);
     }
 
     fn update_title(&self, window: &mut Window, cx: &App) {
@@ -412,20 +474,21 @@ impl Workspace {
 
     // ------------------------------------------------------------ opening files
 
-    /// Opens a file from the command line, rustyfiles, or a drop.
-    pub fn open_request(&mut self, req: OpenRequest, enc: Option<TextEncoding>, window: &mut Window, cx: &mut Context<Self>) {
-        let path = PathBuf::from(&req.path);
-        self.open_path(path, req.line.map(|l| (l, req.column.unwrap_or(1))), enc, window, cx);
+    pub fn open_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_files([OpenFile::new(path)], window, cx);
     }
 
-    pub fn open_path(
-        &mut self,
-        path: PathBuf,
-        at: Option<(u32, u32)>,
-        enc: Option<TextEncoding>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// Opens files asked for together (the command line, rustyfiles, a drop, the Open dialog): their
+    /// tabs are in the order given, whichever is read first.
+    pub fn open_files(&mut self, files: impl IntoIterator<Item = OpenFile>, window: &mut Window, cx: &mut Context<Self>) {
+        let batch = Rc::new(RefCell::new(Batch::default()));
+        for f in files {
+            self.open_file(f, &batch, window, cx);
+        }
+    }
+
+    fn open_file(&mut self, file: OpenFile, batch: &Rc<RefCell<Batch>>, window: &mut Window, cx: &mut Context<Self>) {
+        let OpenFile { path, at, enc } = file;
         let path = std::path::absolute(&path).unwrap_or(path);
         // already open in this window: go there
         if let Some(ix) = self.tabs.iter().position(|t| t.doc().is_some_and(|d| d.read(cx).path.as_deref() == Some(path.as_path()))) {
@@ -433,17 +496,20 @@ impl Workspace {
             if let (Some((l, c)), Some(d)) = (at, self.active_doc().cloned()) {
                 d.update(cx, |d, cx| d.go_to(l, c, window, cx));
             }
+            let mut b = batch.borrow_mut();
+            b.went_to = b.ids.len();
             return;
         }
         // a missing file opens as a new document that will be saved there (as Notepad offers)
         if !path.exists() {
             let id = crate::app::take_id(cx);
+            batch.borrow_mut().ids.push(id);
             let doc = self.make_doc(id, 0, window, cx);
             doc.update(cx, |d, cx| {
                 d.path = Some(path.clone());
                 d.detect_language(cx);
             });
-            self.replace_or_insert(doc, window, cx);
+            self.replace_or_insert(doc, batch, window, cx);
             return;
         }
         // already being read (launched twice at once): one tab
@@ -451,28 +517,31 @@ impl Workspace {
             return;
         }
         let id = crate::app::take_id(cx);
+        batch.borrow_mut().ids.push(id);
         self.opening.push((id, path.clone()));
         let read_path = path.clone();
+        let batch = batch.clone();
         cx.spawn_in(window, async move |this, cx| {
             let loaded = cx.background_spawn(async move { document::read_file(&read_path, enc) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.opening.retain(|(i, _)| *i != id);
-                this.opened(id, path, at, loaded, window, cx);
+                this.opened(id, OpenFile { path, at, enc }, &batch, loaded, window, cx);
             });
         })
         .detach();
     }
 
-    /// A file read by `open_path`: its tab, or why it could not be opened.
+    /// A file read by `open_file`: its tab, or why it could not be opened.
     fn opened(
         &mut self,
         id: u64,
-        path: PathBuf,
-        at: Option<(u32, u32)>,
+        file: OpenFile,
+        batch: &Rc<RefCell<Batch>>,
         loaded: Result<document::Loaded, String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let OpenFile { path, at, .. } = file;
         match loaded {
             Ok(loaded) => {
                 let doc = self.make_doc(id, 0, window, cx);
@@ -483,7 +552,7 @@ impl Workspace {
                     }
                 });
                 crate::settings::update_quiet(cx, |s| s.note_recent(&path.display().to_string()));
-                self.replace_or_insert(doc, window, cx);
+                self.replace_or_insert(doc, batch, window, cx);
             }
             Err(e) => self.error(
                 &crate::i18n::tf("Couldn't open {name}: {error}", &[("name", &path.display().to_string()), ("error", &e)]),
@@ -493,17 +562,31 @@ impl Workspace {
         }
     }
 
-    /// A file opened into a window whose only tab is an empty untitled one takes its place.
-    fn replace_or_insert(&mut self, doc: Entity<Document>, window: &mut Window, cx: &mut Context<Self>) {
+    /// A file opened into a window whose only tab is an empty untitled one takes its place. Files
+    /// opened together (`batch`) stand next to each other, in the order asked for.
+    fn replace_or_insert(&mut self, doc: Entity<Document>, batch: &Rc<RefCell<Batch>>, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = crate::settings::get(cx).focus_new_tab;
+        let id = doc.read(cx).id;
+        let ids: Vec<Option<u64>> = self.tabs.iter().map(|t| t.doc().map(|d| d.read(cx).id)).collect();
+        let mut batch = batch.borrow_mut();
+        if let Some(at) = batch.place(id, &ids) {
+            let show = batch.shows(id, &ids, ids.get(self.active).copied().flatten(), focus);
+            if show && !focus {
+                batch.took_empty = Some(id);
+            }
+            self.insert_tab_at(at, Tab { kind: TabKind::Doc(doc) }, show, window, cx);
+            return;
+        }
         if let Some(Tab { kind: TabKind::Doc(cur) }) = self.tabs.get(self.active)
             && cur.read(cx).is_pristine(cx)
         {
+            batch.took_empty = Some(id);
             self.tabs[self.active] = Tab { kind: TabKind::Doc(doc) };
             self.activate(self.active, window, cx);
             return;
         }
-        let focus = crate::settings::get(cx).focus_new_tab;
-        self.insert_tab(Tab { kind: TabKind::Doc(doc) }, focus, window, cx);
+        let show = focus && batch.shows(id, &ids, None, true);
+        self.insert_tab(Tab { kind: TabKind::Doc(doc) }, show, window, cx);
     }
 
     fn open_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -513,9 +596,7 @@ impl Workspace {
                 return;
             };
             let _ = this.update_in(cx, |this, window, cx| {
-                for p in paths {
-                    this.open_path(p, None, None, window, cx);
-                }
+                this.open_files(paths.into_iter().map(OpenFile::new), window, cx);
             });
         })
         .detach();
@@ -1357,7 +1438,7 @@ impl Render for Workspace {
             .text_color(p.text)
             .font_family(ui_font())
             .on_action(cx.listener(|this, _: &NewTab, window, cx| this.new_tab(window, cx)))
-            .on_action(cx.listener(|this, a: &crate::OpenPath, window, cx| this.open_path(PathBuf::from(&a.0), None, None, window, cx)))
+            .on_action(cx.listener(|this, a: &crate::OpenPath, window, cx| this.open_path(PathBuf::from(&a.0), window, cx)))
             // deferred: the new window's first tab reads every workspace, this one included
             .on_action(cx.listener(|_, _: &NewWindow, _, cx| {
                 cx.defer(|cx| {
@@ -1531,11 +1612,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &MinifyJson, window, cx| this.format_json(false, window, cx)))
             // files dropped on the window open in tabs
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-                for p in paths.paths() {
-                    if p.is_file() {
-                        this.open_path(p.clone(), None, None, window, cx);
-                    }
-                }
+                this.open_files(paths.paths().iter().filter(|p| p.is_file()).cloned().map(OpenFile::new), window, cx);
             }))
             .child(self.render_titlebar(&p, window, cx))
             .when(s.menu_bar, |d| d.child(crate::menus::menu_bar(&p, self, cx)))
@@ -1588,5 +1665,71 @@ pub fn ui_font() -> &'static str {
         if rp_win::system::windows_build() >= 22000 { "Segoe UI Variable Text" } else { "Segoe UI" }
     } else {
         ".SystemUIFont"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Batch;
+
+    /// Opens files 1, 2, 3… asked for in that order into `tabs` (0: an empty untitled tab), arriving
+    /// as `arrive` says, the way `replace_or_insert` does. Gives the tabs and the one shown.
+    fn open(tabs: &[u64], active: usize, arrive: &[u64], focus: bool) -> (Vec<u64>, u64) {
+        let mut tabs = tabs.to_vec();
+        let mut active = active;
+        let mut b = Batch { ids: (1..=arrive.len() as u64).collect(), ..Default::default() };
+        for &id in arrive {
+            let ids: Vec<Option<u64>> = tabs.iter().map(|t| Some(*t)).collect();
+            let (at, show) = match b.place(id, &ids) {
+                Some(at) => {
+                    let show = b.shows(id, &ids, ids[active], focus);
+                    if show && !focus {
+                        b.took_empty = Some(id);
+                    }
+                    (at, show)
+                }
+                None if tabs[active] == 0 => {
+                    b.took_empty = Some(id);
+                    tabs[active] = id;
+                    continue;
+                }
+                None => (active + 1, focus && b.shows(id, &ids, None, true)),
+            };
+            tabs.insert(at, id);
+            if show {
+                active = at;
+            } else if at <= active {
+                active += 1;
+            }
+        }
+        (tabs.clone(), tabs[active])
+    }
+
+    const ORDERS: [[u64; 3]; 6] = [[1, 2, 3], [1, 3, 2], [2, 1, 3], [2, 3, 1], [3, 1, 2], [3, 2, 1]];
+
+    #[test]
+    fn files_opened_together_keep_their_order() {
+        for arrive in ORDERS {
+            // a new window's empty tab is replaced; the last file ends up in front
+            assert_eq!(open(&[0], 0, &arrive, true), (vec![1, 2, 3], 3), "{arrive:?}");
+            // among other tabs they come after the one shown
+            assert_eq!(open(&[8, 9], 0, &arrive, true), (vec![8, 1, 2, 3, 9], 3), "{arrive:?}");
+        }
+    }
+
+    #[test]
+    fn files_opened_behind_keep_their_order() {
+        for arrive in ORDERS {
+            assert_eq!(open(&[0], 0, &arrive, false), (vec![1, 2, 3], 1), "{arrive:?}");
+            assert_eq!(open(&[8, 9], 0, &arrive, false), (vec![8, 1, 2, 3, 9], 8), "{arrive:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_already_open_keeps_the_focus_from_those_before_it() {
+        // asked for: 1, one already open (9), 2
+        let b = Batch { ids: vec![1, 2], went_to: 1, ..Default::default() };
+        assert!(!b.shows(1, &[Some(9)], None, true));
+        assert!(b.shows(2, &[Some(9)], None, true));
     }
 }

@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use gpui_kit::component::Theme;
 use gpui_kit::component::input::{
     EditorState, GutterDecoration, GutterDecorationCollection, InputEvent, Position, RangeDecoration, RangeDecorationCollection,
     RangeDecorationStyle, TextDecoration, TextDecorationCollection,
@@ -30,6 +31,9 @@ pub enum DocEvent {
 const WORDS_AT_ONCE: usize = 256 * 1024;
 /// The pause after the last change before a large text is counted again.
 const WORDS_DELAY: Duration = Duration::from_millis(300);
+
+/// How strong the selection is while the window is inactive, of its colour in an active one.
+const INACTIVE_SELECTION: f32 = 0.5;
 
 pub struct Document {
     pub id: u64,
@@ -58,6 +62,9 @@ pub struct Document {
     markers: Option<GutterDecorationCollection>,
     /// The find bar's highlights of every match.
     find_marks: Option<RangeDecorationCollection>,
+    /// The selection's paler highlight while the window is inactive (`mark_inactive_selection`),
+    /// and its colour.
+    inactive_marks: Option<(RangeDecorationCollection, Hsla)>,
     /// Wavy underlines of misspelled words, and the words with the system's suggestions: `None`
     /// until the right-click menu opens on the word (`suggestions_wanted`), as asking for them
     /// costs 7–11 ms a word (Windows) or 10–200 ms (Hunspell); a correction from the user's list
@@ -144,7 +151,13 @@ impl Document {
                 _ => {}
             }),
             // (the editor has no event for a selection that changed: it only notifies)
-            cx.observe(&editor, |this: &mut Self, _, cx| this.recount_selection(cx)),
+            cx.observe_in(&editor, window, |this: &mut Self, _, window, cx| {
+                this.recount_selection(cx);
+                this.mark_inactive_selection(window, cx);
+            }),
+            cx.observe_window_activation(window, |this: &mut Self, window, cx| this.mark_inactive_selection(window, cx)),
+            // (the theme can change while the window is inactive)
+            cx.observe_global_in::<Theme>(window, |this: &mut Self, window, cx| this.mark_inactive_selection(window, cx)),
         ];
         Self {
             id,
@@ -164,6 +177,7 @@ impl Document {
             word_wrap: None,
             markers: None,
             find_marks: None,
+            inactive_marks: None,
             spell_marks: None,
             misspellings: Vec::new(),
             spell_lang: None,
@@ -646,6 +660,43 @@ impl Document {
                 self.find_marks = Some(m);
             }
         }
+    }
+
+    // ------------------------------------------------------------ selection in an inactive window
+
+    /// The editor paints the selection only while its window is active (gpui-base's
+    /// `input/base/element.rs`). While it is not, the selection is drawn as a decoration, paler, so
+    /// that it stays in sight, as in other editors. Only what the editor would show itself: with
+    /// the keyboard elsewhere (the find bar), it shows no selection in an active window either.
+    fn mark_inactive_selection(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let inactive = !window.is_window_active();
+        if !inactive && self.inactive_marks.is_none() {
+            return;
+        }
+        let mut ranges = Vec::new();
+        if inactive && self.editor.read(cx).has_selection_focus(window, cx) {
+            ranges = self.editor.read(cx).selections().into_iter().map(|(r, _)| r).filter(|r| !r.is_empty()).collect();
+        }
+        let color = Theme::global(cx).selection.opacity(INACTIVE_SELECTION);
+        // Nothing changed: leave the marks alone. Setting them notifies the editor, whose every
+        // notification comes back here.
+        let same = match &self.inactive_marks {
+            Some((m, c)) => m.get_ranges(cx) == ranges && (ranges.is_empty() || *c == color),
+            None => ranges.is_empty(),
+        };
+        if same {
+            return;
+        }
+        let marks: Vec<RangeDecoration> =
+            ranges.into_iter().map(|r| RangeDecoration::new(r).with_style(RangeDecorationStyle::Fill).with_color(color)).collect();
+        let m = match self.inactive_marks.take() {
+            Some((m, _)) => {
+                m.set(marks, cx);
+                m
+            }
+            None => self.editor.update(cx, |e, cx| e.create_range_decorations_collection(marks, cx)),
+        };
+        self.inactive_marks = Some((m, color));
     }
 
     // ------------------------------------------------------------ saving

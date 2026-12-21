@@ -448,7 +448,7 @@ fn file_items(b: &Build, ws: &WeakEntity<Workspace>, st: &DocState) -> Vec<Item>
                 note: None,
                 run: Rc::new(move |window, cx| {
                     if let Some(ws) = ws.upgrade() {
-                        ws.update(cx, |ws, cx| ws.open_path(p.clone().into(), None, None, window, cx));
+                        ws.update(cx, |ws, cx| ws.open_path(p.clone().into(), window, cx));
                     }
                 }),
             }

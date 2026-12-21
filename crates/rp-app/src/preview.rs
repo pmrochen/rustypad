@@ -407,7 +407,7 @@ fn follow_link(url: &str, doc: &WeakEntity<Document>, ws: &WeakEntity<Workspace>
                 .await;
             match text {
                 Some(true) => {
-                    let _ = ws.update_in(cx, |ws, window, cx| ws.open_path(path, None, None, window, cx));
+                    let _ = ws.update_in(cx, |ws, window, cx| ws.open_path(path, window, cx));
                 }
                 Some(false) => {
                     let _ = cx.update(|_, cx| cx.open_with_system(&path));
