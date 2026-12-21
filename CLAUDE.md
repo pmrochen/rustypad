@@ -299,7 +299,9 @@ a separate single-instance group.
    update packages to the GitHub release. Each architecture is its own Velopack channel (`win-x64`,
    `win-arm64`; x64 was the unnamed `win` channel up to 0.3.0, whose copies don't see later releases).
    Linux x86_64 and aarch64 are built in the same run (AppImages, tar.gz archives, .deb and .rpm)
-   and added to the release after the Windows job has made it: see PORTING.md. Every file built (not the
+   and added to the release after the Windows job has made it, on the channels `linux-x86_64` and
+   `linux-aarch64` (`linux-x64` / `linux-arm64` up to 0.8.1-beta.2, whose AppImages don't see later
+   releases): see PORTING.md. Every file built (not the
    `releases.*.json` feeds) gets a build provenance attestation (`actions/attest`, before it is
    published; `gh attestation verify <file> --repo pmrochen/rustypad`). Then `virustotal.yml` (as
    rustyfiles') sends the installers, portable zips, AppImages and archives to VirusTotal, adds the
