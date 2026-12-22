@@ -1405,9 +1405,11 @@ impl Workspace {
             )
     }
 
-    /// The eye on a tab whose document can have a preview: shows or hides it for that tab. Seen only
-    /// while the pointer is on the tab (its room is kept, so the name does not move), in the accent
-    /// colour while the preview is on. Pressing it brings its tab to the front, where the preview is.
+    /// The eye on a tab whose document can have a preview: shows or hides it for that tab. Always
+    /// seen on the active tab, on the others while the pointer is on them (their room for it is kept, so
+    /// the name does not move), as rustyfiles' Open in terminal. It shows the
+    /// state: an open eye in the accent colour while the preview is on, a closed one while it is off.
+    /// Pressing it brings its tab to the front, where the preview is.
     fn preview_button(&self, ix: usize, on: bool, active: bool, tooltip: bool, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id(("tab-preview", ix))
@@ -1423,7 +1425,7 @@ impl Workspace {
             .justify_center()
             .rounded(theme::RADIUS_SM)
             .text_color(if on { p.accent } else { p.text_secondary })
-            .invisible()
+            .when(!active, |d| d.invisible())
             .group_hover("tab", |st| st.visible())
             .hover(|st| st.bg(p.pressed))
             .when(tooltip, |d| {
@@ -1432,7 +1434,7 @@ impl Workspace {
                     if active { tip.action(&TogglePreview, None) } else { tip }.build(window, cx)
                 })
             })
-            .child(Icon::new(L::Eye).size(px(14.)))
+            .child(Icon::new(if on { L::Eye } else { L::EyeClosed }).size(px(14.)))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_press(cx, move |this, window, cx| {
                 cx.stop_propagation();

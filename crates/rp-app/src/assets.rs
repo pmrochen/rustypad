@@ -82,6 +82,7 @@ gpui_kit::assets::icon_assets!(
         Download,
         Eraser,
         Eye,
+        EyeClosed,
         FileCode,
         FileCog,
         FilePen,
