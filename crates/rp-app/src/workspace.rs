@@ -80,12 +80,14 @@ const TAB_CHROME_W: f32 = 12. + 14. + 8. + 8. + 22. + 4. + 2.;
 /// with them.
 const TAB_H: f32 = 28.;
 const TAB_GAP: f32 = 2.;
-/// The app's icon in the title bar's corner stands in the middle of a place as wide as the close
-/// button in the other corner (gpui-component's window buttons are as wide as its title bar is
-/// tall, 34 px); the tabs start after it.
+/// The app's icon in the title bar's corner has a place as wide as the close button in the other
+/// corner (gpui-component's window buttons are as wide as its title bar is tall, 34 px). The first
+/// tab starts `TABS_PAD` after it, and the icon is in the middle between the window's edge and that
+/// tab.
 const APP_ICON_SIZE: f32 = 18.;
 const TITLEBAR_LEAD: f32 = WINDOW_BUTTON_W;
 const WINDOW_BUTTON_W: f32 = 34.;
+const TABS_PAD: f32 = 4.;
 /// How far right of its picture's middle the logo's sheet has to go to be in the middle itself: in
 /// the 1024 px file it spans 72 to 864.
 const APP_ICON_SHIFT: f32 = (512. - (72. + 864.) / 2.) / 1024.;
@@ -1205,7 +1207,7 @@ impl Workspace {
             .h_full()
             .items_end()
             .gap_1()
-            .pl_1()
+            .pl(px(TABS_PAD))
             .overflow_x_scroll()
             .track_scroll(&self.tab_scroll);
         if self.tab_scrolled_to != Some(self.active) {
@@ -1371,7 +1373,7 @@ impl Workspace {
                             img(crate::assets::app_icon_path(icon_px))
                                 .flex_shrink_0()
                                 .relative()
-                                .left(px(icon_w * APP_ICON_SHIFT))
+                                .left(px(TABS_PAD / 2. + icon_w * APP_ICON_SHIFT))
                                 .size(px(icon_w)),
                         ),
                     )

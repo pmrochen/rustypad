@@ -266,7 +266,8 @@ a separate single-instance group.
   An SVG shown in colour with `img(…)` is drawn by GPUI at twice the file's own size and then shrunk
   without averaging, so a large file shown small is jagged: give it the size it is shown at
   (`assets::app_icon_path` for the title bar's icon, in screen pixels; `assets::sized`). That icon stands
-  in a place as wide as the close button (34 px), level with the tabs.
+  in a place as wide as the close button (34 px), level with the tabs and in the middle between the
+  window's edge and the first tab.
 - **Keep it light**: avoid new heavy dependencies; check `cargo tree -p rp-app` growth; the release
   profile is thin LTO, `panic = "abort"`, stripped.
 - **Screen readers**: every UI element must be exposed to UI Automation. A new control, dialog, list
