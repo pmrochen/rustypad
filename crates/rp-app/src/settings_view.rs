@@ -965,8 +965,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
                 "copy" => (L::Copy, t!("Copy")),
                 "paste" => (L::ClipboardPaste, t!("Paste")),
                 "undo" => (L::Undo2, t!("Undo")),
-                "redo" => (L::Redo2, t!("Redo")),
-                _ => (L::Eye, t!("Preview")),
+                _ => (L::Redo2, t!("Redo")),
             };
             let shown = !s.toolbar_hidden.iter().any(|h| h == key);
             let id = SharedString::from(format!("tb-{key}"));
@@ -1201,8 +1200,10 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
         card!(
             p,
             L::Eye,
-            t!("Preview"),
-            Some(t!("A live view beside the editor: Markdown rendered, CSV and TSV as a table, JSON as a tree.")),
+            t!("Show the preview of newly opened documents"),
+            Some(t!(
+                "A live view beside the editor: Markdown rendered, CSV and TSV as a table, JSON as a tree. The eye button on a tab shows or hides it for that tab only."
+            )),
             sw("preview", p, s.preview, |s, v| s.preview = v),
         ),
     ];

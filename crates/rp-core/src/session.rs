@@ -30,6 +30,9 @@ pub struct TabSession {
     pub cursor: usize,
     pub scroll_y: f64,
     pub word_wrap: Option<bool>,
+    /// The preview is on for this tab (None: a session from before tabs had their own switch, or a
+    /// file still being opened; the setting for newly opened documents decides).
+    pub preview: Option<bool>,
     /// The text differs from the file: it is in `backup/<id>.txt`.
     pub dirty: bool,
     /// The file's modification time (ms since 1970) and size when it was last loaded or saved,
@@ -162,7 +165,7 @@ mod tests {
             tabs: vec![
                 TabSession { id: 1, untitled: 1, ..Default::default() },
                 TabSession { id: 2, path: Some("a.txt".into()), dirty: true, cursor: 5, ..Default::default() },
-                TabSession { id: 4, path: Some("b.txt".into()), ..Default::default() },
+                TabSession { id: 4, path: Some("b.md".into()), preview: Some(true), ..Default::default() },
             ],
             active: 1,
         });

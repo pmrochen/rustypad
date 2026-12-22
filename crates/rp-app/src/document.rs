@@ -59,6 +59,9 @@ pub struct Document {
     pub file_stamp: (i64, u64),
     /// Word wrap of this tab, when it differs from the setting.
     pub word_wrap: Option<bool>,
+    /// The preview is on for this tab: at first as Settings has it for newly opened documents, then
+    /// switched for the tab alone. Kept also while the text has no preview (`shown_preview`).
+    pub preview_on: bool,
     markers: Option<GutterDecorationCollection>,
     /// The find bar's highlights of every match.
     find_marks: Option<RangeDecorationCollection>,
@@ -175,6 +178,7 @@ impl Document {
             large: false,
             file_stamp: (0, 0),
             word_wrap: None,
+            preview_on: s.preview,
             markers: None,
             find_marks: None,
             inactive_marks: None,
@@ -230,6 +234,9 @@ impl Document {
         self.encoding = tab.encoding;
         self.eol = tab.eol;
         self.word_wrap = tab.word_wrap;
+        if let Some(on) = tab.preview {
+            self.preview_on = on;
+        }
         self.untitled = tab.untitled;
         self.path = tab.path.as_ref().map(PathBuf::from);
         self.word_count = None;
@@ -952,6 +959,7 @@ impl Document {
             cursor: e.cursor(),
             scroll_y: e.scroll_y_f64(),
             word_wrap: self.word_wrap,
+            preview: Some(self.preview_on),
             dirty: self.dirty,
             file_mtime_ms: self.file_stamp.0,
             file_len: self.file_stamp.1,
@@ -1008,6 +1016,25 @@ impl Document {
 
     pub fn word_wrap_on(&self, cx: &App) -> bool {
         self.word_wrap.unwrap_or(crate::settings::get(cx).word_wrap)
+    }
+
+    /// The preview this document can have (Markdown, CSV, TSV, JSON), shown or not.
+    pub fn preview_kind(&self) -> Option<rp_core::language::PreviewKind> {
+        let name = self.path.as_ref().and_then(|p| p.file_name()).and_then(|n| n.to_str());
+        rp_core::language::preview_kind(&self.language, name)
+    }
+
+    /// The preview shown beside the editor now.
+    pub fn shown_preview(&self) -> Option<rp_core::language::PreviewKind> {
+        self.preview_kind().filter(|_| self.preview_on)
+    }
+
+    /// Shows or hides the preview of this tab. A document that has none stays as it is.
+    pub fn toggle_preview(&mut self, cx: &mut Context<Self>) {
+        if self.preview_kind().is_some() {
+            self.preview_on = !self.preview_on;
+            cx.emit(DocEvent::Meta);
+        }
     }
 }
 

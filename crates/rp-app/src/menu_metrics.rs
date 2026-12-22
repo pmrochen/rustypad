@@ -14,7 +14,7 @@ pub struct MenuMetrics {
     pub bar_h: f32,
     /// The bar with Appearance › Compact window on.
     pub bar_h_compact_window: f32,
-    /// A toolbar button (Cut, Copy, Paste, Undo, Redo, Preview, Settings).
+    /// A toolbar button (Cut, Copy, Paste, Undo, Redo, Settings).
     pub tool_w: f32,
     pub tool_h: f32,
     pub tool_icon: f32,

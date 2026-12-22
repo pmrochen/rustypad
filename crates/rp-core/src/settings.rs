@@ -219,7 +219,8 @@ pub struct Settings {
     pub minimap: bool,
     pub minimap_only_with_scrollbar: bool,
     pub minimap_click: MinimapClick,
-    /// Live preview beside the editor for Markdown, CSV/TSV, JSON.
+    /// Whether a newly opened document shows the live preview beside the editor (Markdown, CSV/TSV,
+    /// JSON). Each tab then has its own switch (`TabSession::preview`).
     pub preview: bool,
     pub tab_size: u8,
     pub insert_spaces: bool,
@@ -379,9 +380,8 @@ pub fn font_stack(stack: &str) -> Vec<String> {
         .collect()
 }
 
-/// The menu bar's buttons, in their order (the edit buttons after the menus, Preview on the right beside
-/// Settings): Settings > Appearance > Toolbar buttons turns each on or off.
-pub const TOOLBAR_BUTTONS: [&str; 6] = ["cut", "copy", "paste", "undo", "redo", "preview"];
+/// The menu bar's buttons, in their order (the edit buttons after the menus): Settings > Appearance > Toolbar buttons turns each on or off.
+pub const TOOLBAR_BUTTONS: [&str; 5] = ["cut", "copy", "paste", "undo", "redo"];
 
 /// rustypad's line spacing: gpui-component's code editor rows (its `EDITOR_LINE_HEIGHT`).
 pub const LINE_SPACING_DEFAULT: f32 = 1.5;

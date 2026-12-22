@@ -1,4 +1,4 @@
-//! Notepad's menu under the tabs (File, Edit, View, with Preview and the settings gear on the right), the
+//! Notepad's menu under the tabs (File, Edit, View, with the settings gear on the right), the
 //! menu button in the title bar that stands in for it while the menu bar is off, and the
 //! tab's right-click menu. Menu items carry their actions, so their shortcuts (the user's own,
 //! from Settings > Actions) are shown beside them.
@@ -17,7 +17,7 @@ use crate::ctx_menu::{Anchor, ContextMenu, Fit, Item, Run};
 use crate::menu_metrics::MenuMetrics;
 use crate::t;
 use crate::theme::Palette;
-use crate::workspace::{OnPress as _, Workspace, a11y_listener};
+use crate::workspace::{Workspace, a11y_listener};
 
 fn a(action: impl Action) -> Box<dyn Action> {
     Box::new(action)
@@ -26,17 +26,12 @@ fn a(action: impl Action) -> Box<dyn Action> {
 pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     let s = crate::settings::get(cx);
     let hidden = s.toolbar_hidden.clone();
-    let preview_on = s.preview;
     // rustyfiles' command bar (44 high, 38 in the compact window), or the compact menus' (32)
     let m = MenuMetrics::get(cx);
     let bar_h = m.bar_h(s.compact_window);
     let editor = ws.active_doc().map(|d| d.read(cx).editor.clone());
     let has_selection = editor.as_ref().is_some_and(|e| !e.read(cx).selected_range().is_empty());
     let on_doc = editor.is_some();
-    let previewable = ws.active_doc().is_some_and(|d| {
-        let d = d.read(cx);
-        rp_core::language::preview_kind(&d.language, d.path.as_ref().and_then(|p| p.file_name()).and_then(|n| n.to_str())).is_some()
-    });
     let open = ws.menu_open;
     let anchors = ws.menu_anchors.clone();
     let menu = |ix: usize, id: &'static str, label: &'static str, cx: &mut Context<Workspace>| {
@@ -129,9 +124,8 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
                 .child(crate::i18n::row().id("toolbar").role(Role::Toolbar).gap_0p5().items_center().children(tools))
         })
         .child(div().flex_1())
-        .when(!hidden.iter().any(|h| h == "preview"), |d| d.child(preview_button(p, previewable, preview_on, cx)))
         .child(
-            // (as wide as the toolbar's buttons, so that it lines up with Preview beside it)
+            // (as wide as the toolbar's buttons)
             bar_button(p, &m, "menu-settings", L::Settings, true)
                 .aria_label(t!("Settings"))
                 .when_some(crate::ctx_menu::hint("OpenSettings", cx), |d, keys| d.aria_keyshortcuts(keys))
@@ -197,20 +191,6 @@ pub fn menu_button(p: &Palette, size: f32, ws: &Workspace, tooltip: bool, cx: &m
                 set_menu(this, next, window, cx);
             }),
         )
-        .into_any_element()
-}
-
-/// The Preview switch beside Settings: pressed while the preview is shown, usable only on a
-/// document that has one (Markdown, CSV, TSV, JSON); the setting itself stays as it is on others.
-fn preview_button(p: &Palette, previewable: bool, on: bool, cx: &mut Context<Workspace>) -> AnyElement {
-    let shown = previewable && on;
-    bar_button(p, &MenuMetrics::get(cx), "tool-preview", L::Eye, previewable)
-        .aria_label(t!("Preview"))
-        .aria_toggled(if shown { Toggled::True } else { Toggled::False })
-        .when_some(crate::ctx_menu::hint("TogglePreview", cx), |d, keys| d.aria_keyshortcuts(keys))
-        .when(shown, |d| d.bg(p.pressed))
-        .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Preview")).action(&TogglePreview, None).build(window, cx))
-        .when(previewable, |d| d.on_press(cx, |_, _, cx| crate::settings::update(cx, |s| s.preview = !s.preview)))
         .into_any_element()
 }
 
@@ -443,7 +423,9 @@ pub struct DocState {
     pub comment: bool,
     /// The text is JSON, or looks like it (Format and Minify JSON).
     pub json: bool,
+    /// The document can have a preview, and whether it is shown.
     pub preview: bool,
+    pub preview_shown: bool,
     pub folds: bool,
     pub paste: bool,
     pub zoom: u16,
@@ -500,8 +482,8 @@ impl DocState {
         let lang = rp_core::language::by_id(&d.language).filter(|_| !d.language.is_empty());
         st.comment = lang.is_some_and(|l| !l.line_comment.is_empty() || !l.block_comment.0.is_empty());
         st.json = d.language == "json" || rope.chars().find(|c| !c.is_whitespace()).is_some_and(|c| c == '{' || c == '[');
-        let name = d.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string());
-        st.preview = rp_core::language::preview_kind(&d.language, name.as_deref()).is_some();
+        st.preview = d.preview_kind().is_some();
+        st.preview_shown = d.shown_preview().is_some();
         st.folds = s.folding && !e.fold_candidates().is_empty();
         st
     }
@@ -669,7 +651,7 @@ fn view_items(b: &Build, ws: &WeakEntity<Workspace>, st: &DocState) -> Vec<Item>
         b.toggle_if(t!("Word wrap"), L::TextWrap, wrap, a(ToggleWordWrap), st.doc),
         b.toggle(t!("Line numbers"), L::ListOrdered, s.line_numbers, a(ToggleLineNumbers)),
         b.toggle(t!("Minimap"), L::Map, s.minimap, a(ToggleMinimap)),
-        b.toggle_if(t!("Preview"), L::Eye, s.preview, a(TogglePreview), st.preview),
+        b.toggle_if(t!("Preview"), L::Eye, st.preview_shown, a(TogglePreview), st.preview),
         b.toggle(t!("Show whitespace"), L::Pilcrow, s.show_whitespace, a(ToggleWhitespace)),
         Item::Separator,
         // (gpui-component does not tell what is folded, only what can be)
