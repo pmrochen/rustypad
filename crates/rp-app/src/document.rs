@@ -6,14 +6,18 @@ use std::time::Duration;
 
 use gpui_kit::component::Theme;
 use gpui_kit::component::input::{
-    EditorState, GutterDecoration, GutterDecorationCollection, InputEvent, Position, RangeDecoration, RangeDecorationCollection,
-    RangeDecorationStyle, TextDecoration, TextDecorationCollection,
+    DisplayPoint, EditorState, GutterDecoration, GutterDecorationCollection, InputEvent, Position, RangeDecoration,
+    RangeDecorationCollection, RangeDecorationStyle, TextDecoration, TextDecorationCollection,
 };
 use gpui_kit::*;
 use rp_core::encoding::{self, Eol, TextEncoding};
-use rp_core::session::{Backups, TabSession};
+use rp_core::session::{Backups, TabSession, TopRow};
 
 use crate::t;
+
+/// How often a restored scroll position is corrected at most (`Document::settle_top`); once or twice
+/// is enough, unless the text no longer reaches that far.
+const TOP_CORRECTIONS: u8 = 4;
 
 pub enum DocEvent {
     /// The text changed (dirty state, counts, title).
@@ -103,6 +107,10 @@ pub struct Document {
     selection_busy: bool,
     /// Bumped on every edit; the delayed jobs (markers, recovery copy, Auto Save) check it.
     edit_serial: u64,
+    /// The text being brought back to the top of the editor (`settle_top`), and whether that has begun
+    /// (it waits for the first layout, which a tab in the background gets when it is shown).
+    restoring_top: Option<TopRow>,
+    settling_top: bool,
     /// What the preview shows (the Markdown view, the parsed table or JSON), while it shows (`crate::preview`).
     pub preview: Option<crate::preview::Preview>,
     backup_written: u64,
@@ -110,6 +118,16 @@ pub struct Document {
 }
 
 impl EventEmitter<DocEvent> for Document {}
+
+/// Runs `f` once the window has been drawn again: a frame's callbacks run before its drawing, so
+/// after the next drawing is the frame after the next.
+fn after_next_layout(
+    window: &mut Window,
+    cx: &mut Context<Document>,
+    f: impl FnOnce(&mut Document, &mut Window, &mut Context<Document>) + 'static,
+) {
+    cx.on_next_frame(window, move |_, window, cx| cx.on_next_frame(window, f));
+}
 
 /// What a file read gives.
 pub struct Loaded {
@@ -155,6 +173,10 @@ impl Document {
             }),
             // (the editor has no event for a selection that changed: it only notifies)
             cx.observe_in(&editor, window, |this: &mut Self, _, window, cx| {
+                if this.restoring_top.is_some() && !this.settling_top && this.editor.read(cx).line_height().is_some() {
+                    this.settling_top = true;
+                    this.settle_top(0, window, cx);
+                }
                 this.recount_selection(cx);
                 this.mark_inactive_selection(window, cx);
             }),
@@ -197,6 +219,8 @@ impl Document {
             selection_job: None,
             selection_busy: false,
             edit_serial: 0,
+            restoring_top: None,
+            settling_top: false,
             preview: None,
             backup_written: 0,
             _subs: subs,
@@ -220,6 +244,7 @@ impl Document {
         let text = self.baseline.clone();
         self.apply_indentation(&text, window, cx);
         self.editor.update(cx, |e, cx| e.set_value(text, window, cx));
+        self.restoring_top = None;
         self.detect_language(cx);
         self.dirty = false;
         // (setting the text is not an edit: the delayed jobs and the spelling start over here)
@@ -258,8 +283,10 @@ impl Document {
             e.set_value(text.clone(), window, cx);
             let cursor = tab.cursor.min(text.len());
             e.set_selected_range(cursor..cursor, cx);
+            // (right at once in a text that needs no wrapping; `settle_top` corrects the rest)
             e.set_scroll_y_f64(tab.scroll_y, cx);
         });
+        self.restoring_top = tab.top;
         match &tab.language {
             Some(l) => self.set_language(l.clone(), true, cx),
             None => self.detect_language(cx),
@@ -300,6 +327,7 @@ impl Document {
 
     fn on_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.edit_serial += 1;
+        self.restoring_top = None;
         self.refresh_dirty(cx);
         self.schedule_markers(cx);
         self.schedule_backup(cx);
@@ -770,12 +798,14 @@ impl Document {
         let loaded = read_file(&path, forced)?;
         let sel = self.editor.read(cx).selected_range();
         let scroll = self.editor.read(cx).scroll_y_f64();
+        let top = self.top_row(cx);
         self.load(path, loaded, window, cx);
         self.editor.update(cx, |e, cx| {
             let len = e.text().len();
             e.set_selected_range(sel.start.min(len)..sel.end.min(len), cx);
             e.set_scroll_y_f64(scroll, cx);
         });
+        self.restoring_top = top;
         Ok(())
     }
 
@@ -958,6 +988,7 @@ impl Document {
             eol: self.eol,
             cursor: e.cursor(),
             scroll_y: e.scroll_y_f64(),
+            top: self.top_row(cx),
             word_wrap: self.word_wrap,
             preview: Some(self.preview_on),
             dirty: self.dirty,
@@ -981,6 +1012,77 @@ impl Document {
     pub fn go_to(&mut self, line: u32, column: u32, window: &mut Window, cx: &mut Context<Self>) {
         self.editor.update(cx, |e, cx| {
             e.set_cursor_position(Position { line: line.saturating_sub(1), character: column.saturating_sub(1) }, window, cx);
+        });
+        self.keep_cursor_in_view(window, cx);
+    }
+
+    // ------------------------------------------------------------ scroll position
+
+    /// The text at the top of the editor: what is being restored while it is, else what the last
+    /// layout shows there (None before the first one).
+    fn top_row(&self, cx: &App) -> Option<TopRow> {
+        if self.restoring_top.is_some() {
+            return self.restoring_top;
+        }
+        let e = self.editor.read(cx);
+        let row_h = f64::from(f32::from(e.line_height()?));
+        let map = e.display_map();
+        let rows = (-e.scroll_y_f64()).max(0.) / row_h;
+        let row = (rows.floor() as usize).min(map.display_row_count().saturating_sub(1));
+        let at = map.display_pos_to_buffer_pos(DisplayPoint::new(row, 0));
+        Some(TopRow { line: at.line, column: at.col, past: (rows - row as f64).clamp(0., 1.) })
+    }
+
+    /// Puts the text being restored at the top of the editor, once the editor has been laid out.
+    /// gpui-base wraps the lines on screen first and the rest over the next frames, their rows
+    /// estimated until then, so a position in pixels is not where the text was. The first correction
+    /// can still go by an estimate of the text's own line; the layout after it wraps that line, so the
+    /// position is looked at again then (`round` counts). From then on the editor keeps the text in
+    /// place itself while it wraps the lines above.
+    fn settle_top(&mut self, round: u8, window: &mut Window, cx: &mut Context<Self>) {
+        let e = self.editor.read(cx);
+        let (Some(top), Some(row_h)) = (self.restoring_top, e.line_height()) else {
+            self.settling_top = false;
+            return;
+        };
+        let text = e.text();
+        let lines = text.len_lines(ropey::LineType::LF);
+        let line = top.line.min(lines.saturating_sub(1));
+        let start = text.line_to_byte_idx(line, ropey::LineType::LF);
+        let end = if line + 1 < lines { text.line_to_byte_idx(line + 1, ropey::LineType::LF) - 1 } else { text.len() };
+        let offset = text.floor_char_boundary((start + top.column).min(end));
+        let row = e.display_map().offset_to_display_row(offset, false);
+        let delta = -(row as f64 + top.past) * f64::from(f32::from(row_h)) - e.scroll_y_f64();
+        let off = delta.abs() > 0.5;
+        if off {
+            // (not `set_scroll_y_f64`: a position that waits for the next layout is off by the rows
+            // that layout wraps above it)
+            self.editor.update(cx, |e, cx| e.scroll_by_y_f64(delta, cx));
+        }
+        if round == 0 || (off && round < TOP_CORRECTIONS) {
+            after_next_layout(window, cx, move |this, window, cx| this.settle_top(round + 1, window, cx));
+        } else {
+            self.restoring_top = None;
+            self.settling_top = false;
+        }
+    }
+
+    /// After a jump of the cursor (Go to line, Find): the editor scrolls to where the cursor's row was
+    /// before it wraps the lines around it, which can leave the row outside the view in a large text
+    /// that is still being wrapped. Looks again once that layout is done.
+    pub fn keep_cursor_in_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.restoring_top = None;
+        after_next_layout(window, cx, |this, _, cx| {
+            this.editor.update(cx, |e, cx| {
+                let Some(row_h) = e.line_height() else { return };
+                let row_h = f64::from(f32::from(row_h));
+                let view_h = f64::from(f32::from(e.input_bounds().size.height));
+                let y = e.display_map().offset_to_display_row(e.cursor(), false) as f64 * row_h + e.scroll_y_f64();
+                let delta = if y < 0. { -y } else { (view_h - row_h - y).min(0.) };
+                if delta.abs() > 0.5 {
+                    e.scroll_by_y_f64(delta, cx);
+                }
+            });
         });
     }
 

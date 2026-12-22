@@ -8,7 +8,7 @@ longer applies (Cargo warns that the patch is unused): vendor that version with 
 
 This is the `accesskit_windows` crate 0.34.0 from crates.io (MIT OR Apache-2.0, `LICENSE-MIT`, `LICENSE-APACHE`,
 parts derived from Chromium under `LICENSE.chromium`; https://github.com/AccessKit/accesskit), which rustypad gets
-through GPUI (`gpui_platform_windows` 0.3.0, gpui-kit 1.0; before that gpui-pre-windows 0.3.14). It is used through `[patch.crates-io]` in the workspace's `Cargo.toml`.
+through GPUI (`gpui_platform_windows` 0.3.0, gpui-kit 1.1; before that gpui-pre-windows 0.3.14). It is used through `[patch.crates-io]` in the workspace's `Cargo.toml`.
 
 The changes are marked with `rustypad` comments.
 

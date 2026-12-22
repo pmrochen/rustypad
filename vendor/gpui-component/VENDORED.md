@@ -1,15 +1,15 @@
-# gpui-component 1.0.0, vendored for now with two changes
+# gpui-component 1.1.0, vendored for now with two changes
 
 **Temporary.** This copy goes away once gpui-kit releases both fixes: a syntect highlighter that runs one background parse at a
 time (or highlights only around what is visible) and a monospace-font check that does not look up a missing
 family when the default one is installed (below), and gpui-kit's `gpui-component` dependency uses that release:
 then delete this folder and its line in the workspace's `[patch.crates-io]`. If rustypad moves to another
 gpui-kit version before that, this copy no longer applies (Cargo warns that the patch is unused): vendor that
-version with the same change if its highlighter still starts a parse per pause in typing, or drop it. 1.0.0 still
-had the same `update()` (December 2026): the change made for 0.11.0 was carried over to it unchanged, its diff
-applying without conflicts.
+version with the same change if its highlighter still starts a parse per pause in typing, or drop it. 1.0.0 and
+1.1.0 still had the same `update()` and the same font check (December 2026; both files are identical in the two
+versions): the changes were carried over unchanged, their diff applying without conflicts.
 
-This is the `gpui-component` crate 1.0.0 from crates.io (gpui-kit, Apache-2.0, `LICENSE-APACHE`;
+This is the `gpui-component` crate 1.1.0 from crates.io (gpui-kit, Apache-2.0, `LICENSE-APACHE`;
 https://github.com/longbridge/gpui-kit, `crates/component`), which rustypad gets through `gpui-kit` for the editor.
 It is used through `[patch.crates-io]` in the workspace's `Cargo.toml`.
 

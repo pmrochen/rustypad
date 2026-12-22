@@ -38,7 +38,7 @@ Notepad and like rustyfiles**.
 | --- | --- |
 | Editor engine | gpui-component's code editor (`EditorState` / `Editor` from gpui-kit); extend it, don't write a new one |
 | Highlighting | syntect + two-face (gpui-kit feature `syntect`), not tree-sitter |
-| GPUI | latest upstream gpui-kit (1.0, official `gpui` 0.3.0), **not** rustyfiles' gpui-pre-windows fork. Windows open asynchronously: see "Windows open in a later task" below |
+| GPUI | latest upstream gpui-kit (1.1, official `gpui` 0.3.0), **not** rustyfiles' gpui-pre-windows fork. Windows open asynchronously: see "Windows open in a later task" below |
 | UI languages | 21: en, pl-PL, de-DE, fr-FR, es-ES, it-IT, nl-NL, pt-BR, ru-RU, uk-UA, tr-TR, id-ID, vi-VN, th-TH, hi-IN, ja-JP, ko-KR, zh-CN, zh-TW, ar, he-IL (id, nl, vi, th and hi added in December 2026: the languages ibis Office has that rustypad had not) |
 | Replacing Notepad | opt-in, both ways: per-user file associations (HKCU) **and** an IFEO `notepad.exe` redirect (elevated helper); both off by default |
 | rustyfiles companion | same look & settings layout; CLI/single-instance hooks so rustyfiles can use rustypad as its editor; "Open containing folder" opens the folder in rustyfiles when it is installed (`rustyfiles.exe --select <file>`: a new tab, the file selected), else Explorer; same Velopack/update/About setup. No "Match rustyfiles" option: rustypad never reads rustyfiles' settings (removed at the owner's request) |
@@ -451,13 +451,13 @@ release build and a start-up check (PORTING.md).
     `pretty_assertions = "1"` as upstream; run the same against crates.io's `markdown = "=1.0.0"`
     for a baseline. The copy goes once markdown-rs releases a fix (issue 113; PR 197 is the same
     change, PR 233 another) and gpui-base uses that release.
-  - `vendor/gpui-component` (1.0.0, through gpui-kit, the editor; the 0.11.0 change carried over): its syntect highlighter
+  - `vendor/gpui-component` (1.1.0, through gpui-kit, the editor; the 0.11.0 change carried over): its syntect highlighter
     (`src/highlighter/syntect_backend.rs`) runs one background parse of a large text at a time, the
     newest text after it, instead of one per pause in typing, which piled up on the background
     threads and held back the Markdown preview (see "Preview timings"). The result of a parse made
     while the text changed is moved by the edits made since, as the old highlights are. The crate's
     unit tests cannot be built from the package (they read files of the gpui-kit repository); the
-    change was checked in the app. The copy goes once gpui-kit releases such a fix (1.0.0 still
+    change was checked in the app. The copy goes once gpui-kit releases such a fix (1.1.0 still
     starts a parse per pause, December 2026); moving to another gpui-kit means vendoring that version again with
     the change, or dropping it. A second change, in `src/theme/mono_font.rs` (December 2026): at
     `init` gpui-component checks that its default monospace family (Consolas on Windows) is installed
@@ -519,8 +519,8 @@ release build and a start-up check (PORTING.md).
 - A **debug build** ends when a Markdown preview opens (seen with one test file, December 2026): GPUI
   asserts that no two accessibility nodes share an id, and a release build leaves the second one out.
   The duplicate node is not looked into yet.
-- Undo and Redo are never grayed out, and Unfold all only when nothing can fold: gpui-base (0.11 and
-  1.0) keeps its undo history and the folded ranges private (`undo_manager`, `display_map`).
+- Undo and Redo are never grayed out, and Unfold all only when nothing can fold: gpui-base (0.11 to
+  1.1) keeps its undo history and the folded ranges private (`undo_manager`, `display_map`).
 - **Preview timings** (December 2026, Linux sandbox, `--profile fast`, software rendering; a desktop
   is likely faster). Time from a keystroke to the frame that shows it, with the preview off: 2–7 ms.
   - Before: the Markdown view was not virtualised and was laid out in full every frame (35 ms at
@@ -765,6 +765,22 @@ release build and a start-up check (PORTING.md).
     than 0.7.1 is published, and a copy with its own settings folder does not check; check it at
     the beta: install 0.7.1, publish the beta, update with unsaved text open), Narrator and NVDA
     by ear, Windows ARM64 (CI builds it), Linux on real machines.
+- **After the move to gpui-kit 1.1** (December 2026; still GPUI 0.3.0, so what waits for a GPUI release
+  above still waits):
+  - *Wrapping over frames*: gpui-base wraps the lines on screen first and the rest over the next frames
+    (4 ms a frame), their rows estimated from their length until then. On Linux (sandbox, x86_64,
+    software rendering, `--profile fast`), 5 MB of long paragraphs is on screen 0.3 s after start instead
+    of 12.7 s, a letter typed after a resize shows after 0.4 s instead of 10.7 s, and memory is 186 MB
+    instead of 1.4 GB; the wrapping in the background took about 20 s for 1 MB and 90 s for 5 MB.
+  - *Positions in pixels are therefore not to be trusted in a large wrapped text*: the session keeps the
+    text at the top of the editor (`TabSession::top`: line, column, part of a row) beside `scroll_y`,
+    and `Document::settle_top` puts it back after the first layouts. Go to line and Find look again after
+    the layout (`Document::keep_cursor_in_view`), which could leave the row just outside the view.
+  - *Editor colours*: the syntect build now reads the stock theme's `editor.*` colours; `theme::apply`
+    clears them, so that the editor keeps to the palette.
+  - *Keys*: Shift+Delete cuts (1.0 deleted without the clipboard), Ctrl+Insert copies, Shift+Insert
+    pastes. Indenting several lines leaves empty ones alone; Shift+Tab also takes away a tab character
+    in a file indented with spaces. Centred pictures (`<p align="center">`) are centred in the preview.
 - Checked on Windows 11 (build 26300, December 2026) with a debug build:
   - **Window material**: Mica, Mica Alt, Acrylic and Solid all show and switch at runtime, active and
     inactive, in the Light and Dark themes. GPUI sets the material's light/dark variant

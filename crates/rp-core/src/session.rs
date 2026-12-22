@@ -29,6 +29,9 @@ pub struct TabSession {
     /// Cursor as a byte offset into the text.
     pub cursor: usize,
     pub scroll_y: f64,
+    /// The text at the top of the editor (None: a session from before it was kept, or a tab that was
+    /// never drawn; `scroll_y` decides).
+    pub top: Option<TopRow>,
     pub word_wrap: Option<bool>,
     /// The preview is on for this tab (None: a session from before tabs had their own switch, or a
     /// file still being opened; the setting for newly opened documents decides).
@@ -40,6 +43,21 @@ pub struct TabSession {
     pub file_mtime_ms: i64,
     pub file_len: u64,
     pub pinned: bool,
+}
+
+/// The place in the text where the editor's first visible row starts. The scroll position in pixels
+/// (`TabSession::scroll_y`) says too little on its own: the editor wraps a large text over many
+/// frames, and until then the height of the lines above is only estimated. It also changes with the
+/// window's width and the zoom.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct TopRow {
+    /// Line, from 0.
+    pub line: usize,
+    /// Byte offset in the line (a wrapped line has several rows).
+    pub column: usize,
+    /// How far the view is scrolled past the row's top, in rows (0 to 1).
+    pub past: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -165,7 +183,13 @@ mod tests {
             tabs: vec![
                 TabSession { id: 1, untitled: 1, ..Default::default() },
                 TabSession { id: 2, path: Some("a.txt".into()), dirty: true, cursor: 5, ..Default::default() },
-                TabSession { id: 4, path: Some("b.md".into()), preview: Some(true), ..Default::default() },
+                TabSession {
+                    id: 4,
+                    path: Some("b.md".into()),
+                    preview: Some(true),
+                    top: Some(TopRow { line: 12, column: 80, past: 0.5 }),
+                    ..Default::default()
+                },
             ],
             active: 1,
         });
