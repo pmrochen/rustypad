@@ -265,6 +265,15 @@ pub fn menu_bg(p: &Palette, cx: &App) -> Hsla {
     }
 }
 
+/// The colour of the menus' frame: the dividers' between their rows, laid over the menu's
+/// background. Windows draws the frame of a popup level in one opaque colour (`rp_win::popup`),
+/// so the divider's see-through colour is worked out here against the colour under it.
+pub fn menu_frame(p: &Palette, cx: &App) -> Hsla {
+    let (over, under) = (p.divider.to_rgb(), menu_bg(p, cx).to_rgb());
+    let mix = |a: f32, b: f32| a * over.a + b * (1. - over.a);
+    Rgba { r: mix(over.r, under.r), g: mix(over.g, under.g), b: mix(over.b, under.b), a: 1. }.into()
+}
+
 /// Whether to animate (Settings › Appearance › Animations, or Windows' own setting).
 pub fn animate(cx: &App) -> bool {
     match crate::settings::get(cx).animations {

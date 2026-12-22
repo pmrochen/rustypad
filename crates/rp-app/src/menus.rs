@@ -774,7 +774,8 @@ pub fn tab_context_menu<E: InteractiveElement + IntoElement + 'static>(el: E, ix
         }
         let pos = window.mouse_position();
         let restore = entity.read(cx).open_menu().and_then(|m| m.read(cx).restore_focus()).or_else(|| window.focused(cx));
-        let menu = cx.new(|cx| ContextMenu::new(Vec::new(), items, pos, None, restore, window, cx));
+        // (as wide as its longest row's text, as the status bar's short lists)
+        let menu = cx.new(|cx| ContextMenu::new(Vec::new(), items, pos, None, restore, window, cx).fit_to_text(window));
         entity.update(cx, |w, cx| w.show_context_menu(menu, None, window, cx));
     })
     .into_any_element()
