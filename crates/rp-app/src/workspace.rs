@@ -76,6 +76,10 @@ const TAB_MIN_W: f32 = 72.;
 const TAB_MAX_W: f32 = 220.;
 /// Icon, gaps, close button, paddings of a tab (for "tabs as wide as their names").
 const TAB_CHROME_W: f32 = 12. + 14. + 8. + 8. + 22. + 4. + 2.;
+/// The Preview button and its gap, on a tab whose document can have a preview.
+const TAB_PREVIEW_W: f32 = 22. + 8.;
+/// A tab this wide shows its close button all the time.
+const TAB_ROOMY_W: f32 = 110.;
 /// A tab's height and the gap under it; the app's icon beside the tabs has the same, to be level
 /// with them.
 const TAB_H: f32 = 28.;
@@ -1218,18 +1222,21 @@ impl Workspace {
         let n = self.tabs.len().max(1) as f32;
         let equal_w = ((strip - 4.) / n - 4.).clamp(TAB_MIN_W, TAB_MAX_W);
         let (name_px, name_style) = (rems(0.875).to_pixels(window.rem_size()), window.text_style());
-        let roomy = s.tabs_fit_names || equal_w >= 110.;
+        let roomy = s.tabs_fit_names || equal_w >= TAB_ROOMY_W;
+        // (a narrower tab keeps its name instead: View › Preview and the shortcut are still there)
+        let preview_fits = s.tabs_fit_names || equal_w >= TAB_ROOMY_W + TAB_PREVIEW_W;
         for (i, tab) in self.tabs.iter().enumerate() {
-            let (title, icon, dirty, path) = match &tab.kind {
+            let (title, icon, dirty, path, preview) = match &tab.kind {
                 TabKind::Doc(d) => {
                     let d = d.read(cx);
-                    (d.title(), doc_icon(&d.language), d.dirty, d.path.clone())
+                    let preview = d.preview_kind().filter(|_| preview_fits).map(|_| d.preview_on);
+                    (d.title(), doc_icon(&d.language), d.dirty, d.path.clone(), preview)
                 }
-                TabKind::Settings => (t!("Settings").to_string(), L::Settings, false, None),
+                TabKind::Settings => (t!("Settings").to_string(), L::Settings, false, None, None),
             };
             let tab_w = if s.tabs_fit_names {
                 let w = window.text_system().layout_line(title.as_str(), name_px, &[name_style.to_run(title.len())], None).width;
-                (f32::from(w) + TAB_CHROME_W).clamp(TAB_MIN_W, TAB_MAX_W)
+                (f32::from(w) + TAB_CHROME_W + if preview.is_some() { TAB_PREVIEW_W } else { 0. }).clamp(TAB_MIN_W, TAB_MAX_W)
             } else {
                 equal_w
             };
@@ -1260,12 +1267,23 @@ impl Workspace {
                 .text_sm()
                 .when(active, |d| d.bg(p.tab_active))
                 .when(!active, |d| d.text_color(p.text_secondary).hover(|st| st.bg(p.hover)))
-                .child(Icon::new(icon).size(px(14.)).flex_shrink_0().text_color(if active { p.accent } else { p.text_secondary }))
-                .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title.clone()))
-                // (no tooltip over an open menu, as in rustyfiles)
-                .when_some(path.filter(|_| menu_closed).map(|p| p.display().to_string()), |d, path| {
-                    d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(path.clone()).build(w, cx))
-                })
+                .child(
+                    // (the path's tooltip is on the icon and the name: on the whole tab it would hide the Preview button's)
+                    h_flex()
+                        .id(("tab-name", i))
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .gap_2()
+                        .items_center()
+                        .child(Icon::new(icon).size(px(14.)).flex_shrink_0().text_color(if active { p.accent } else { p.text_secondary }))
+                        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title.clone()))
+                        // (no tooltip over an open menu, as in rustyfiles)
+                        .when_some(path.filter(|_| menu_closed).map(|p| p.display().to_string()), |d, path| {
+                            d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(path.clone()).build(w, cx))
+                        }),
+                )
+                .when_some(preview, |d, on| d.child(self.preview_button(i, on, active, menu_closed, p, cx)))
                 .child(
                     // the close button; a dot while there are unsaved changes (Notepad), the x on hover
                     div()
@@ -1385,6 +1403,42 @@ impl Workspace {
                     .child(tabs)
                     .child(new_tab),
             )
+    }
+
+    /// The eye on a tab whose document can have a preview: shows or hides it for that tab. Seen only
+    /// while the pointer is on the tab (its room is kept, so the name does not move), in the accent
+    /// colour while the preview is on. Pressing it brings its tab to the front, where the preview is.
+    fn preview_button(&self, ix: usize, on: bool, active: bool, tooltip: bool, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id(("tab-preview", ix))
+            .role(Role::Button)
+            .aria_label(t!("Preview"))
+            .aria_toggled(if on { Toggled::True } else { Toggled::False })
+            // (the keys are for the tab shown)
+            .when_some(crate::ctx_menu::hint("TogglePreview", cx).filter(|_| active), |d, keys| d.aria_keyshortcuts(keys))
+            .size(px(22.))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(theme::RADIUS_SM)
+            .text_color(if on { p.accent } else { p.text_secondary })
+            .invisible()
+            .group_hover("tab", |st| st.visible())
+            .hover(|st| st.bg(p.pressed))
+            .when(tooltip, |d| {
+                d.tooltip(move |window, cx| {
+                    let tip = gpui_kit::component::tooltip::Tooltip::new(t!("Preview"));
+                    if active { tip.action(&TogglePreview, None) } else { tip }.build(window, cx)
+                })
+            })
+            .child(Icon::new(L::Eye).size(px(14.)))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_press(cx, move |this, window, cx| {
+                cx.stop_propagation();
+                this.activate(ix, window, cx);
+                this.with_doc(window, cx, |d, _, cx| d.toggle_preview(cx));
+            })
     }
 }
 
@@ -1605,7 +1659,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|_, _: &ToggleStatusBar, _, cx| crate::settings::update(cx, |s| s.status_bar = !s.status_bar)))
             .on_action(cx.listener(|_, _: &ToggleLineNumbers, _, cx| crate::settings::update(cx, |s| s.line_numbers = !s.line_numbers)))
             .on_action(cx.listener(|_, _: &ToggleMinimap, _, cx| crate::settings::update(cx, |s| s.minimap = !s.minimap)))
-            .on_action(cx.listener(|_, _: &TogglePreview, _, cx| crate::settings::update(cx, |s| s.preview = !s.preview)))
+            .on_action(cx.listener(|this, _: &TogglePreview, window, cx| this.with_doc(window, cx, |d, _, cx| d.toggle_preview(cx))))
             .on_action(
                 cx.listener(|_, _: &ToggleWhitespace, _, cx| crate::settings::update(cx, |s| s.show_whitespace = !s.show_whitespace)),
             )
