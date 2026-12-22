@@ -44,7 +44,7 @@ Notepad and like rustyfiles**.
 | rustyfiles companion | same look & settings layout; CLI/single-instance hooks so rustyfiles can use rustypad as its editor; "Open containing folder" opens the folder in rustyfiles when it is installed (`rustyfiles.exe --select <file>`: a new tab, the file selected), else Explorer; same Velopack/update/About setup. No "Match rustyfiles" option: rustypad never reads rustyfiles' settings (removed at the owner's request) |
 | App icon | a notepad sheet with `</>` brackets. Since December 2026 in rustyfiles lite's colours: an ember sheet (`#ffa060→#c2410c`, `#ff7a2a→#b8380a`) with a cream `</>` (`#ffffff→#ffe7d1`), in the app's icon and the About page's wordmark. The original graphite one (rustyfiles' palette, `#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) is the source, kept for the splash and the README's banner; to go back, `ICON_COLOURS = Colours::Graphite` in tools/make-icon |
 | Wordmark | the icon beside the name, made like rustyfiles' (`tools/make_wordmark.py` there): its font (Bricolage Grotesque 96pt SemiBold), sizes and colours, "rusty" in ink and "pad" in ember. At the top of About, on the installer splash (placed as rustyfiles' splash, the logo in 3-D as there; the flat one with `--splash-2d`). The README opens with a banner made the same way as the splash, the full width of the page |
-| Defaults | system theme and language; the editor font is the first installed of `ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', 'Ubuntu Mono', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', Consolas, 'Courier New', monospace` (the universal list, as a reference across systems); word wrap on; line numbers on; minimap off; Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only); large icon buttons in the context menu off (small icon-only buttons); Compact menus off on Windows, on elsewhere; highlight the current line on |
+| Defaults | system theme and language; the editor font is the first installed of `ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', 'Ubuntu Mono', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', Consolas, 'Courier New', monospace` (the universal list, as a reference across systems); word wrap on; line numbers on; minimap off; Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only); large icon buttons in the context menu off (small icon-only buttons); menu bar off (since December 2026: a menu button in the title bar, in the place of the app's icon, opens a short menu of File, Edit, View and Settings); Compact menus off on Windows, on elsewhere; highlight the current line on |
 | Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; the underlines from `Check`, Autocorrect from `ComprehensiveCheck` as Notepad's (the user's `default.acl`, the dictionary's built-in fixes and the corrections Windows is sure of: "recieve" → "receive", not "teh", which has several suggestions; a capital at the start is kept); prose and document formats (plain text, Markdown, LaTeX, HTML, reStructuredText, AsciiDoc, Org…) are checked throughout but for the code and markup in them (a Markdown code block is checked as code; LaTeX's commands and math and HTML's tags are not checked, HTML's text attributes such as `alt` and `title` are), programs, scripts and data files in their comments and documentation strings (Python's and Julia's docstrings, GraphQL's descriptions, Elixir's `@doc`, Clojure's and Lisp's), string literals only with Check strings in code (`spell_check_strings`, off by default; strings of two words or more, without escapes and placeholders) (`rp_core::spell`). Linux: the system's Hunspell dictionaries through `spellbook` (pure Rust, `rp_win::spell`'s `hunspell.rs`), added words in Enchant's personal list (`~/.config/enchant/<lang>.dic`, shared with GNOME's apps), no Autocorrect (no system list of corrections; PORTING.md). macOS: NSSpellChecker (planned) |
 | Versions | below 1.0.0 until the owner decides otherwise (start: 0.1.0) |
 | Platforms | Windows x64 + ARM64; Linux x64 + ARM64 released (betas from 0.6.0-beta.1, the first stable release 0.8.0, December 2026); macOS planned, so keep code portable. What is not ported yet is hidden, not shown disabled. Details: PORTING.md |
@@ -100,7 +100,7 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu:
                       the check gives none, they are asked for the word the right-click menu opens on),
                       and the Spelling submenu's items (`menu_items`: Spell checking, Autocorrect on Windows,
-                      then the dictionary's language under a heading, inline as the app's menus open one level
+                      then the dictionary's language under a heading, inline to keep it one level
                       of submenus), shared by the editor's right-click menu and the status bar's spelling part
                       (at its far right: the dictionary's tag, "en-US", with the red wavy underline of misspelled
                       words while spell checking is on; shown once the dictionaries are read in the background, `loaded_languages`)
@@ -116,7 +116,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       the scrollbar's room when the list scrolls): Spelling (right-click menu, status bar),
                       Language and Line ending (View menu, status bar), Indentation (status bar), the tab's
                       right-click menu; a submenu
-                      made with `Item::Sub { fit: true }`, a first level with `ContextMenu::fit_to_text`.
+                      made with `Item::Sub { fit: true }`, a first level with `ContextMenu::fit_to_text`
+                      (the menu button's short menu too).
                       Check strings in code is in Settings only, not in the Spelling menus
                       Compact menus on turns Large icon buttons in the context menu off and grays it out
   src/ctx_menu.rs     the app's menus, like rustyfiles' modern menu (its sizes): the editor's right-click
@@ -131,14 +132,18 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       December 2026, widens the menu when a name would be cut short, every button as wide as the
                       longest name, up to 600 px; `false` keeps 300 px and ends long names in "…"), the menu bar's File/Edit/View,
                       the status bar's lists and the tab's right-click menu (icon rows, submenus, ticks,
-                      scrolling, keys). On
+                      scrolling, keys), up to three levels deep (`LEVELS`: the menu button's menu, File, Recent). On
                       Windows each level is a popup window (`MenuLevel`, material from Popup menu
                       material via rp_win::popup); elsewhere drawn in the window. RUSTYPAD_POPUP_MENUS=0/1
                       overrides (1 runs the popup path on Linux too)
                       Screen readers see the menus through `a11y_tree`: invisible menu / menu item nodes in
                       the main window (which keeps the focus), the highlighted row as the focused item
-  src/menus.rs        Notepad menu bar (menus open on hover once one is open) and the items of its menus,
-                      rustyfiles-style toolbar buttons, the lists shared with the status bar, tab context
+  src/menus.rs        Notepad menu bar (menus open on hover once one is open) and the items of its menus;
+                      with Appearance › Menu bar off (the default), the menu button (`menu_button`, three
+                      bars) in the title bar where the app's icon is otherwise, whose short menu holds File,
+                      Edit and View as submenus and Settings, as wide as its text (`APP_MENU`). The toolbar
+                      is on the menu bar, so its switches in Settings are grayed out then (they keep their
+                      state). Also rustyfiles-style toolbar buttons, the lists shared with the status bar, tab context
                       menu; status_bar.rs; palette.rs (Ctrl+Shift+P). An item that would do nothing now is
                       grayed out (`DocState`, read when a menu opens); long lists (Language, Encoding) have
                       section headings (`Item::Label`, sections from rp_core::language / encoding)

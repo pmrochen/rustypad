@@ -550,7 +550,7 @@ rustyfiles looks native, so that rule cannot hold there. The owner decides betwe
    start the app, screenshot. It shows what breaks before any Mac-specific work.
 2. **Mac conventions**:
    - the system menu bar (an app menu with About, Settings… ⌘, and Quit ⌘Q) instead of the
-     in-window menu bar;
+     in-window menu bar and the title bar's menu button (shown while the menu bar is off);
    - the traffic-light window buttons beside the tab strip;
    - shortcuts are already written with `secondary-`, so they map to ⌘;
    - files opened from Finder, Open With and the Dock icon reach the running app (GPUI's open-URL

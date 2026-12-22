@@ -1,4 +1,5 @@
-//! Notepad's menu under the tabs (File, Edit, View, with Preview and the settings gear on the right) and the
+//! Notepad's menu under the tabs (File, Edit, View, with Preview and the settings gear on the right), the
+//! menu button in the title bar that stands in for it while the menu bar is off, and the
 //! tab's right-click menu. Menu items carry their actions, so their shortcuts (the user's own,
 //! from Settings > Actions) are shown beside them.
 
@@ -142,6 +143,63 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
         .into_any_element()
 }
 
+/// The menu button (three bars) in the title bar's corner, in the place of the app's icon while the
+/// menu bar is off: a square of `size`, like the New tab button. It opens a short menu with File,
+/// Edit, View and Settings, on mouse down as the menu bar's menus.
+pub fn menu_button(p: &Palette, size: f32, ws: &Workspace, tooltip: bool, cx: &mut Context<Workspace>) -> AnyElement {
+    let open = ws.menu_open == Some(APP_MENU);
+    let anchors = ws.menu_anchors.clone();
+    let expand = a11y_listener(cx, |this, window, cx| set_menu(this, Some(APP_MENU), window, cx));
+    let click = a11y_listener(cx, |this, window, cx| set_menu(this, Some(APP_MENU), window, cx));
+    let collapse = a11y_listener(cx, |this, window, cx| set_menu(this, None, window, cx));
+    let (hover, pressed) = (p.hover, p.pressed);
+    div()
+        .id("menu-button")
+        .relative()
+        .role(Role::Button)
+        .aria_label(t!("Menu"))
+        .aria_expanded(open)
+        .on_a11y_action(AccessibleAction::Expand, expand)
+        .on_a11y_action(AccessibleAction::Click, click)
+        .on_a11y_action(AccessibleAction::Collapse, collapse)
+        .size(px(size))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(crate::theme::RADIUS_SM)
+        .text_color(p.text_secondary)
+        .when(open, |d| d.bg(pressed))
+        .when(!open, |d| d.hover(move |s| s.bg(hover)))
+        // (not over its open menu, as the tabs')
+        .when(tooltip, |d| d.tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Menu")).build(window, cx)))
+        // (where the button is: its menu drops from under it)
+        .child(
+            canvas(
+                move |bounds, _, _| {
+                    let mut a = anchors.get();
+                    a[APP_MENU] = bounds;
+                    anchors.set(a);
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        )
+        .child(Icon::new(L::Menu).size(px(16.)))
+        // (also keeps the window from being dragged or maximised by it)
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+                let next = if this.menu_open == Some(APP_MENU) { None } else { Some(APP_MENU) };
+                set_menu(this, next, window, cx);
+            }),
+        )
+        .into_any_element()
+}
+
 /// The Preview switch beside Settings: pressed while the preview is shown, usable only on a
 /// document that has one (Markdown, CSV, TSV, JSON); the setting itself stays as it is on others.
 fn preview_button(p: &Palette, previewable: bool, on: bool, cx: &mut Context<Workspace>) -> AnyElement {
@@ -214,7 +272,12 @@ fn bar_button(p: &Palette, m: &MenuMetrics, id: impl Into<ElementId>, icon: L, e
         .child(Icon::new(icon).size(px(m.tool_icon)))
 }
 
-/// Opens menu `ix` of the bar (replacing the menu that is open), or closes the menus (`None`).
+/// The menu button's menu, after the bar's File (0), Edit (1) and View (2), in `Workspace::menu_open`
+/// and `menu_anchors`.
+pub const APP_MENU: usize = 3;
+
+/// Opens menu `ix` of the bar, or the menu button's (`APP_MENU`), replacing the menu that is open;
+/// `None` closes the menus.
 /// The menus are built when they open, so they show the current state (ticks, recent files), and
 /// drawn by `ctx_menu` like the editor's right-click menu.
 pub fn set_menu(this: &mut Workspace, ix: Option<usize>, window: &mut Window, cx: &mut Context<Workspace>) {
@@ -250,12 +313,25 @@ pub fn set_menu(this: &mut Workspace, ix: Option<usize>, window: &mut Window, cx
             match ix {
                 0 => file_items(&b, &ws, &st),
                 1 => edit_items(&b, &st),
-                _ => view_items(&b, &ws, &st),
+                2 => view_items(&b, &ws, &st),
+                _ => vec![
+                    sub(t!("File"), L::FileText, file_items(&b, &ws, &st)),
+                    sub(t!("Edit"), L::SquarePen, edit_items(&b, &st)),
+                    sub(t!("View"), L::Eye, view_items(&b, &ws, &st)),
+                    Item::Separator,
+                    b.cmd(t!("Settings"), L::Settings, a(OpenSettings)),
+                ],
             }
         };
-        let anchor = Anchor { bounds: anchor, above: false, bar: Some((ws.clone(), ix)) };
-        let name = [t!("File"), t!("Edit"), t!("View")][ix.min(2)];
-        let menu = cx.new(|cx| ContextMenu::new(Vec::new(), items, anchor.bounds.origin, Some(anchor), restore, window, cx).named(name));
+        // (Left and Right go round the bar's menus; the menu button's has none beside it)
+        let bar = (ix != APP_MENU).then(|| (ws.clone(), ix));
+        let anchor = Anchor { bounds: anchor, above: false, bar };
+        let name = [t!("File"), t!("Edit"), t!("View"), t!("Menu")][ix.min(APP_MENU)];
+        let menu = cx.new(|cx| {
+            let menu = ContextMenu::new(Vec::new(), items, anchor.bounds.origin, Some(anchor), restore, window, cx).named(name);
+            // (the menu button's few short rows: as wide as their text)
+            if ix == APP_MENU { menu.fit_to_text(window) } else { menu }
+        });
         entity.update(cx, |w, cx| w.show_context_menu(menu, Some(ix), window, cx));
     });
 }

@@ -83,7 +83,7 @@ const TAB_GAP: f32 = 2.;
 /// The app's icon in the title bar's corner has a place as wide as the close button in the other
 /// corner (gpui-component's window buttons are as wide as its title bar is tall, 34 px). The first
 /// tab starts `TABS_PAD` after it, and the icon is in the middle between the window's edge and that
-/// tab.
+/// tab. While the menu bar is off, the menu button is there instead.
 const APP_ICON_SIZE: f32 = 18.;
 const TITLEBAR_LEAD: f32 = WINDOW_BUTTON_W;
 const WINDOW_BUTTON_W: f32 = 34.;
@@ -148,7 +148,7 @@ pub struct Workspace {
     /// Bumped by every `menus::set_menu`: a menu built for an older request is not shown.
     pub menu_gen: u64,
     /// Where the menu bar's buttons are (a menu drops from under its button).
-    pub menu_anchors: std::rc::Rc<std::cell::Cell<[Bounds<Pixels>; 3]>>,
+    pub menu_anchors: std::rc::Rc<std::cell::Cell<[Bounds<Pixels>; crate::menus::APP_MENU + 1]>>,
     /// Where the status bar's lists are (indentation, language, line ending, encoding).
     pub status_anchors: std::rc::Rc<std::cell::Cell<[Bounds<Pixels>; 5]>>,
     /// The open menu (`ctx_menu`): the editor's right-click menu or one of the menu bar's.
@@ -1368,13 +1368,18 @@ impl Workspace {
                     .overflow_hidden()
                     .items_end()
                     .child(
-                        // the app's own icon in the corner, as Notepad has, level with the tabs
+                        // the app's own icon in the corner, as Notepad has, or the menu button while the
+                        // menu bar is off; level with the tabs
                         h_flex().flex_shrink_0().w(px(TITLEBAR_LEAD)).h(px(TAB_H)).mb(px(TAB_GAP)).items_center().justify_center().child(
-                            img(crate::assets::app_icon_path(icon_px))
-                                .flex_shrink_0()
-                                .relative()
-                                .left(px(TABS_PAD / 2. + icon_w * APP_ICON_SHIFT))
-                                .size(px(icon_w)),
+                            div().relative().flex_shrink_0().left(px(TABS_PAD / 2.)).child(if s.menu_bar {
+                                img(crate::assets::app_icon_path(icon_px))
+                                    .relative()
+                                    .left(px(icon_w * APP_ICON_SHIFT))
+                                    .size(px(icon_w))
+                                    .into_any_element()
+                            } else {
+                                crate::menus::menu_button(p, TAB_H, self, menu_closed, cx)
+                            }),
                         ),
                     )
                     .child(tabs)
