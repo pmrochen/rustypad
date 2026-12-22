@@ -340,8 +340,12 @@ release build and a start-up check (PORTING.md).
   subclasses each to answer `WM_MOUSEACTIVATE` with `MA_NOACTIVATE` (GPUI answers `MA_ACTIVATE`, which
   would take the focus and the active look from the main window), sets small rounded corners, the
   thin frame Windows draws along them (gpui 0.3.0 hides it on every popup, `DWMWA_BORDER_COLOR` = none;
-  without it the corners did not show either, December 2026), in the dividers' colour laid over the
-  menu's background (`theme::menu_frame`, as the in-window menus' `border_1`), and the
+  without it the corners did not show either, December 2026), in the dividers' colour: on a solid
+  colour Windows draws it, the divider laid over the menu's background (`theme::menu_frame`); on a
+  material (Acrylic, Mica, Mica Alt), whose colour depends on what is behind it, Windows' frame stays
+  off and `MenuLevel` draws a `border_1` in `p.divider` rounded as Windows' small corners
+  (`rp_win::popup::CORNER_RADIUS`), the window 2 px taller for it (as rustyfiles' bordered popups);
+  the in-window menus' `border_1` is `p.divider` too. And the
   backdrop (GPUI is asked for Mica so it draws a transparent background). The main window keeps the
   keyboard and the click-away; another app taking the focus closes the menu. Levels keep to the
   display's work area (`window.bounds().origin` is the client area's screen origin). Upstream issue
