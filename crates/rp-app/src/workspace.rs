@@ -1723,7 +1723,16 @@ impl Render for Workspace {
             }))
             .child(self.render_titlebar(&p, window, cx))
             .when(s.menu_bar, |d| d.child(crate::menus::menu_bar(&p, self, cx)))
-            .child(div().flex_1().min_h_0().w_full().child(body))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    // the status bar's line, between the document and the bar above it (the menu bar, or
+                    // the tabs while that is off); it takes its pixel from the document, not from the bars
+                    .when(on_doc, |d| d.border_t_1().border_color(p.divider))
+                    .child(body),
+            )
             .when(s.status_bar && on_doc, |d| d.child(crate::status_bar::render(&p, self, cx)))
             // the Settings pop-up dims the window under it, as the print dialog does
             .when(self.settings_open, |d| d.child(crate::settings_view::popup(&p, &self.settings_scroll, &self.settings_focus, window, cx)))

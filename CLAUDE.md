@@ -288,6 +288,9 @@ a separate single-instance group.
   The gap above the tabs is 9 px, 2 px in the compact window. While the menu bar is off, the one under
   them is as big (the title bar is then 46 px tall instead of 40, 32 instead of 33 in the compact
   window): `workspace::tab_strip`.
+  A line in the dividers' colour, as the status bar's, stands between the document and the bar above it
+  (the menu bar, or the tabs while that is off). Its pixel is the document's, so the bars' heights and
+  the gaps around the tabs stay as they are (`Workspace::render`; the owner's choice, December 2026).
 - **Keep it light**: avoid new heavy dependencies; check `cargo tree -p rp-app` growth; the release
   profile is thin LTO, `panic = "abort"`, stripped.
 - **Screen readers**: every UI element must be exposed to UI Automation. A new control, dialog, list
