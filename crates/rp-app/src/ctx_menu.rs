@@ -1263,16 +1263,15 @@ impl Render for MenuLevel {
         let bg = if self.material { gpui_kit::transparent_black() } else { theme::menu_bg(&p, cx) };
         let m = me.read(cx);
         let Some(&(_, _, h, full)) = m.layout(m.area).get(self.lv) else { return div() };
-        // (the window is the panel: Windows draws its rounded corners and shadow. On a solid colour it
-        // draws the frame too, in the dividers' colour laid over it; on a material, whose colour is
-        // not known here, the frame is drawn in the dividers' see-through colour, along Windows' corners)
-        div()
-            .size_full()
-            .bg(bg)
-            .when(self.material, |d| d.border_1().border_color(p.divider).rounded(px(rp_win::popup::CORNER_RADIUS)))
-            .text_color(p.text)
-            .font_family(crate::workspace::ui_font())
-            .child(m.panel(&me, Some(m.main), self.lv, h, full, &p))
+        // (the window is the panel: Windows draws its rounded corners, border and shadow)
+        div().size_full().bg(bg).text_color(p.text).font_family(crate::workspace::ui_font()).child(m.panel(
+            &me,
+            Some(m.main),
+            self.lv,
+            h,
+            full,
+            &p,
+        ))
     }
 }
 
@@ -1299,9 +1298,6 @@ fn popup_look(cx: &App) -> (WindowBackgroundAppearance, rp_win::popup::Backdrop,
 /// open now, the level's place). Run outside the menu's updates: a new window draws at once and
 /// reads the menu.
 fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
-    let (background, backdrop, material) = popup_look(cx);
-    // (a frame drawn inside the window takes a pixel at the top and at the bottom: see `MenuLevel`)
-    let border = if material { 2. } else { 0. };
     let (want, display, dark, frame) = {
         let m = me.read(cx);
         if m.closed || !m.popup {
@@ -1313,16 +1309,16 @@ fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
             .enumerate()
             .map(|(lv, (x, y, h, _))| {
                 let origin = point(m.origin.x + px(x), m.origin.y + px(y));
-                (lv, if lv == 1 { m.open } else { None }, Bounds::new(origin, size(px(m.w(lv)), px(h + border))))
+                (lv, if lv == 1 { m.open } else { None }, Bounds::new(origin, size(px(m.w(lv)), px(h))))
             })
             .collect();
-        // (Windows draws the frame on a solid colour only, see `MenuLevel`)
-        (want, m.display, m.dark, (!material).then_some(m.frame))
+        (want, m.display, m.dark, m.frame)
     };
     let gone = me.update(cx, |m, _| m.popups.keep(&want));
     for h in gone {
         let _ = h.update(cx, |_, window, _| window.remove_window());
     }
+    let (background, backdrop, material) = popup_look(cx);
     for (lv, open, bounds) in want {
         if me.read(cx).popups.has(lv) {
             continue;
@@ -1374,12 +1370,12 @@ fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
 }
 
 /// The popup's native window: no activation on click, rounded corners, the frame in `frame`'s
-/// colour (none: no frame of Windows'), the material (Windows).
-fn native_popup(window: &Window, backdrop: rp_win::popup::Backdrop, dark: bool, frame: Option<Hsla>) {
+/// colour, the material (Windows).
+fn native_popup(window: &Window, backdrop: rp_win::popup::Backdrop, dark: bool, frame: Hsla) {
     if let Some(hwnd) = crate::theme::native_hwnd(window) {
+        let c = frame.to_rgb();
         let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
-        let frame = frame.map(|f| f.to_rgb()).map(|c| [byte(c.r), byte(c.g), byte(c.b)]);
-        rp_win::popup::prepare(hwnd, backdrop, dark, frame);
+        rp_win::popup::prepare(hwnd, backdrop, dark, [byte(c.r), byte(c.g), byte(c.b)]);
     }
 }
 

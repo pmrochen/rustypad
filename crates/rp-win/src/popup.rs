@@ -7,11 +7,8 @@
 //!   `MA_NOACTIVATE` instead; everything else goes on to GPUI.
 //! - Windows 11's small rounded corners and its thin frame, as its own menus have. GPUI (0.3.0)
 //!   hides the frame of every popup (`DWMWA_BORDER_COLOR` = none), and without it the corners
-//!   could not be seen either: the menu's colour is close to the editor's under it. On a solid
-//!   colour Windows draws the frame along its rounded corners, in the colour the menu asks for
-//!   (its dividers'). On a material it can't: its frame takes one opaque colour, and the
-//!   material's colour depends on what is behind it, so the menu draws its own frame there,
-//!   rounded as `CORNER_RADIUS`.
+//!   could not be seen either: the menu's colour is close to the editor's under it. The frame is
+//!   drawn by Windows along its rounded corners, in the colour the menu asks for (its dividers').
 //! - The material: GPUI makes the window with a Mica backdrop (so it draws a transparent
 //!   background), and this sets the backdrop the menu asked for: Mica, Mica Alt or Acrylic
 //!   (Windows' flyout material), dark or light as the app's theme.
@@ -28,13 +25,9 @@ pub enum Backdrop {
     Acrylic,
 }
 
-/// The radius of Windows 11's small rounded corners (`DWMWCP_ROUNDSMALL`), in pixels at 100 %
-/// (Windows scales it with the display): a frame the menu draws itself follows it.
-pub const CORNER_RADIUS: f32 = 4.;
-
-/// Sets up a menu's popup window (`hwnd`: its Win32 handle), with Windows' frame in the colour
-/// `frame` (red, green, blue), or none.
-pub fn prepare(hwnd: isize, backdrop: Backdrop, dark: bool, frame: Option<[u8; 3]>) {
+/// Sets up a menu's popup window (`hwnd`: its Win32 handle), its frame in the colour `frame`
+/// (red, green, blue).
+pub fn prepare(hwnd: isize, backdrop: Backdrop, dark: bool, frame: [u8; 3]) {
     #[cfg(windows)]
     unsafe {
         use windows::Win32::Foundation::HWND;
@@ -51,9 +44,8 @@ pub fn prepare(hwnd: isize, backdrop: Backdrop, dark: bool, frame: Option<[u8; 3
         // (ignored where Windows does not know it: Windows 10 keeps square corners)
         set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUNDSMALL.0);
         // the frame, which GPUI turned off (a COLORREF, 0x00BBGGRR; Windows 10 has none and ignores it)
-        if let Some([r, g, b]) = frame {
-            set(DWMWA_BORDER_COLOR, i32::from(r) | i32::from(g) << 8 | i32::from(b) << 16);
-        }
+        let [r, g, b] = frame;
+        set(DWMWA_BORDER_COLOR, i32::from(r) | i32::from(g) << 8 | i32::from(b) << 16);
         let kind = match backdrop {
             Backdrop::Keep => return,
             Backdrop::Mica => DWMSBT_MAINWINDOW,
