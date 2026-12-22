@@ -265,6 +265,26 @@ pub fn menu_bg(p: &Palette, cx: &App) -> Hsla {
     }
 }
 
+/// The colour of the menus' popup frame: the dividers' between their rows, laid over the menu's
+/// background. Windows draws the frame of a popup level in one opaque colour (`rp_win::popup`),
+/// so the divider's see-through colour is worked out here against the colour under it.
+///
+/// A menu on Acrylic is a window that is never active (the main window keeps the keyboard), and
+/// Windows draws an inactive window's Acrylic as one flat colour whatever is behind it: #D3D3D3
+/// in Light and #545454 in Dark, measured on Windows 11 (build 26300, December 2026; the dividers
+/// over them, #C4C4C4 and #606060, matched a frame worked out from these). Mica's colours are
+/// `menu_bg`'s.
+pub fn menu_frame(p: &Palette, cx: &App) -> Hsla {
+    use rp_core::settings::MenuMaterial;
+    let s = crate::settings::get(cx);
+    let acrylic =
+        materials_available() && s.theme != ThemePref::Black && matches!(s.menu_material, MenuMaterial::Automatic | MenuMaterial::Acrylic);
+    let under = if acrylic { hex(if p.dark { 0x545454 } else { 0xD3D3D3 }) } else { menu_bg(p, cx) };
+    let (over, under) = (p.divider.to_rgb(), under.to_rgb());
+    let mix = |a: f32, b: f32| a * over.a + b * (1. - over.a);
+    Rgba { r: mix(over.r, under.r), g: mix(over.g, under.g), b: mix(over.b, under.b), a: 1. }.into()
+}
+
 /// Whether to animate (Settings › Appearance › Animations, or Windows' own setting).
 pub fn animate(cx: &App) -> bool {
     match crate::settings::get(cx).animations {

@@ -114,7 +114,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       right-click menu is as wide as its buttons, wider only for a row's text (up to `menu_w`).
                       The lists of a few rows are as wide as their longest row's text (`ctx_menu::fit_w`, with
                       the scrollbar's room when the list scrolls): Spelling (right-click menu, status bar),
-                      Language and Line ending (View menu, status bar), Indentation (status bar); a submenu
+                      Language and Line ending (View menu, status bar), Indentation (status bar), the tab's
+                      right-click menu; a submenu
                       made with `Item::Sub { fit: true }`, a first level with `ContextMenu::fit_to_text`.
                       Check strings in code is in Settings only, not in the Spelling menus
                       Compact menus on turns Large icon buttons in the context menu off and grays it out
@@ -338,8 +339,13 @@ release build and a start-up check (PORTING.md).
   removed at once; closing the menu cancels those still on their way. `rp_win::popup`
   subclasses each to answer `WM_MOUSEACTIVATE` with `MA_NOACTIVATE` (GPUI answers `MA_ACTIVATE`, which
   would take the focus and the active look from the main window), sets small rounded corners, the
-  system's thin grey frame (gpui 0.3.0 hides it on every popup, `DWMWA_BORDER_COLOR` = none; without it
-  the corners did not show either, December 2026) and the
+  thin frame Windows draws along them (gpui 0.3.0 hides it on every popup, `DWMWA_BORDER_COLOR` = none;
+  without it the corners did not show either, December 2026), in the dividers' colour laid over the
+  menu's background (`theme::menu_frame`; on Acrylic over the flat colour Windows gives an inactive
+  window's Acrylic, #D3D3D3 / #545454, as the menus' windows are never active; the in-window menus'
+  `border_1` is `p.divider`). A frame drawn by the menu inside the window cannot reach its edges:
+  GPUI's popup has a strip of 1 px (at 100 %) on the left, right and bottom outside its client area,
+  which the material fills. And the
   backdrop (GPUI is asked for Mica so it draws a transparent background). The main window keeps the
   keyboard and the click-away; another app taking the focus closes the menu. Levels keep to the
   display's work area (`window.bounds().origin` is the client area's screen origin). Upstream issue

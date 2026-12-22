@@ -218,6 +218,8 @@ pub struct ContextMenu {
     area: Bounds<Pixels>,
     display: Option<DisplayId>,
     dark: bool,
+    /// The frame's colour of the popup levels (`theme::menu_frame`).
+    frame: Hsla,
     /// The levels are popup windows (see the module's notes).
     popup: bool,
     popups: Popups<WindowHandle<MenuLevel>>,
@@ -385,6 +387,7 @@ impl ContextMenu {
             area,
             display: display.map(|d| d.id()),
             dark: Palette::for_window(window, cx).dark,
+            frame: theme::menu_frame(&Palette::for_window(window, cx), cx),
             popup,
             popups: Popups::default(),
             closed: false,
@@ -1175,7 +1178,8 @@ impl Render for ContextMenu {
                     .rounded(px(self.m.panel_radius))
                     .bg(bg)
                     .border_1()
-                    .border_color(p.border)
+                    // (the frame in the dividers' colour, as the popup levels' in `native_popup`)
+                    .border_color(p.divider)
                     .shadow_lg()
                     .text_color(p.text)
                     .occlude()
@@ -1294,7 +1298,7 @@ fn popup_look(cx: &App) -> (WindowBackgroundAppearance, rp_win::popup::Backdrop,
 /// open now, the level's place). Run outside the menu's updates: a new window draws at once and
 /// reads the menu.
 fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
-    let (want, display, dark) = {
+    let (want, display, dark, frame) = {
         let m = me.read(cx);
         if m.closed || !m.popup {
             return;
@@ -1308,7 +1312,7 @@ fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
                 (lv, if lv == 1 { m.open } else { None }, Bounds::new(origin, size(px(m.w(lv)), px(h))))
             })
             .collect();
-        (want, m.display, m.dark)
+        (want, m.display, m.dark, m.frame)
     };
     let gone = me.update(cx, |m, _| m.popups.keep(&want));
     for h in gone {
@@ -1336,7 +1340,7 @@ fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
             ..Default::default()
         };
         let made = cx.open_window(options, move |window, cx| {
-            native_popup(window, backdrop, dark);
+            native_popup(window, backdrop, dark, frame);
             let view = cx.new(|cx| {
                 let observe = menu.upgrade().map(|m| cx.observe(&m, |_, _, cx| cx.notify()));
                 MenuLevel { menu: menu.clone(), lv, material, _observe: observe }
@@ -1365,10 +1369,13 @@ fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
     }
 }
 
-/// The popup's native window: no activation on click, rounded corners, the material (Windows).
-fn native_popup(window: &Window, backdrop: rp_win::popup::Backdrop, dark: bool) {
+/// The popup's native window: no activation on click, rounded corners, the frame in `frame`'s
+/// colour, the material (Windows).
+fn native_popup(window: &Window, backdrop: rp_win::popup::Backdrop, dark: bool, frame: Hsla) {
     if let Some(hwnd) = crate::theme::native_hwnd(window) {
-        rp_win::popup::prepare(hwnd, backdrop, dark);
+        let c = frame.to_rgb();
+        let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
+        rp_win::popup::prepare(hwnd, backdrop, dark, [byte(c.r), byte(c.g), byte(c.b)]);
     }
 }
 
