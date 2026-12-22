@@ -61,7 +61,7 @@ was built by this repository's release workflow.
 
 **Linux** (x86_64 and aarch64; Ubuntu 22.04, Debian 12, Fedora 36 or newer). The files are named
 after the architecture, `x86_64` or `aarch64` (up to 0.8.0: `x64` and `arm64`; the .deb and .rpm come
-with the release after 0.8.0):
+from 0.8.1 on):
 
 - `rustypad-linux-x86_64.AppImage`: make it executable (`chmod +x rustypad-linux-x86_64.AppImage`)
   and start it. It adds itself to the applications menu and updates itself like the Windows version.

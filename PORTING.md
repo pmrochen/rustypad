@@ -27,9 +27,9 @@ changing platform code.
   base: its glibc 2.35 runs on Ubuntu 22.04+, Debian 12+, Fedora 36+ and current Arch, openSUSE and
   Mint.
   - File names: the release files a person downloads name the architecture as Linux does,
-    `rustypad-linux-x86_64.*` and `rustypad-linux-aarch64.*` (since the release after 0.8.0; up to
-    0.8.0 `x64` and `arm64`). Velopack's channels and so its update files follow them since the
-    release after 0.8.1-beta.2: channels `linux-x86_64` and `linux-aarch64`, update packages
+    `rustypad-linux-x86_64.*` and `rustypad-linux-aarch64.*` (since 0.8.1; up to
+    0.8.0 `x64` and `arm64`). Velopack's channels and so its update files follow them since
+    0.8.1 (not its betas): channels `linux-x86_64` and `linux-aarch64`, update packages
     `rustypad-<version>-linux-x86_64-full.nupkg` (and `-delta`), feeds `releases.linux-x86_64.json`
     and `assets.linux-x86_64.json`. Up to 0.8.1-beta.2 they were `linux-x64` and `linux-arm64`.
   - **Updates from the old channels stop there.** An AppImage follows the channel it was packed
@@ -49,7 +49,7 @@ changing platform code.
     `linux-publish` renamed `rustypad-linux-x64.AppImage` in the release).
   - `rustypad-linux-<x86_64|aarch64>.tar.gz`: the binary, `rustypad.png`, `rustypad.svg` and the
     licence.
-  - `.deb` and `.rpm` (since the release after 0.8.0), made by nfpm from `packaging/nfpm.yaml` through
+  - `.deb` and `.rpm` (since 0.8.1), made by nfpm from `packaging/nfpm.yaml` through
     `scripts/linux_packages.sh` (which downloads nfpm, its version and checksums pinned there): `/usr/bin/rustypad`,
     the menu entry in `/usr/share/applications` (printed by rp-app's `desktop_entry` example: the
     same text and translations as the AppImage's own entry, without the MIME types), the icons in
