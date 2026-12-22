@@ -779,11 +779,22 @@ release build and a start-up check (PORTING.md).
     text at the top of the editor (`TabSession::top`: line, column, part of a row) beside `scroll_y`,
     and `Document::settle_top` puts it back after the first layouts. Go to line and Find look again after
     the layout (`Document::keep_cursor_in_view`), which could leave the row just outside the view.
+    A session saved by 0.8.1 or older has only the pixels: in a text that is still being wrapped the
+    cursor's line is shown instead, once (`Document::settle_old_scroll`).
   - *Editor colours*: the syntect build now reads the stock theme's `editor.*` colours; `theme::apply`
     clears them, so that the editor keeps to the palette.
   - *Keys*: Shift+Delete cuts (1.0 deleted without the clipboard), Ctrl+Insert copies, Shift+Insert
     pastes. Indenting several lines leaves empty ones alone; Shift+Tab also takes away a tab character
     in a file indented with spaces. Centred pictures (`<p align="center">`) are centred in the preview.
+  - *Checked on Windows 11* (x64, 22 December 2026, release builds of 1.0 (`ebed30f`) and 1.1 (`843ea1d`)
+    side by side, keys and clicks as posted messages, pictures of the window itself): 5 MB of Polish
+    text in Segoe UI shows after 0.35 s instead of 6.3 s, the longest freeze while resizing is 11 ms
+    instead of 7.8 s, memory 118 MB instead of 919 MB, the wrapping in the background about 13 s; in
+    Cascadia Mono 0.35 s instead of 1.17 s and about 2 s. Restored position, Go to line and Find while
+    wrapping, the keys above, undo, unsaved text after the process was ended, Light and Dark: right. In
+    Arabic and Hebrew a click puts the caret at the letter (1.0: one letter off). Start-up 227 ms
+    instead of 230 ms (median of 15). Not checked: Mica and Acrylic, every Settings page, Windows
+    ARM64, Narrator and NVDA.
 - Checked on Windows 11 (build 26300, December 2026) with a debug build:
   - **Window material**: Mica, Mica Alt, Acrylic and Solid all show and switch at runtime, active and
     inactive, in the Light and Dark themes. GPUI sets the material's light/dark variant
