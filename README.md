@@ -23,7 +23,7 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
   comment, sort, case conversion, trim whitespace, format / minify JSON, folding, bracket closing,
   smart indent, indentation detection, show whitespace, line numbers (wrap-aware, current line styled),
   change markers in the gutter, minimap, indent guides, live preview for Markdown, CSV/TSV and JSON
-  (View › Preview, or the eye button on a tab while the pointer is over it). Each tab has its own
+  (View › Preview, or the eye button on the tab, open while the preview is on). Each tab has its own
   switch; Settings › Editor says whether newly opened documents start with it (off by default).
 - **Markdown preview**: GitHub-flavoured Markdown with highlighted code blocks, tables and task lists;
   GitHub alerts (`[!NOTE]`, `[!INFO]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`) with

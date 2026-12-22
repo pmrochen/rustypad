@@ -82,12 +82,12 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/workspace.rs    a window: tab strip (rustyfiles' look), commands, file open/save, close logic. Files
                       opened together (`open_files`: one command line, drop or Open dialog) are read at the
                       same time and arrive in any order; `Batch` puts their tabs in the order asked for.
-                      The Preview button (an eye, `preview_button`) is on each tab whose document can have a
-                      preview, seen only while the pointer is on the tab, the active one too (rustyfiles'
-                      Open in terminal always shows on the active tab); its room is kept, and a tab too
-                      narrow for it (under 140 px) leaves it out. The switch is the tab's own
-                      (`Document::preview_on`, saved in the session), as are View › Preview and its
-                      shortcut; `Settings::preview` is only what a newly opened document starts with
+                      The Preview button (`preview_button`: an open eye while the preview is on, a closed one
+                      while it is off) is on each tab whose document can have a preview: always seen on the
+                      active tab, on the others while the pointer is on them, as rustyfiles' Open in
+                      terminal; its room is kept, and a tab too narrow for it (under 140 px) leaves it out.
+                      The switch is the tab's own (`Document::preview_on`, saved in the session), as are
+                      View › Preview and its shortcut; `Settings::preview` is only what a newly opened document starts with
   src/document.rs     one document: EditorState + path/encoding/EOL/dirty, markers, recovery, reload, the
                       paler selection of an inactive window (`mark_inactive_selection`)
   src/editor_view.rs  editor + minimap + preview; minimap.rs, preview.rs
