@@ -263,6 +263,11 @@ a separate single-instance group.
 - **Look**: colours come from `theme::Palette` (rustyfiles' values); radius 8 / 6; cards on
   `p.hover` with `p.border`; Lucide icons via `gpui_kit::assets::IconName` — a new icon must be
   added to `icon_assets!` in `assets.rs` (only listed icons are embedded).
+  An SVG shown in colour with `img(…)` is drawn by GPUI at twice the file's own size and then shrunk
+  without averaging, so a large file shown small is jagged: give it the size it is shown at
+  (`assets::app_icon_path` for the title bar's icon, in screen pixels; `assets::sized`). That icon stands
+  in a place as wide as the close button (34 px), level with the tabs and in the middle between the
+  window's edge and the first tab.
 - **Keep it light**: avoid new heavy dependencies; check `cargo tree -p rp-app` growth; the release
   profile is thin LTO, `panic = "abort"`, stripped.
 - **Screen readers**: every UI element must be exposed to UI Automation. A new control, dialog, list

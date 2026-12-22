@@ -6,9 +6,23 @@ use std::sync::LazyLock;
 
 use gpui_kit::*;
 
-/// The logo, as `svg().path(APP_ICON)`.
-pub const APP_ICON: &str = "app/rustypad.svg";
-const APP_ICON_SVG: &[u8] = include_bytes!("../assets/rustypad-small.svg");
+/// The logo in the title bar's corner. Its asset path ends in the size to draw it at, in screen
+/// pixels (`app_icon_path`).
+const APP_ICON: &str = "app/rustypad.svg@";
+const APP_ICON_SVG: &str = include_str!("../assets/rustypad-small.svg");
+
+/// The logo drawn `pixels` screen pixels tall, as `img(app_icon_path(n))` in a box of that size.
+/// GPUI draws an SVG image once, at twice its own size (2048 pixels for this file), and the
+/// graphics card then shrinks it to the box without averaging, which leaves the `</>` jagged. Drawn
+/// at the size it is shown at, it is not scaled at all.
+pub fn app_icon_path(pixels: u32) -> SharedString {
+    format!("{APP_ICON}{pixels}").into()
+}
+
+fn app_icon_svg(path: &str) -> Option<String> {
+    let pixels: u32 = path.strip_prefix(APP_ICON)?.parse().ok()?;
+    Some(sized(APP_ICON_SVG, pixels as f32 / SMOOTH_SVG_SCALE_FACTOR))
+}
 
 /// The wordmark (the logo beside the name, made by tools/make-icon as rustyfiles' is), as
 /// `img(WORDMARK)` on a dark theme and `img(WORDMARK_ON_LIGHT)` on a light one, `WORDMARK_HEIGHT`
@@ -177,10 +191,12 @@ pub struct AppAssets;
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         match path {
-            APP_ICON => return Ok(Some(Cow::Borrowed(APP_ICON_SVG))),
             WORDMARK => return Ok(Some(Cow::Borrowed(WORDMARK_SVG.as_bytes()))),
             WORDMARK_ON_LIGHT => return Ok(Some(Cow::Borrowed(WORDMARK_ON_LIGHT_SVG.as_bytes()))),
             _ => {}
+        }
+        if let Some(svg) = app_icon_svg(path) {
+            return Ok(Some(Cow::Owned(svg.into_bytes())));
         }
         if let Some(bytes) = ExtraIcons.load(path)? {
             return Ok(Some(bytes));
@@ -200,8 +216,18 @@ impl AssetSource for AppAssets {
 #[cfg(test)]
 mod tests {
     // (not `super::*`: GPUI's own `test` macro would come with it)
-    use super::{AppAssets, WORDMARK, WORDMARK_HEIGHT, WORDMARK_ON_LIGHT, wordmark_aspect};
+    use super::{AppAssets, WORDMARK, WORDMARK_HEIGHT, WORDMARK_ON_LIGHT, app_icon_path, wordmark_aspect};
     use gpui_kit::AssetSource as _;
+
+    #[test]
+    fn the_app_icon_is_drawn_at_the_size_it_is_shown_at() {
+        // GPUI draws an SVG at twice its own size: 27 screen pixels are a 13.5 px file
+        for (pixels, size) in [(18, "9.0"), (27, "13.5"), (28, "14.0"), (36, "18.0")] {
+            let bytes = AppAssets.load(&app_icon_path(pixels)).unwrap().expect("embedded");
+            let svg = std::str::from_utf8(&bytes).unwrap();
+            assert!(svg.contains(&format!("<svg width=\"{size}\" ")), "{pixels}: {}", &svg[..400]);
+        }
+    }
 
     #[test]
     fn the_wordmark_is_served_at_its_height() {
