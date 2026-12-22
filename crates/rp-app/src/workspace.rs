@@ -76,13 +76,32 @@ const TAB_MIN_W: f32 = 72.;
 const TAB_MAX_W: f32 = 220.;
 /// Icon, gaps, close button, paddings of a tab (for "tabs as wide as their names").
 const TAB_CHROME_W: f32 = 12. + 14. + 8. + 8. + 22. + 4. + 2.;
-const TITLEBAR_LEAD: f32 = 40.;
+/// A tab's height and the gap under it; the app's icon beside the tabs has the same, to be level
+/// with them.
+const TAB_H: f32 = 28.;
+const TAB_GAP: f32 = 2.;
+/// The app's icon in the title bar's corner stands in the middle of a place as wide as the close
+/// button in the other corner (gpui-component's window buttons are as wide as its title bar is
+/// tall, 34 px); the tabs start after it.
+const APP_ICON_SIZE: f32 = 18.;
+const TITLEBAR_LEAD: f32 = WINDOW_BUTTON_W;
+const WINDOW_BUTTON_W: f32 = 34.;
+/// How far right of its picture's middle the logo's sheet has to go to be in the middle itself: in
+/// the 1024 px file it spans 72 to 864.
+const APP_ICON_SHIFT: f32 = (512. - (72. + 864.) / 2.) / 1024.;
 /// Room the window buttons (minimise, maximise, close) need: Windows draws its own three over
 /// the bar's right end.
 const CAPTION_BUTTONS_W: f32 = 150.;
 /// gpui-component's window buttons on Linux, each as wide as its title bar (34 px). The desktop's
 /// button layout decides how many there are and on which side, so the room for all three is kept.
-const LINUX_CAPTION_BUTTONS_W: f32 = 3. * 34. + 8.;
+const LINUX_CAPTION_BUTTONS_W: f32 = 3. * WINDOW_BUTTON_W + 8.;
+
+/// The app icon's size in screen pixels: whole, and odd or even as a tab's height is, so that it
+/// can be exactly in the middle of the tab's height.
+fn app_icon_pixels(scale: f32) -> u32 {
+    let (icon, tab) = ((APP_ICON_SIZE * scale).round() as u32, (TAB_H * scale).round() as u32);
+    icon + (icon + tab) % 2
+}
 
 /// The window's width inside its frame, less the room its caption buttons need. On Linux the window
 /// draws its own title bar (with its buttons) only when it decorates itself; under the window
@@ -1228,14 +1247,14 @@ impl Workspace {
                 .on_a11y_action(AccessibleAction::Click, a11y_listener(cx, move |this, window, cx| this.activate(i, window, cx)))
                 .group("tab")
                 .flex_shrink_0()
-                .h(px(28.))
+                .h(px(TAB_H))
                 .w(px(tab_w))
                 .pl_3()
                 .pr_1()
                 .gap_2()
                 .items_center()
                 .rounded(theme::RADIUS)
-                .mb(px(2.))
+                .mb(px(TAB_GAP))
                 .text_sm()
                 .when(active, |d| d.bg(p.tab_active))
                 .when(!active, |d| d.text_color(p.text_secondary).hover(|st| st.bg(p.hover)))
@@ -1319,8 +1338,8 @@ impl Workspace {
             .flex_shrink_0()
             .ml_1()
             .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(format!("{}  (Ctrl+N)", t!("New tab"))).build(w, cx))
-            .size(px(28.))
-            .mb(px(2.))
+            .size(px(TAB_H))
+            .mb(px(TAB_GAP))
             .flex()
             .items_center()
             .justify_center()
@@ -1330,26 +1349,35 @@ impl Workspace {
             .child(Icon::new(L::Plus).size(px(14.)))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|this, _, window, cx| this.new_tab(window, cx)));
-        TitleBar::new().h(px(h)).bg(p.titlebar_bg).border_color(gpui_kit::transparent_black()).child(
-            h_flex()
-                .h_full()
-                .w(px(self.title_w.max(200.)))
-                .min_w_0()
-                .overflow_hidden()
-                .items_end()
-                .child(
-                    // the app's own icon in the corner, as Notepad has
-                    h_flex()
-                        .flex_shrink_0()
-                        .w(px(TITLEBAR_LEAD))
-                        .h_full()
-                        .items_center()
-                        .justify_center()
-                        .child(img(crate::assets::APP_ICON).size(px(18.))),
-                )
-                .child(tabs)
-                .child(new_tab),
-        )
+        let scale = window.scale_factor();
+        let icon_px = app_icon_pixels(scale);
+        let icon_w = icon_px as f32 / scale;
+        // (no padding of the bar's own before the icon's place; macOS has its window buttons there)
+        TitleBar::new()
+            .when(!cfg!(target_os = "macos"), |b| b.pl_0())
+            .h(px(h))
+            .bg(p.titlebar_bg)
+            .border_color(gpui_kit::transparent_black())
+            .child(
+                h_flex()
+                    .h_full()
+                    .w(px(self.title_w.max(200.)))
+                    .min_w_0()
+                    .overflow_hidden()
+                    .items_end()
+                    .child(
+                        // the app's own icon in the corner, as Notepad has, level with the tabs
+                        h_flex().flex_shrink_0().w(px(TITLEBAR_LEAD)).h(px(TAB_H)).mb(px(TAB_GAP)).items_center().justify_center().child(
+                            img(crate::assets::app_icon_path(icon_px))
+                                .flex_shrink_0()
+                                .relative()
+                                .left(px(icon_w * APP_ICON_SHIFT))
+                                .size(px(icon_w)),
+                        ),
+                    )
+                    .child(tabs)
+                    .child(new_tab),
+            )
     }
 }
 
