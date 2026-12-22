@@ -80,10 +80,12 @@ const TAB_CHROME_W: f32 = 12. + 14. + 8. + 8. + 22. + 4. + 2.;
 const TAB_PREVIEW_W: f32 = 22. + 8.;
 /// A tab this wide shows its close button all the time.
 const TAB_ROOMY_W: f32 = 110.;
-/// A tab's height and the gap under it; the app's icon beside the tabs has the same, to be level
-/// with them.
+/// A tab's height and the gap under it while the menu bar is there (see `tab_strip`); the app's icon
+/// beside the tabs has the same, to be level with them.
 const TAB_H: f32 = 28.;
 const TAB_GAP: f32 = 2.;
+/// The line gpui-component's title bar keeps under itself (transparent here; none without the menu bar).
+const TITLEBAR_LINE: f32 = 1.;
 /// The app's icon in the title bar's corner has a place as wide as the close button in the other
 /// corner (gpui-component's window buttons are as wide as its title bar is tall, 34 px). The first
 /// tab starts `TABS_PAD` after it, and the icon is in the middle between the window's edge and that
@@ -107,6 +109,19 @@ const LINUX_CAPTION_BUTTONS_W: f32 = 3. * WINDOW_BUTTON_W + 8.;
 fn app_icon_pixels(scale: f32) -> u32 {
     let (icon, tab) = ((APP_ICON_SIZE * scale).round() as u32, (TAB_H * scale).round() as u32);
     icon + (icon + tab) % 2
+}
+
+/// The title bar's height and the gap under its tabs. With the menu bar under them the tabs hang near
+/// the bar's bottom, 9 px from the window's edge, or 2 px in the compact window. Without it the editor
+/// starts there, so the gap under the tabs is made the one above them, and the tabs stay in place. In
+/// whole screen pixels, so that both gaps are the same at any scale.
+fn tab_strip(compact: bool, menu_bar: bool, scale: f32) -> (f32, f32) {
+    let h = if compact { theme::TITLEBAR_H_COMPACT } else { theme::TITLEBAR_H };
+    if menu_bar {
+        return (h, TAB_GAP);
+    }
+    let above = ((h - TITLEBAR_LINE - TAB_GAP - TAB_H) * scale).round() / scale;
+    (TAB_H + 2. * above, above)
 }
 
 /// The window's width inside its frame, less the room its caption buttons need. On Linux the window
@@ -1199,7 +1214,7 @@ impl Workspace {
 
     fn render_titlebar(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = crate::settings::get(cx).clone();
-        let h = if s.compact_window { theme::TITLEBAR_H_COMPACT } else { theme::TITLEBAR_H };
+        let (h, tab_gap) = tab_strip(s.compact_window, s.menu_bar, window.scale_factor());
         // (no tab tooltips over an open menu or question)
         let menu_closed = self.context_menu.is_none() && !crate::prompt::is_open(window, cx);
         let mut tabs = h_flex()
@@ -1263,7 +1278,7 @@ impl Workspace {
                 .gap_2()
                 .items_center()
                 .rounded(theme::RADIUS)
-                .mb(px(TAB_GAP))
+                .mb(px(tab_gap))
                 .text_sm()
                 .when(active, |d| d.bg(p.tab_active))
                 .when(!active, |d| d.text_color(p.text_secondary).hover(|st| st.bg(p.hover)))
@@ -1359,7 +1374,7 @@ impl Workspace {
             .ml_1()
             .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(format!("{}  (Ctrl+N)", t!("New tab"))).build(w, cx))
             .size(px(TAB_H))
-            .mb(px(TAB_GAP))
+            .mb(px(tab_gap))
             .flex()
             .items_center()
             .justify_center()
@@ -1378,6 +1393,7 @@ impl Workspace {
             .h(px(h))
             .bg(p.titlebar_bg)
             .border_color(gpui_kit::transparent_black())
+            .when(!s.menu_bar, |b| b.border_b_0())
             .child(
                 h_flex()
                     .h_full()
@@ -1388,7 +1404,7 @@ impl Workspace {
                     .child(
                         // the app's own icon in the corner, as Notepad has, or the menu button while the
                         // menu bar is off; level with the tabs
-                        h_flex().flex_shrink_0().w(px(TITLEBAR_LEAD)).h(px(TAB_H)).mb(px(TAB_GAP)).items_center().justify_center().child(
+                        h_flex().flex_shrink_0().w(px(TITLEBAR_LEAD)).h(px(TAB_H)).mb(px(tab_gap)).items_center().justify_center().child(
                             div().relative().flex_shrink_0().left(px(TABS_PAD / 2.)).child(if s.menu_bar {
                                 img(crate::assets::app_icon_path(icon_px))
                                     .relative()
@@ -1761,7 +1777,22 @@ pub fn ui_font() -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::Batch;
+    use super::{Batch, TAB_H, tab_strip};
+
+    #[test]
+    fn without_the_menu_bar_the_gaps_around_the_tabs_are_equal() {
+        for scale in [1., 1.25, 1.5, 1.75, 2.] {
+            for (compact, above) in [(false, 9.), (true, 2.)] {
+                let (h, below) = tab_strip(compact, false, scale);
+                assert!((h - TAB_H - 2. * below).abs() < 0.01, "{scale}");
+                assert!((below - above).abs() <= 0.5 / scale + 0.01, "{scale}");
+                // (whole screen pixels)
+                assert!((below * scale - (below * scale).round()).abs() < 0.01, "{scale}");
+            }
+        }
+        assert_eq!(tab_strip(false, true, 1.5), (40., 2.));
+        assert_eq!(tab_strip(true, true, 1.), (33., 2.));
+    }
 
     /// Opens files 1, 2, 3… asked for in that order into `tabs` (0: an empty untitled tab), arriving
     /// as `arrive` says, the way `replace_or_insert` does. Gives the tabs and the one shown.
