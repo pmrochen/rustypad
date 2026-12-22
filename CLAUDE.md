@@ -91,6 +91,10 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/document.rs     one document: EditorState + path/encoding/EOL/dirty, markers, recovery, reload, the
                       paler selection of an inactive window (`mark_inactive_selection`)
   src/editor_view.rs  editor + minimap + preview; minimap.rs, preview.rs
+  src/minimap.rs      the minimap. Its marked part and its clicks are worked out in lines of the file
+                      (`Geometry`), from the editor's rows, as a wrapped line is one line there. A press on
+                      the marked part drags it (a click only puts the cursor there); elsewhere it jumps, as
+                      in Notepad Pro. The editor's scroll position (`scroll_y_f64`) is 0 or negative
   src/preview.rs      Markdown (gpui-base's TextView on a TextViewState; alerts as block surfaces;
                       pictures resolved next to the file, `data:` decoded here; links: web in the
                       browser, files as tabs, `#anchors` scrolled), CSV/TSV table, JSON tree. What a

@@ -52,7 +52,7 @@ pub fn render(
                     }),
             ),
         )
-        .when(show_minimap, |el| el.child(crate::minimap::Minimap::new(editor.clone(), *p, text_w)))
+        .when(show_minimap, |el| el.child(crate::minimap::Minimap::new(doc.clone(), *p, text_w)))
         .when_some(preview, |el, kind| {
             el.child(div().w(px(1.)).h_full().bg(p.divider)).child(crate::preview::render(doc, kind, &ws_preview, p, cx))
         })
