@@ -281,8 +281,9 @@ a separate single-instance group.
   (`assets::app_icon_path` for the title bar's icon, in screen pixels; `assets::sized`). That icon stands
   in a place as wide as the close button (34 px), level with the tabs and in the middle between the
   window's edge and the first tab.
-  While the menu bar is off, the gap under the tabs is as big as the one above them (9 px, so the title
-  bar is 46 px tall instead of 40; 2 px in the compact window): `workspace::tab_strip`.
+  The gap above the tabs is 9 px, 2 px in the compact window. While the menu bar is off, the one under
+  them is as big (the title bar is then 46 px tall instead of 40, 32 instead of 33 in the compact
+  window): `workspace::tab_strip`.
 - **Keep it light**: avoid new heavy dependencies; check `cargo tree -p rp-app` growth; the release
   profile is thin LTO, `panic = "abort"`, stripped.
 - **Screen readers**: every UI element must be exposed to UI Automation. A new control, dialog, list

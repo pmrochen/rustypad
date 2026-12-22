@@ -112,17 +112,15 @@ fn app_icon_pixels(scale: f32) -> u32 {
 }
 
 /// The title bar's height and the gap under its tabs. With the menu bar under them the tabs hang near
-/// the bar's bottom. Without it the editor starts there, so the gap under the tabs is made the one
-/// above them: the bar gets taller and the tabs stay in place, or in the compact window, which has
-/// little room above them, they move to its middle. In whole screen pixels, so that both gaps are
-/// the same at any scale.
+/// the bar's bottom, 9 px from the window's edge, or 2 px in the compact window. Without it the editor
+/// starts there, so the gap under the tabs is made the one above them, and the tabs stay in place. In
+/// whole screen pixels, so that both gaps are the same at any scale.
 fn tab_strip(compact: bool, menu_bar: bool, scale: f32) -> (f32, f32) {
     let h = if compact { theme::TITLEBAR_H_COMPACT } else { theme::TITLEBAR_H };
     if menu_bar {
         return (h, TAB_GAP);
     }
-    let above = if compact { (h - TAB_H) / 2. } else { h - TITLEBAR_LINE - TAB_GAP - TAB_H };
-    let above = (above * scale).round() / scale;
+    let above = ((h - TITLEBAR_LINE - TAB_GAP - TAB_H) * scale).round() / scale;
     (TAB_H + 2. * above, above)
 }
 
@@ -1793,7 +1791,7 @@ mod tests {
             }
         }
         assert_eq!(tab_strip(false, true, 1.5), (40., 2.));
-        assert_eq!(tab_strip(true, true, 1.), (32., 2.));
+        assert_eq!(tab_strip(true, true, 1.), (33., 2.));
     }
 
     /// Opens files 1, 2, 3… asked for in that order into `tabs` (0: an empty untitled tab), arriving
