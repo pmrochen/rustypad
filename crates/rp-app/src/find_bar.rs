@@ -40,7 +40,12 @@ impl FindBar {
         let replacement = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Replace with")));
         let subs = vec![
             cx.subscribe_in(&query, window, |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {
-                InputEvent::Change => this.refresh(true, cx),
+                InputEvent::Change => {
+                    this.refresh(true, cx);
+                    if let Some(doc) = this.doc() {
+                        doc.update(cx, |d, cx| d.keep_cursor_in_view(window, cx));
+                    }
+                }
                 InputEvent::PressEnter { shift, .. } => this.step(!shift, window, cx),
                 _ => {}
             }),
@@ -153,7 +158,7 @@ impl FindBar {
     }
 
     /// Next (`forward`) or previous match, wrapping around.
-    pub fn step(&mut self, forward: bool, _window: &mut Window, cx: &mut Context<Self>) {
+    pub fn step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = self.doc() else { return };
         if self.matches.is_empty() {
             self.refresh(false, cx);
@@ -165,6 +170,7 @@ impl FindBar {
         let (matches, current) = (self.matches.clone(), self.current);
         doc.update(cx, |d, cx| {
             d.editor.update(cx, |e, cx| e.set_selected_range(r, cx));
+            d.keep_cursor_in_view(window, cx);
             d.set_find_marks(&matches, current, cx);
         });
         cx.notify();

@@ -339,13 +339,22 @@ pub fn apply(window: &mut Window, cx: &mut App) {
         t.input = p.border;
         t.window_border = p.border;
         t.link = p.accent;
-        // The current line's band (Highlight the current line). gpui-component's syntect build reads
-        // none of its theme's `editor.*` colours (that build's HighlightThemeStyle has no serde names
-        // for them), so the editor had no colour for the band and drew none. Off: no colour at all.
+        // The editor's own colours: the current line's band (Highlight the current line; off: no colour
+        // at all), and for the rest none, so that the editor takes them from the theme above. Since 1.1
+        // gpui-component's syntect build reads its stock theme's `editor.*` colours, which are not the
+        // palette's (a white strip behind the line numbers in the Light theme).
         let band = s.highlight_current_line.then_some(p.hover);
-        if t.highlight_theme.style.editor_active_line != band {
+        let style = &t.highlight_theme.style;
+        if style.editor_active_line != band || style.editor_background.is_some() {
             let mut highlight = (*t.highlight_theme).clone();
-            highlight.style.editor_active_line = band;
+            let style = &mut highlight.style;
+            style.editor_active_line = band;
+            style.editor_background = None;
+            style.editor_foreground = None;
+            style.editor_line_number = None;
+            style.editor_active_line_number = None;
+            style.editor_invisible = None;
+            style.editor_gutter_background = None;
             t.highlight_theme = std::sync::Arc::new(highlight);
         }
     });
