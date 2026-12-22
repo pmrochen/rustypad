@@ -2,8 +2,10 @@
 //! (a row of small icon buttons on top: cut, copy, paste, select all, delete, undo, redo; or, with
 //! Large icon buttons in the context menu, each with its name, and Undo and Redo side by side on a
 //! row of their own: `QuickLook`), the menu
-//! bar's File, Edit and View, and the status bar's lists. Rows of icon, label and shortcut, with cascading submenus; an item
-//! that is on shows a tick in place of its icon; a level taller than the window scrolls.
+//! bar's File, Edit and View (or the menu button's short menu that holds them, when the menu bar is
+//! off), and the status bar's lists. Rows of icon, label and shortcut, with cascading submenus; an item
+//! that is on shows a tick in place of its icon; a level taller than the window scrolls. A menu has
+//! up to three levels (`LEVELS`): the menu button's menu, File in it, and Recent in that.
 //!
 //! Two ways to show it. On Windows each level is a popup window of its own (`MenuLevel`, GPUI's
 //! `WindowKind::PopUp`), as rustyfiles does it: the menu can reach past the window, and has its own
@@ -28,6 +30,7 @@
 //! inside the selection, and keeps the selection painted while the menu has the focus); its own
 //! menu is replaced by an empty one, which it does not show, and `open_editor_menu` opens this one.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -106,6 +109,8 @@ const MENU_MAX_W: f32 = 600.;
 const PAIR_GAP: f32 = 2.;
 /// The room a level's scrollbar takes beside its rows (gpui-base's scrollbar: 4 + 8 + 4).
 const SCROLLBAR_W: f32 = 16.;
+/// The levels a menu may have: a submenu's row on the last one would not open.
+const LEVELS: usize = 3;
 /// How close to the window's edge a menu may come.
 const EDGE: f32 = 8.;
 /// How long the pointer rests on another row before an open submenu gives way (rustyfiles').
@@ -186,9 +191,9 @@ pub struct ContextMenu {
     look: QuickLook,
     /// The first level's width (see `first_level_w`), or its text's with `fit_to_text`.
     width: f32,
-    /// The width of the submenu of each row of the first level: `m.menu_w`, or its text's for a
-    /// submenu made with `fit` (measured once, when the menu opens).
-    sub_w: Vec<f32>,
+    /// The widths of the submenus made with `fit`, as wide as their text (measured once, when the
+    /// menu opens), by the rows that lead to them; the others are `m.menu_w` wide.
+    sub_w: HashMap<Vec<usize>, f32>,
     items: Vec<Item>,
     /// Where the pointer was, in the window (or under the caret, from the keyboard).
     pos: Point<Pixels>,
@@ -197,14 +202,16 @@ pub struct ContextMenu {
     caret_line: f32,
     anchor: Option<Anchor>,
     /// The scroll of each level (when it is taller than the window).
-    scroll: [ScrollHandle; 2],
-    /// The open submenu: the index of its row in the first level.
-    open: Option<usize>,
+    scroll: [ScrollHandle; LEVELS],
+    /// The open submenus: the index of the first one's row in the first level, then of the row in
+    /// it whose submenu is open. Level `lv` is there while `open` has `lv` rows or more.
+    open: Vec<usize>,
     /// The highlighted row: (level, index).
     hl: Option<(usize, usize)>,
     /// The highlighted half of a highlighted `Item::Pair` (0 or 1).
     half: usize,
-    /// Bumped on each pointer move to another row of the first level (see `hover`).
+    /// Bumped on each pointer move to another row, and when the keys open or close a submenu (see
+    /// `point_level`).
     hover_gen: u64,
     focus: FocusHandle,
     /// The focus before the menu opened, given back when it closes.
@@ -229,10 +236,11 @@ pub struct ContextMenu {
 
 impl EventEmitter<DismissEvent> for ContextMenu {}
 
-/// A level's popup window, and what it was made for (a level that changes gets a new window).
+/// A level's popup window, and what it was made for: the rows that lead to it (`open`, as
+/// `ContextMenu::open`) and its place (a level that changes gets a new window).
 struct Popup<H> {
     lv: usize,
-    open: Option<usize>,
+    open: Vec<usize>,
     bounds: Bounds<Pixels>,
     handle: H,
 }
@@ -241,7 +249,7 @@ struct Popup<H> {
 struct OpeningPopup {
     key: u64,
     lv: usize,
-    open: Option<usize>,
+    open: Vec<usize>,
     bounds: Bounds<Pixels>,
     task: Option<Task<()>>,
 }
@@ -265,19 +273,19 @@ impl<H> Popups<H> {
         self.shown.iter().any(|p| p.lv == lv) || self.opening.iter().any(|p| p.lv == lv)
     }
 
-    /// Keeps the windows (shown or on their way) of the levels in `want` (level, open submenu,
-    /// bounds); those on their way that are not wanted are cancelled, the shown ones returned to be
+    /// Keeps the windows (shown or on their way) of the levels in `want` (level, the rows that lead
+    /// to it, bounds); those on their way that are not wanted are cancelled, the shown ones returned to be
     /// removed.
-    fn keep(&mut self, want: &[(usize, Option<usize>, Bounds<Pixels>)]) -> Vec<H> {
-        let wanted = |lv, open, bounds| want.iter().any(|w| w.0 == lv && w.1 == open && w.2 == bounds);
-        self.opening.retain(|p| wanted(p.lv, p.open, p.bounds));
-        let (keep, gone) = std::mem::take(&mut self.shown).into_iter().partition(|p| wanted(p.lv, p.open, p.bounds));
+    fn keep(&mut self, want: &[(usize, Vec<usize>, Bounds<Pixels>)]) -> Vec<H> {
+        let wanted = |lv, open: &[usize], bounds| want.iter().any(|w| w.0 == lv && w.1 == *open && w.2 == bounds);
+        self.opening.retain(|p| wanted(p.lv, &p.open, p.bounds));
+        let (keep, gone) = std::mem::take(&mut self.shown).into_iter().partition(|p| wanted(p.lv, &p.open, p.bounds));
         self.shown = keep;
         gone.into_iter().map(|p| p.handle).collect()
     }
 
     /// Records a level's window about to be asked for; its task is given with `started`.
-    fn begin(&mut self, lv: usize, open: Option<usize>, bounds: Bounds<Pixels>) -> u64 {
+    fn begin(&mut self, lv: usize, open: Vec<usize>, bounds: Bounds<Pixels>) -> u64 {
         self.seq += 1;
         self.opening.push(OpeningPopup { key: self.seq, lv, open, bounds, task: None });
         self.seq
@@ -337,7 +345,7 @@ impl ContextMenu {
         let focus = cx.focus_handle();
         // (taken at once: the editor sees it and keeps its selection painted while the menu is open)
         focus.focus(window, cx);
-        let scroll = [ScrollHandle::new(), ScrollHandle::new()];
+        let scroll = std::array::from_fn(|_| ScrollHandle::new());
         let popup = popup_menus();
         let origin = window.bounds().origin;
         let display = window.display(cx);
@@ -358,25 +366,21 @@ impl ContextMenu {
         });
         let m = MenuMetrics::get(cx);
         let look = QuickLook::from_settings(m, cx);
+        let mut sub_w = HashMap::new();
+        fit_subs(&m, &items, f32::from(area.size.height) - 2. * EDGE, &mut Vec::new(), &mut sub_w, window);
         Self {
             name: None,
             m,
             look,
             width: first_level_w(&quick, &items, look, window),
-            sub_w: items
-                .iter()
-                .map(|i| match i {
-                    Item::Sub { items, fit: true, .. } => fit_w(&m, items, f32::from(area.size.height) - 2. * EDGE, window),
-                    _ => m.menu_w,
-                })
-                .collect(),
+            sub_w,
             quick,
             items,
             pos,
             caret_line: 0.,
             anchor,
             scroll,
-            open: None,
+            open: Vec::new(),
             hl: None,
             half: 0,
             hover_gen: 0,
@@ -459,7 +463,7 @@ impl ContextMenu {
     /// Keeps the highlighted row in view (keyboard).
     fn reveal(&self) {
         if let Some((lv, ix)) = self.hl {
-            self.scroll[lv.min(1)].scroll_to_item(ix);
+            self.scroll[lv.min(LEVELS - 1)].scroll_to_item(ix);
         }
     }
 
@@ -482,7 +486,7 @@ impl ContextMenu {
 
     /// The width of level `lv`.
     fn w(&self, lv: usize) -> f32 {
-        if lv == 0 { self.width } else { self.open.and_then(|ix| self.sub_w.get(ix).copied()).unwrap_or(self.m.menu_w) }
+        if lv == 0 { self.width } else { self.open.get(..lv).and_then(|path| self.sub_w.get(path).copied()).unwrap_or(self.m.menu_w) }
     }
 
     /// The height of the buttons on top of level `lv` (with their line), or 0 where there are none.
@@ -490,12 +494,28 @@ impl ContextMenu {
         if lv == 0 && !self.quick.is_empty() { self.look.h() } else { 0. }
     }
 
+    /// The rows of level `lv` (none while it is not open).
     fn level(&self, lv: usize) -> &[Item] {
-        match (lv, self.open.and_then(|i| self.items.get(i))) {
-            (0, _) => &self.items,
-            (_, Some(Item::Sub { items, .. })) => items,
-            _ => &[],
+        let Some(path) = self.open.get(..lv) else { return &[] };
+        let mut items = self.items.as_slice();
+        for &ix in path {
+            match items.get(ix) {
+                Some(Item::Sub { items: sub, .. }) => items = sub,
+                _ => return &[],
+            }
         }
+        items
+    }
+
+    /// Opens the submenus that `path` leads through, closing the others. A level that is new or
+    /// another one starts at its top.
+    fn set_open(&mut self, path: Vec<usize>) {
+        for lv in 1..=path.len().min(LEVELS - 1) {
+            if self.open.get(..lv) != Some(&path[..lv]) {
+                self.scroll[lv] = ScrollHandle::new();
+            }
+        }
+        self.open = path;
     }
 
     fn activate(&mut self, lv: usize, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -510,21 +530,28 @@ impl ContextMenu {
                     self.run(run, window, cx);
                 }
             }
-            Some(Item::Sub { items, enabled: true, .. }) if lv == 0 => {
+            Some(Item::Sub { items, enabled: true, .. }) if lv + 1 < LEVELS => {
                 let first = first_enabled(items);
-                self.open = Some(ix);
-                self.hl = first.map(|i| (1, i));
-                self.scroll[1] = ScrollHandle::new();
+                // (a switch the pointer asked for is off)
+                self.hover_gen += 1;
+                self.open.truncate(lv);
+                self.open.push(ix);
+                self.hl = first.map(|i| (lv + 1, i));
+                self.scroll[lv + 1] = ScrollHandle::new();
                 cx.notify();
             }
             _ => {}
         }
     }
 
-    /// Closes the open submenu and goes back to its row (Escape, Left, a screen reader's Collapse).
-    fn collapse(&mut self) {
-        self.hl = self.open.map(|i| (0, i));
-        self.open = None;
+    /// Closes the submenu open from level `lv` (with those open from it) and goes back to its row
+    /// (Escape, Left, a screen reader's Collapse).
+    fn collapse(&mut self, lv: usize) {
+        if let Some(&ix) = self.open.get(lv) {
+            self.hover_gen += 1;
+            self.open.truncate(lv);
+            self.hl = Some((lv, ix));
+        }
     }
 
     /// Moves to the next (or previous) half of the highlighted pair, if there is one to go to.
@@ -553,59 +580,58 @@ impl ContextMenu {
             return;
         }
         self.hl = Some((lv, ix));
-        if lv == 0 {
-            // pointing at a submenu's row opens it; at another row of the first level closes it
-            let open = matches!(self.items.get(ix), Some(Item::Sub { enabled: true, .. })).then_some(ix);
-            self.point_first_level(open, cx);
-        } else {
-            // (back in the submenu: a pending switch is off)
-            self.hover_gen += 1;
-        }
+        // pointing at a submenu's row opens it; at another row of the level closes the one open from it
+        let open = (lv + 1 < LEVELS && matches!(self.level(lv).get(ix), Some(Item::Sub { enabled: true, .. }))).then_some(ix);
+        self.point_level(lv, open, cx);
         cx.notify();
     }
 
     /// The pointer on the buttons on top: no row stays highlighted (the button under the pointer
     /// shows its own hover), and an open submenu closes as when another row is pointed at.
     fn hover_quick(&mut self, cx: &mut Context<Self>) {
-        if self.hl.is_none() && self.open.is_none() {
+        if self.hl.is_none() && self.open.is_empty() {
             return;
         }
         self.hl = None;
-        self.point_first_level(None, cx);
+        self.point_level(0, None, cx);
         cx.notify();
     }
 
-    /// The pointer moved to another place on the first level, where submenu `open` belongs (none
-    /// for a plain row or the buttons on top). With a submenu open the switch waits a moment
+    /// The pointer moved to another place on level `lv`, where submenu `open` belongs (none for a
+    /// plain row or the buttons on top). With a submenu of the level open the switch waits a moment
     /// (rustyfiles' 220 ms), so that moving the pointer across other rows on the way into the
     /// submenu does not close it.
-    fn point_first_level(&mut self, open: Option<usize>, cx: &mut Context<Self>) {
+    fn point_level(&mut self, lv: usize, open: Option<usize>, cx: &mut Context<Self>) {
+        // (whatever was waiting is off: the pointer is back in the submenu, or on another row)
         self.hover_gen += 1;
-        if self.open.is_none() {
-            self.open = open;
-            self.scroll[1] = ScrollHandle::new();
-        } else if open != self.open {
-            let generation = self.hover_gen;
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(HOVER_DELAY).await;
-                let _ = this.update(cx, |m, cx| {
-                    if m.hover_gen == generation {
-                        m.open = open;
-                        m.scroll[1] = ScrollHandle::new();
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
+        let path: Vec<usize> = self.open.iter().take(lv).copied().chain(open).collect();
+        if path == self.open {
+            return;
         }
+        if self.open.len() <= lv {
+            self.set_open(path);
+            return;
+        }
+        let generation = self.hover_gen;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HOVER_DELAY).await;
+            let _ = this.update(cx, |m, cx| {
+                if m.hover_gen == generation {
+                    m.set_open(path);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let lv = self.hl.map_or(0, |(lv, _)| lv);
+        // (no row highlighted: a submenu without a row to use, just opened)
+        let lv = self.hl.map_or(self.open.len(), |(lv, _)| lv);
         let rtl = crate::i18n::rtl();
         let (into, out) = if rtl { ("left", "right") } else { ("right", "left") };
         match ev.keystroke.key.as_str() {
-            "escape" if self.open.is_some() => self.collapse(),
+            "escape" if !self.open.is_empty() => self.collapse(self.open.len() - 1),
             "escape" => return self.close(window, cx),
             "down" | "up" => {
                 let items = self.level(lv);
@@ -620,16 +646,14 @@ impl ContextMenu {
             // between the halves of a pair (Undo and Redo)
             k if (k == into || k == out) && self.pair_step(k == into) => {}
             k if k == into => {
-                let on_sub = matches!(self.hl, Some((0, ix)) if matches!(self.items.get(ix), Some(Item::Sub { enabled: true, .. })));
-                if on_sub {
-                    if let Some((0, ix)) = self.hl {
-                        self.activate(0, ix, window, cx);
-                    }
+                let on_sub = self.hl.filter(|&(lv, ix)| matches!(self.level(lv).get(ix), Some(Item::Sub { enabled: true, .. })));
+                if let Some((lv, ix)) = on_sub {
+                    self.activate(lv, ix, window, cx);
                 } else if lv == 0 && self.switch_bar(if rtl { -1 } else { 1 }, window, cx) {
                     return cx.stop_propagation();
                 }
             }
-            k if k == out && lv == 1 => self.collapse(),
+            k if k == out && lv > 0 => self.collapse(lv - 1),
             k if k == out => {
                 if self.switch_bar(if rtl { 1 } else { -1 }, window, cx) {
                     return cx.stop_propagation();
@@ -647,7 +671,7 @@ impl ContextMenu {
     }
 
     /// Where each level stands, as (left, top, height shown, height of all its rows): the first at
-    /// the pointer, or under its menu bar button, moved in to stay inside the window; its submenu
+    /// the pointer, or under its menu bar button, moved in to stay inside the window; each submenu
     /// beside its row. A level taller than the room it has is shown shorter and scrolls.
     fn layout(&self, area: Bounds<Pixels>) -> Vec<(f32, f32, f32, f32)> {
         // (the room's edges: 0 to vw / vh for the window, the display's for popups)
@@ -691,24 +715,33 @@ impl ContextMenu {
             }
         };
         let mut out = vec![(x0, y0, h0, full0)];
-        if let Some(ix) = self.open
-            && let Some(Item::Sub { items, .. }) = self.items.get(ix)
-        {
-            let full1 = level_h(&m, items, 0.);
-            let h1 = full1.min(vh - edge_y - EDGE);
-            let w1 = self.w(1);
-            let (right, left) = (x0 + w0 - m.pad, x0 - w1 + m.pad);
-            let mut x1 = if rtl { left } else { right };
-            if x1 + w1 > vw - EDGE || x1 < edge_x {
-                x1 = if rtl { right } else { left };
+        // (the side the submenus open to: the other one once a level had no room, so that the next
+        // does not cover the first)
+        let mut leftward = rtl;
+        for (lv, &ix) in self.open.iter().enumerate() {
+            let (parent, Some(Item::Sub { items, .. })) = (self.level(lv), self.level(lv).get(ix)) else { break };
+            let (px0, py0, _, _) = out[lv];
+            let full = level_h(&m, items, 0.);
+            let h = full.min(vh - edge_y - EDGE);
+            let w = self.w(lv + 1);
+            let (right, left) = (px0 + self.w(lv) - m.pad, px0 - w + m.pad);
+            let fits = |x: f32| x + w <= vw - EDGE && x >= edge_x;
+            let (here, there) = if leftward { (left, right) } else { (right, left) };
+            let x = if fits(here) {
+                here
+            } else {
+                leftward = !leftward;
+                there
+            };
+            // (no room on either side, in a narrow window: over its parent rather than cut off)
+            let x = x.min(vw - EDGE - w).max(edge_x);
+            // (beside its row where the parent level has scrolled to)
+            let scrolled = f32::from(self.scroll[lv].offset().y);
+            let mut y = py0 + row_top(&m, parent, ix, self.quick_h(lv)) - m.pad_top + scrolled;
+            if y + h > vh - EDGE {
+                y = (vh - EDGE - h).max(edge_y);
             }
-            // (beside its row where the first level has scrolled to)
-            let scrolled = f32::from(self.scroll[0].offset().y);
-            let mut y1 = y0 + row_top(&m, &self.items, ix, self.quick_h(0)) - m.pad_top + scrolled;
-            if y1 + h1 > vh - EDGE {
-                y1 = (vh - EDGE - h1).max(edge_y);
-            }
-            out.push((x1, y1, h1, full1));
+            out.push((x, y, h, full));
         }
         out
     }
@@ -803,7 +836,7 @@ impl ContextMenu {
             }
             Item::Sub { label, icon, enabled, .. } => (label.clone(), *icon, false, *enabled, None, None, true),
         };
-        let highlighted = self.hl == Some((lv, ix)) || (lv == 0 && self.open == Some(ix));
+        let highlighted = self.hl == Some((lv, ix)) || self.open.get(lv) == Some(&ix);
         let (hover, pressed) = (p.hover, p.pressed);
         let chevron = if crate::i18n::rtl() { L::ChevronLeft } else { L::ChevronRight };
         div()
@@ -957,7 +990,7 @@ impl ContextMenu {
     /// (a focusable element takes a click for itself and prevents the default, so the editor would
     /// not place its cursor, a button would not act); its node gets the first level's bounds. Each
     /// row is a node where the row is drawn, also when that is in a popup outside the window, and
-    /// the open submenu is a menu inside its item. The nodes have no mouse listeners, so they
+    /// an open submenu is a menu inside its item. The nodes have no mouse listeners, so they
     /// catch no clicks: the drawn menu keeps the pointer.
     fn a11y_tree(&self, me: &Entity<Self>, scale: f32) -> AnyElement {
         let levels = self.layout(self.area);
@@ -1004,16 +1037,17 @@ impl ContextMenu {
                 }
             })
             .collect();
-        let sub = levels.get(1).map(|&(x1, y1, h1, _)| (x1, y1, h1));
         root.a11y_synthetic_children(move |b| b.parent_node().set_bounds(bounds))
             .children(quick)
-            .children(self.a11y_rows(me, 0, point(x0, y0), sub))
+            .children(self.a11y_rows(me, 0, point(x0, y0), &levels))
             .into_any_element()
     }
 
     /// The nodes of a level's rows, placed from the level's top-left corner (in its parent's
-    /// coordinates). `sub`: where the open submenu is in the window (left, top, height).
-    fn a11y_rows(&self, me: &Entity<Self>, lv: usize, at: Point<f32>, sub: Option<(f32, f32, f32)>) -> Vec<AnyElement> {
+    /// coordinates). `levels`: where each open level is in the window (`layout`).
+    fn a11y_rows(&self, me: &Entity<Self>, lv: usize, at: Point<f32>, levels: &[(f32, f32, f32, f32)]) -> Vec<AnyElement> {
+        // (from the level's coordinates to the window's)
+        let (dx, dy) = levels.get(lv).map_or((0., 0.), |l| (l.0 - at.x, l.1 - at.y));
         let items = self.level(lv);
         // (a level that scrolls: the rows move with it)
         let scrolled = f32::from(self.scroll[lv].offset().y);
@@ -1117,12 +1151,12 @@ impl ContextMenu {
                 }
                 Item::Sub { label, .. } => {
                     pos += 1;
-                    let open = lv == 0 && self.open == Some(ix);
-                    let expand = on_menu(me, None, move |m, window, cx| m.activate(0, ix, window, cx));
-                    let click = on_menu(me, None, move |m, window, cx| m.activate(0, ix, window, cx));
+                    let open = self.open.get(lv) == Some(&ix);
+                    let expand = on_menu(me, None, move |m, window, cx| m.activate(lv, ix, window, cx));
+                    let click = on_menu(me, None, move |m, window, cx| m.activate(lv, ix, window, cx));
                     let collapse = on_menu(me, None, move |m, _, cx| {
-                        if m.open == Some(ix) {
-                            m.collapse();
+                        if m.open.get(lv) == Some(&ix) {
+                            m.collapse(lv);
                             cx.notify();
                         }
                     });
@@ -1134,18 +1168,18 @@ impl ContextMenu {
                         .on_a11y_action(AccessibleAction::Expand, move |_, window, cx| expand(window, cx))
                         .on_a11y_action(AccessibleAction::Collapse, move |_, window, cx| collapse(window, cx))
                         .on_a11y_action(AccessibleAction::Click, move |_, window, cx| click(window, cx))
-                        .when_some(sub.filter(|_| open), |d, (x1, y1, h1)| {
+                        .when_some(levels.get(lv + 1).filter(|_| open), |d, &(x1, y1, h1, _)| {
                             d.child(
                                 div()
                                     .id("cm-a11y-sub")
                                     .absolute()
-                                    .left(px(x1 - left))
-                                    .top(px(y1 - top))
-                                    .w(px(self.w(1)))
+                                    .left(px(x1 - dx - left))
+                                    .top(px(y1 - dy - top))
+                                    .w(px(self.w(lv + 1)))
                                     .h(px(h1))
                                     .role(Role::Menu)
                                     .aria_label(label.clone())
-                                    .children(self.a11y_rows(me, 1, point(0., 0.), None)),
+                                    .children(self.a11y_rows(me, lv + 1, point(0., 0.), levels)),
                             )
                         })
                 }
@@ -1294,8 +1328,8 @@ fn popup_look(cx: &App) -> (WindowBackgroundAppearance, rp_win::popup::Backdrop,
     }
 }
 
-/// Makes, keeps or closes the popup windows of a menu's levels to match its layout (the submenu
-/// open now, the level's place). Run outside the menu's updates: a new window draws at once and
+/// Makes, keeps or closes the popup windows of a menu's levels to match its layout (the submenus
+/// open now, the levels' places). Run outside the menu's updates: a new window draws at once and
 /// reads the menu.
 fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
     let (want, display, dark, frame) = {
@@ -1303,13 +1337,13 @@ fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
         if m.closed || !m.popup {
             return;
         }
-        let want: Vec<(usize, Option<usize>, Bounds<Pixels>)> = m
+        let want: Vec<(usize, Vec<usize>, Bounds<Pixels>)> = m
             .layout(m.area)
             .into_iter()
             .enumerate()
             .map(|(lv, (x, y, h, _))| {
                 let origin = point(m.origin.x + px(x), m.origin.y + px(y));
-                (lv, if lv == 1 { m.open } else { None }, Bounds::new(origin, size(px(m.w(lv)), px(h))))
+                (lv, m.open[..lv].to_vec(), Bounds::new(origin, size(px(m.w(lv)), px(h))))
             })
             .collect();
         (want, m.display, m.dark, m.frame)
@@ -1418,6 +1452,20 @@ fn fit_w(m: &MenuMetrics, items: &[Item], room: f32, window: &Window) -> f32 {
     (w + scrollbar).ceil().min(MENU_MAX_W)
 }
 
+/// Measures the submenus made with `fit` (`fit_w`), at any depth: their widths by the rows that lead
+/// to them (`path` leads to `items`).
+fn fit_subs(m: &MenuMetrics, items: &[Item], room: f32, path: &mut Vec<usize>, out: &mut HashMap<Vec<usize>, f32>, window: &Window) {
+    for (ix, item) in items.iter().enumerate() {
+        let Item::Sub { items, fit, .. } = item else { continue };
+        path.push(ix);
+        if *fit {
+            out.insert(path.clone(), fit_w(m, items, room, window));
+        }
+        fit_subs(m, items, room, path, out, window);
+        path.pop();
+    }
+}
+
 /// The width a level needs for this row's text not to be cut short, as `render_row` lays it out:
 /// the panel's padding, the row's padding, the icon's column, the label, the shortcut or note, the
 /// submenu's arrow, with the gaps between them (a pixel to spare against rounding).
@@ -1432,7 +1480,9 @@ fn row_w(m: &MenuMetrics, item: &Item, window: &Window) -> f32 {
         Item::Label(text) => measure(text, m.hint_text) * 1.05,
         Item::Separator | Item::Pair(_) => return 0.,
     };
-    2. * (m.pad + m.row_pad_x) + m.row_icon + m.row_gap + parts + 1.
+    // (a level drawn in the window has its frame inside its width; a popup's is Windows')
+    let frame = if popup_menus() { 0. } else { 2. };
+    2. * (m.pad + m.row_pad_x) + m.row_icon + m.row_gap + parts + 1. + frame
 }
 
 /// How wide `text` is in the menu's font at `px_size`.
@@ -1727,7 +1777,7 @@ mod popup_tests {
     #[test]
     fn a_popup_that_arrives_after_its_menu_closed_is_removed() {
         let mut p = Popups::<u32>::default();
-        let key = p.begin(0, None, at(0.));
+        let key = p.begin(0, vec![], at(0.));
         p.started(key, Task::ready(()));
         assert!(p.has(0), "on its way counts as present: the next draw does not ask again");
         assert!(p.clear().is_empty());
@@ -1739,15 +1789,27 @@ mod popup_tests {
     fn a_popup_no_longer_wanted_when_it_arrives_is_removed() {
         let mut p = Popups::<u32>::default();
         // the submenu of row 2 opens, then the pointer moves on to row 5
-        let old = p.begin(1, Some(2), at(200.));
+        let old = p.begin(1, vec![2], at(200.));
         p.started(old, Task::ready(()));
-        assert!(p.keep(&[(0, None, at(0.)), (1, Some(5), at(200.))]).is_empty());
+        assert!(p.keep(&[(0, vec![], at(0.)), (1, vec![5], at(200.))]).is_empty());
         assert!(!p.has(1));
-        let new = p.begin(1, Some(5), at(200.));
+        let new = p.begin(1, vec![5], at(200.));
         assert_eq!(p.arrived(old, 1), Some(1));
         assert_eq!(p.arrived(new, 2), None);
         assert!(p.has(1));
         // closing removes what is shown
         assert_eq!(p.keep(&[]), [2]);
+    }
+    #[test]
+    fn a_third_level_goes_when_its_parent_changes() {
+        let mut p = Popups::<u32>::default();
+        // the menu button's menu, File in it (row 0), Recent in that (row 3)
+        for (lv, open, handle) in [(0, vec![], 1), (1, vec![0], 2), (2, vec![0, 3], 3)] {
+            let key = p.begin(lv, open, at(100. * lv as f32));
+            assert_eq!(p.arrived(key, handle), None);
+        }
+        // on to Edit: both go, although the third would stand in the same place
+        assert_eq!(p.keep(&[(0, vec![], at(0.)), (1, vec![1], at(100.)), (2, vec![1, 3], at(200.))]), [2, 3]);
+        assert!(p.has(0) && !p.has(1) && !p.has(2));
     }
 }

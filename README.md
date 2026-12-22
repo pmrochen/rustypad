@@ -11,7 +11,8 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
 
 ## Features
 
-- **Notepad, modernised**: tabs in the title bar, File / Edit / View menu, status bar with
+- **Notepad, modernised**: tabs in the title bar, File / Edit / View menus behind a
+  menu button or on a menu bar with a toolbar (Settings › Appearance › Menu bar), status bar with
   position, characters, zoom, line ending and encoding; light and dark themes following Windows;
   Mica, Mica Alt, Acrylic or solid window material; accent colour.
 - **Never lose text**: the open tabs and their unsaved text come back after a restart or a crash
@@ -22,7 +23,7 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
   comment, sort, case conversion, trim whitespace, format / minify JSON, folding, bracket closing,
   smart indent, indentation detection, show whitespace, line numbers (wrap-aware, current line styled),
   change markers in the gutter, minimap, indent guides, live preview for Markdown, CSV/TSV and JSON
-  (the Preview button on the toolbar).
+  (View › Preview, or the Preview button on the toolbar).
 - **Markdown preview**: GitHub-flavoured Markdown with highlighted code blocks, tables and task lists;
   GitHub alerts (`[!NOTE]`, `[!INFO]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`) with
   Obsidian-style custom titles (`> [!tip] My title`); footnotes with back links; YAML or TOML front

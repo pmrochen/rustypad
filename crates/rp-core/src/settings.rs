@@ -195,7 +195,8 @@ pub struct Settings {
     pub compact_context_menu: Option<bool>,
     pub smooth_scroll: bool,
     pub status_bar: bool,
-    /// The Notepad menu (File, Edit, View) under the tabs.
+    /// The Notepad menu (File, Edit, View) under the tabs, with the toolbar's buttons. Off, a menu
+    /// button in the title bar has the menus, in the place of the app's icon.
     pub menu_bar: bool,
     /// The menu bar's buttons that are turned off (keys of [`TOOLBAR_BUTTONS`]); all are shown by default.
     pub toolbar_hidden: Vec<String>,
@@ -299,7 +300,7 @@ impl Default for Settings {
             compact_context_menu: None,
             smooth_scroll: true,
             status_bar: true,
-            menu_bar: true,
+            menu_bar: false,
             toolbar_hidden: Vec::new(),
 
             font_family: DEFAULT_FONT.into(),

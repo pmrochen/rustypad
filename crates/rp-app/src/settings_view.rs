@@ -437,9 +437,9 @@ fn sw(id: &'static str, p: &Palette, on: bool, set: fn(&mut Settings, bool)) -> 
 
 /// A switch that cannot be changed now: drawn dimmed, without a hover or a click, and disabled for
 /// screen readers (named by its card, as `switch`).
-fn switch_disabled(id: &'static str, p: &Palette, on: bool) -> AnyElement {
+fn switch_disabled(id: impl Into<ElementId>, p: &Palette, on: bool) -> AnyElement {
     let knob = if on { p.accent_text } else { p.text_tertiary };
-    let track = name_it(h_flex().id(id).role(Role::Switch))
+    let track = name_it(h_flex().id(id.into()).role(Role::Switch))
         .aria_toggled(if on { Toggled::True } else { Toggled::False })
         .a11y_synthetic_children(|b| b.parent_node().set_disabled())
         .w(px(40.))
@@ -950,10 +950,12 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
         p,
         L::Menu,
         t!("Menu bar"),
-        Some(t!("File, Edit and View under the tabs, as in Notepad.")),
+        Some(t!("File, Edit and View under the tabs, as in Notepad. When off, a menu button in the title bar opens them.")),
         sw("menu-bar", p, s.menu_bar, |s, v| s.menu_bar = v),
     ));
-    // the buttons after the menus, each on or off (as rustyfiles' Toolbar buttons)
+    // the buttons after the menus, each on or off (as rustyfiles' Toolbar buttons); they are on the
+    // menu bar, so without it the switches keep their state and are grayed out
+    let bar = s.menu_bar;
     let pp = *p;
     let buttons: Vec<SubRow> = rp_core::settings::TOOLBAR_BUTTONS
         .iter()
@@ -967,8 +969,12 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
                 _ => (L::Eye, t!("Preview")),
             };
             let shown = !s.toolbar_hidden.iter().any(|h| h == key);
+            let id = SharedString::from(format!("tb-{key}"));
             let control = named(label, None, || {
-                switch(SharedString::from(format!("tb-{key}")), &pp, shown, move |_, cx| {
+                if !bar {
+                    return switch_disabled(id, &pp, shown);
+                }
+                switch(id, &pp, shown, move |_, cx| {
                     cfg::update(cx, |s| {
                         s.toolbar_hidden.retain(|h| h != key);
                         if shown {
@@ -980,7 +986,8 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             SubRow { title: label.to_string(), desc: None, icon: Some(icon), control }
         })
         .collect();
-    v.push(expander!("toolbar-buttons", p, L::PanelTop, t!("Toolbar buttons"), None, None, buttons, cx));
+    let why = (!bar).then(|| t!("Not available while Menu bar is off."));
+    v.push(expander!("toolbar-buttons", p, L::PanelTop, t!("Toolbar buttons"), why, None, buttons, cx));
     v.push(card!(
         p,
         L::PanelBottom,
