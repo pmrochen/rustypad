@@ -116,8 +116,10 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       the scrollbar's room when the list scrolls): Spelling (right-click menu, status bar),
                       Language and Line ending (View menu, status bar), Indentation (status bar), the tab's
                       right-click menu; a submenu
-                      made with `Item::Sub { fit: true }`, a first level with `ContextMenu::fit_to_text`
-                      (the menu button's short menu too).
+                      made with `Fit::Text`, a first level with `ContextMenu::fit_to_text`
+                      (the menu button's short menu too). File › Recent (`Fit::Paths`) is as wide as its
+                      longest path up to 500 px (`PATHS_MAX_W`); a longer path is shortened in its middle, so
+                      that the file's name shows (`rp_core::paths::shorten_path`), whole for screen readers.
                       Check strings in code is in Settings only, not in the Spelling menus
                       Compact menus on turns Large icon buttons in the context menu off and grays it out
   src/ctx_menu.rs     the app's menus, like rustyfiles' modern menu (its sizes): the editor's right-click

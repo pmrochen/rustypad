@@ -117,6 +117,70 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     }
 }
 
+/// `path` made to fit (as `fits` says of a text) for a list of files such as File > Recent: folders
+/// in its middle give way to one "…", so that the file's name and the folders nearest to it stay,
+/// with the drive and the first folders as far as there is room:
+/// `C:\\Users\\…\\editor\\src\\main.rs`. A name that is too long by itself is shortened in its middle too,
+/// keeping its start and its end (the extension). A path that fits is returned as it is.
+pub fn shorten_path(path: &str, fits: impl Fn(&str) -> bool) -> String {
+    if fits(path) {
+        return path.to_string();
+    }
+    // (in a path from the root "/", a backslash is a letter of a name)
+    let separator = |c: char| c == '/' || (c == '\\' && !path.starts_with('/'));
+    // the parts, each with the separator after it; those a path starts with ("/", a share's "\\\\")
+    // belong to its first part
+    let start = path.find(|c| !separator(c)).unwrap_or(0);
+    let mut parts: Vec<&str> = Vec::new();
+    let mut from = 0;
+    for (at, c) in path.char_indices() {
+        if at >= start && separator(c) {
+            parts.push(&path[from..at + 1]);
+            from = at + 1;
+        }
+    }
+    let name = &path[from..];
+    // (between the parts left out and the rest: the separator the path uses)
+    let sep = parts.last().and_then(|p| p.chars().last()).map(String::from).unwrap_or_default();
+    let shown = |head: usize, tail: usize, name: &str| {
+        let gap = if head + tail < parts.len() { format!("…{sep}") } else { String::new() };
+        format!("{}{gap}{}{name}", parts[..head].concat(), parts[parts.len() - tail..].concat())
+    };
+    // the drive and the name first, then a folder from the end and one from the start in turn
+    let mut head = parts.len().min(1);
+    if head == 1 && !fits(&shown(1, 0, name)) {
+        head = 0;
+    }
+    if fits(&shown(head, 0, name)) {
+        let mut tail = 0;
+        loop {
+            let before = (head, tail);
+            if head + tail + 1 < parts.len() && fits(&shown(head, tail + 1, name)) {
+                tail += 1;
+            }
+            if head + tail + 1 < parts.len() && fits(&shown(head + 1, tail, name)) {
+                head += 1;
+            }
+            if before == (head, tail) {
+                return shown(head, tail, name);
+            }
+        }
+    }
+    // the name alone is too long: as many of its letters as fit, from both ends
+    let letters: Vec<char> = name.chars().collect();
+    let cut = |keep: usize| {
+        let first = keep / 2;
+        let name: String = letters[..first].iter().chain(std::iter::once(&'…')).chain(&letters[letters.len() - (keep - first)..]).collect();
+        shown(parts.len().min(1), 0, &name)
+    };
+    let (mut low, mut high) = (0, letters.len().saturating_sub(1));
+    while low < high {
+        let mid = (low + high).div_ceil(2);
+        if fits(&cut(mid)) { low = mid } else { high = mid - 1 }
+    }
+    cut(low)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,5 +211,42 @@ mod tests {
         write_atomic(&f, b"two").unwrap();
         assert_eq!(std::fs::read(&f).unwrap(), b"two");
         assert_eq!(std::fs::read_dir(f.parent().unwrap()).unwrap().count(), 1, "no temporary file left");
+    }
+
+    /// `shorten_path` to at most `max` letters.
+    fn short(path: &str, max: usize) -> String {
+        let out = shorten_path(path, |s| s.chars().count() <= max);
+        assert!(out.chars().count() <= max, "{out}");
+        out
+    }
+
+    #[test]
+    fn a_path_that_fits_stays() {
+        assert_eq!(short(r"C:\a\b.txt", 10), r"C:\a\b.txt");
+        assert_eq!(short("b.txt", 5), "b.txt");
+    }
+
+    #[test]
+    fn a_long_path_is_shortened_in_its_middle() {
+        let path = r"C:\Users\me\Documents\projects\editor\src\main.rs";
+        assert_eq!(short(path, 41), r"C:\Users\me\…\projects\editor\src\main.rs");
+        assert_eq!(short(path, 30), r"C:\Users\…\editor\src\main.rs");
+        assert_eq!(short(path, 14), r"C:\…\main.rs");
+        // the drive goes before letters of the name
+        assert_eq!(short(path, 10), r"…\main.rs");
+        assert_eq!(short("/home/me/projects/editor/src/main.rs", 26), "/home/me/…/src/main.rs");
+        // a share: its server is the first part
+        assert_eq!(short(r"\\server\share\folder\sub\notes.txt", 26), r"\\server\…\sub\notes.txt");
+        // (on Linux a backslash may be in a name)
+        assert_eq!(short(r"/home/me/projects/a\b.txt", 18), r"/home/me/…/a\b.txt");
+    }
+
+    #[test]
+    fn a_long_name_keeps_its_start_and_end() {
+        let path = r"C:\Users\me\A very long name of a report, the final version.docx";
+        assert_eq!(short(path, 30), r"C:\…\A very long …version.docx");
+        assert_eq!(short("żółta łódź i długa nazwa.txt", 11), "żółta…a.txt");
+        // (nothing fits: no panic)
+        assert_eq!(shorten_path(path, |_| false), r"C:\…\…");
     }
 }

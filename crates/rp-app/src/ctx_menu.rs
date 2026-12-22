@@ -66,8 +66,7 @@ pub enum Item {
         /// Grayed out, and does not open, when nothing in it would do anything now.
         enabled: bool,
         items: Vec<Item>,
-        /// As wide as its longest row's text (`fit_w`), instead of the menus' width.
-        fit: bool,
+        fit: Fit,
     },
     /// Two actions side by side on one row (Undo and Redo), each half with its icon, name and
     /// shortcut. Up and Down reach the row, Left and Right move between its halves.
@@ -75,6 +74,18 @@ pub enum Item {
     Separator,
     /// A small heading over the rows that follow ("Tab size", the sections of Language and Encoding).
     Label(SharedString),
+}
+
+/// How wide a submenu is.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Fit {
+    /// The menus' width.
+    Menu,
+    /// As wide as its longest row's text (`fit_w`).
+    Text,
+    /// The same for rows that are files' paths (Recent), up to `PATHS_MAX_W`: a longer path is
+    /// shortened in its middle, so that its file's name shows (`rp_core::paths::shorten_path`).
+    Paths,
 }
 
 /// A menu that belongs to a button: it drops from under it (the menu bar) or rises above it (the
@@ -105,6 +116,8 @@ pub struct Quick {
 const WIDEN_TO_FIT: bool = true;
 /// The widest a first level gets with `WIDEN_TO_FIT`; names longer than that are cut short again.
 const MENU_MAX_W: f32 = 600.;
+/// The widest a list of paths gets (`Fit::Paths`): about 65 letters.
+const PATHS_MAX_W: f32 = 500.;
 /// Between the halves of an `Item::Pair`.
 const PAIR_GAP: f32 = 2.;
 /// The room a level's scrollbar takes beside its rows (gpui-base's scrollbar: 4 + 8 + 4).
@@ -194,6 +207,9 @@ pub struct ContextMenu {
     /// The widths of the submenus made with `fit`, as wide as their text (measured once, when the
     /// menu opens), by the rows that lead to them; the others are `m.menu_w` wide.
     sub_w: HashMap<Vec<usize>, f32>,
+    /// The paths too long for their list (`Fit::Paths`), as they are drawn; screen readers get the
+    /// whole path.
+    short: HashMap<SharedString, SharedString>,
     items: Vec<Item>,
     /// Where the pointer was, in the window (or under the caret, from the keyboard).
     pos: Point<Pixels>,
@@ -366,14 +382,16 @@ impl ContextMenu {
         });
         let m = MenuMetrics::get(cx);
         let look = QuickLook::from_settings(m, cx);
-        let mut sub_w = HashMap::new();
-        fit_subs(&m, &items, f32::from(area.size.height) - 2. * EDGE, &mut Vec::new(), &mut sub_w, window);
+        let (mut sub_w, mut short) = (HashMap::new(), HashMap::new());
+        let room = size(f32::from(area.size.width) - 2. * EDGE, f32::from(area.size.height) - 2. * EDGE);
+        fit_subs(&m, &items, room, &mut Vec::new(), &mut sub_w, &mut short, window);
         Self {
             name: None,
             m,
             look,
             width: first_level_w(&quick, &items, look, window),
             sub_w,
+            short,
             quick,
             items,
             pos,
@@ -836,6 +854,7 @@ impl ContextMenu {
             }
             Item::Sub { label, icon, enabled, .. } => (label.clone(), *icon, false, *enabled, None, None, true),
         };
+        let label = self.short.get(&label).cloned().unwrap_or(label);
         let highlighted = self.hl == Some((lv, ix)) || self.open.get(lv) == Some(&ix);
         let (hover, pressed) = (p.hover, p.pressed);
         let chevron = if crate::i18n::rtl() { L::ChevronLeft } else { L::ChevronRight };
@@ -1453,16 +1472,48 @@ fn fit_w(m: &MenuMetrics, items: &[Item], room: f32, window: &Window) -> f32 {
 }
 
 /// Measures the submenus made with `fit` (`fit_w`), at any depth: their widths by the rows that lead
-/// to them (`path` leads to `items`).
-fn fit_subs(m: &MenuMetrics, items: &[Item], room: f32, path: &mut Vec<usize>, out: &mut HashMap<Vec<usize>, f32>, window: &Window) {
+/// to them (`path` leads to `items`), and the paths to shorten (`Fit::Paths`). `room`: the most a
+/// level can have.
+fn fit_subs(
+    m: &MenuMetrics,
+    items: &[Item],
+    room: Size<f32>,
+    path: &mut Vec<usize>,
+    out: &mut HashMap<Vec<usize>, f32>,
+    short: &mut HashMap<SharedString, SharedString>,
+    window: &Window,
+) {
     for (ix, item) in items.iter().enumerate() {
         let Item::Sub { items, fit, .. } = item else { continue };
         path.push(ix);
-        if *fit {
-            out.insert(path.clone(), fit_w(m, items, room, window));
+        match fit {
+            Fit::Menu => {}
+            Fit::Text => {
+                out.insert(path.clone(), fit_w(m, items, room.height, window));
+            }
+            Fit::Paths => {
+                let w = fit_w(m, items, room.height, window).min(PATHS_MAX_W).min(room.width);
+                shorten_paths(m, items, w, room.height, short, window);
+                out.insert(path.clone(), w);
+            }
         }
-        fit_subs(m, items, room, path, out, window);
+        fit_subs(m, items, room, path, out, short, window);
         path.pop();
+    }
+}
+
+/// The labels of `items` that are too long for a level `w` wide, shortened as paths into `short`.
+fn shorten_paths(m: &MenuMetrics, items: &[Item], w: f32, room: f32, short: &mut HashMap<SharedString, SharedString>, window: &Window) {
+    let scrollbar = if level_h(m, items, 0.) > room { SCROLLBAR_W } else { 0. };
+    for item in items {
+        let Item::Action { label, .. } = item else { continue };
+        // (what the row needs beside its label)
+        let label_w = text_w(label, px(m.label_text), window);
+        let label_room = w - scrollbar - (row_w(m, item, window) - label_w);
+        if label_w > label_room {
+            let fits = |s: &str| text_w(s, px(m.label_text), window) <= label_room;
+            short.insert(label.clone(), rp_core::paths::shorten_path(label, fits).into());
+        }
     }
 }
 
@@ -1749,7 +1800,7 @@ fn open_editor_menu_at(
     // same items open from the status bar's spelling part
     if crate::spelling::offered(cx) {
         let sub = crate::spelling::menu_items(&s, cx);
-        items.push(Item::Sub { label: t!("Spelling").into(), icon: Some(L::SpellCheck), enabled: true, items: sub, fit: true });
+        items.push(Item::Sub { label: t!("Spelling").into(), icon: Some(L::SpellCheck), enabled: true, items: sub, fit: Fit::Text });
     }
     let restore = window.focused(cx);
     ws.update(cx, |ws, cx| {

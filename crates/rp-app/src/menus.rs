@@ -13,7 +13,7 @@ use rp_core::encoding::{self, Eol, TextEncoding};
 use std::rc::Rc;
 
 use crate::actions::*;
-use crate::ctx_menu::{Anchor, ContextMenu, Item, Run};
+use crate::ctx_menu::{Anchor, ContextMenu, Fit, Item, Run};
 use crate::menu_metrics::MenuMetrics;
 use crate::t;
 use crate::theme::Palette;
@@ -391,12 +391,12 @@ fn sub(label: &str, icon: L, items: Vec<Item>) -> Item {
 
 /// A submenu that is grayed out (and does not open) unless `enabled`.
 fn sub_if(label: &str, icon: L, items: Vec<Item>, enabled: bool) -> Item {
-    Item::Sub { label: label.to_string().into(), icon: Some(icon), enabled, items, fit: false }
+    Item::Sub { label: label.to_string().into(), icon: Some(icon), enabled, items, fit: Fit::Menu }
 }
 
 /// A list's submenu (Language, Line ending): as `sub_if`, as wide as its longest row's text.
 fn list_sub_if(label: &str, icon: L, items: Vec<Item>, enabled: bool) -> Item {
-    Item::Sub { label: label.to_string().into(), icon: Some(icon), enabled, items, fit: true }
+    Item::Sub { label: label.to_string().into(), icon: Some(icon), enabled, items, fit: Fit::Text }
 }
 
 /// A list's choices as rows: the words alone, the current one ticked, each section under its
@@ -556,7 +556,8 @@ fn file_items(b: &Build, ws: &WeakEntity<Workspace>, st: &DocState) -> Vec<Item>
         b.cmd(t!("New tab"), L::SquarePlus, a(NewTab)),
         b.cmd(t!("New window"), L::AppWindow, a(NewWindow)),
         b.cmd(t!("Open…"), L::FolderOpen, a(Open)),
-        sub(t!("Recent"), L::Clock, recent),
+        // (as wide as the longest path, or shortened in their middle: the menu does both)
+        Item::Sub { label: t!("Recent").into(), icon: Some(L::Clock), enabled: true, items: recent, fit: Fit::Paths },
         Item::Separator,
         b.cmd_if(t!("Save"), L::Save, a(Save), st.save),
         b.cmd_if(t!("Save as…"), L::FilePen, a(SaveAs), st.doc),
