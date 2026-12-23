@@ -480,44 +480,62 @@ impl Measured {
     }
 }
 
-impl Shaper for Measured {
-    fn advances(&mut self, font: usize, word: &str) -> Vec<f32> {
-        const EM: f32 = 100.;
+impl Measured {
+    const EM: f32 = 100.;
+
+    fn line(&self, font: usize, text: &str) -> Arc<LineLayout> {
         let run = TextRun {
-            len: word.len(),
+            len: text.len(),
             font: self.faces[font].0.clone(),
             color: gpui_kit::black(),
             background_color: None,
             underline: None,
             strikethrough: None,
         };
-        let line = self.ts.layout_line(word, px(EM), &[run], None);
-        // each glyph's width, up to the next one on its right
-        let mut glyphs: Vec<(f32, usize)> =
-            line.runs.iter().flat_map(|r| r.glyphs.iter()).map(|g| (f32::from(g.position.x), g.index)).collect();
+        self.ts.layout_line(text, px(Self::EM), &[run], None)
+    }
+
+    /// Each character's width in `text`, all of it `grouped` letters or none (`rich::stretches`).
+    fn stretch(&self, font: usize, text: &str, grouped: bool) -> Vec<f32> {
+        let line = self.line(font, text);
+        let chars: Vec<(usize, char)> = text.char_indices().collect();
+        let joined = |i: usize| i > 0 && rich::joins(Some(chars[i - 1].1), chars[i].1);
+        // the glyphs from left to right, with their characters. (An accent's glyph is left out: on
+        // Windows its place has its own shift in it, which can put it after the next letter.)
+        let mut glyphs: Vec<(f32, usize)> = line
+            .runs
+            .iter()
+            .flat_map(|r| r.glyphs.iter())
+            .map(|g| (f32::from(g.position.x), chars.partition_point(|c| c.0 <= g.index).saturating_sub(1)))
+            .filter(|g| !joined(g.1))
+            .collect();
         glyphs.sort_by(|a, b| a.0.total_cmp(&b.0));
-        // (an emoji of several glyphs may start a little inside its place, which is its own)
         if let Some(first) = glyphs.first_mut() {
             first.0 = 0.;
         }
-        let chars: Vec<(usize, char)> = word.char_indices().collect();
+        // each glyph's width, up to the next one on its right
         let mut out = vec![0f32; chars.len()];
         let mut has = vec![false; chars.len()];
-        for (i, &(x, index)) in glyphs.iter().enumerate() {
+        for (i, &(x, c)) in glyphs.iter().enumerate() {
             let next = glyphs.get(i + 1).map_or(f32::from(line.width), |g| g.0);
-            let c = chars.partition_point(|c| c.0 <= index).saturating_sub(1);
-            out[c] += (next - x).max(0.) / EM;
+            out[c] += (next - x).max(0.) / Self::EM;
             has[c] = true;
         }
-        // letters drawn as one (a ligature) share its width, and an accent leaves its own to its letter
-        let joined = |i: usize| i > 0 && rich::joins(Some(chars[i - 1].1), chars[i].1);
+        // letters drawn as one (a ligature, a syllable) share its width, and an accent leaves its own to
+        // its letter
         let mut from = 0;
         while from < chars.len() {
             let mut to = from + 1;
-            while to < chars.len() && (!has[to] || joined(to)) {
+            while to < chars.len() && (!has[to] || joined(to) || rich::ties(chars[to - 1].1)) {
                 to += 1;
             }
-            let width: f32 = out[from..to].iter().sum();
+            // (in these a letter's glyph can be shifted too: the group is measured by itself)
+            let width: f32 = if grouped && (from, to) != (0, chars.len()) {
+                let end = chars.get(to).map_or(text.len(), |c| c.0);
+                f32::from(self.line(font, &text[chars[from].0..end]).width) / Self::EM
+            } else {
+                out[from..to].iter().sum()
+            };
             let letters = (from..to).filter(|&i| i == from || !joined(i)).count() as f32;
             for (i, w) in (from..to).zip(&mut out[from..to]) {
                 *w = if i == from || !joined(i) { width / letters } else { 0. };
@@ -525,6 +543,15 @@ impl Shaper for Measured {
             from = to;
         }
         out
+    }
+}
+
+impl Shaper for Measured {
+    fn advances(&mut self, font: usize, word: &str) -> Vec<f32> {
+        if word.is_ascii() {
+            return self.stretch(font, word, false);
+        }
+        rich::stretches(word).into_iter().flat_map(|(range, grouped)| self.stretch(font, &word[range], grouped)).collect()
     }
 
     fn metrics(&mut self, font: usize) -> Metrics {
