@@ -283,8 +283,9 @@ a separate single-instance group.
   An SVG shown in colour with `img(…)` is drawn by GPUI at twice the file's own size and then shrunk
   without averaging, so a large file shown small is jagged: give it the size it is shown at
   (`assets::app_icon_path` for the title bar's icon, in screen pixels; `assets::sized`). That icon stands
-  in a place as wide as the close button (34 px), level with the tabs and in the middle between the
-  window's edge and the first tab.
+  in a place as wide as the close button (34 px) and 3 px more on each side, level with the tabs and in
+  the middle between the window's edge and the first tab; the menu button, there while the menu bar is
+  off, has the same place (8 px free on its left and right).
   The gap above the tabs is 10 px, 3 px in the compact window. While the menu bar is off, the one under
   them is 1 px less, as big with the divider under it (the title bar is then 47 px tall instead of 41,
   33 instead of 34 in the compact window): `workspace::tab_strip`.

@@ -89,11 +89,13 @@ const TITLEBAR_LINE: f32 = 1.;
 /// The line between the document and the bar above it, drawn on the document's side.
 const DIVIDER: f32 = 1.;
 /// The app's icon in the title bar's corner has a place as wide as the close button in the other
-/// corner (gpui-component's window buttons are as wide as its title bar is tall, 34 px). The first
-/// tab starts `TABS_PAD` after it, and the icon is in the middle between the window's edge and that
-/// tab. While the menu bar is off, the menu button is there instead.
+/// corner (gpui-component's window buttons are as wide as its title bar is tall, 34 px), with
+/// `LEAD_GAP` more on each side. The first tab starts `TABS_PAD` after it, and the icon is in the
+/// middle between the window's edge and that tab. While the menu bar is off, the menu button is there
+/// instead, in the same position.
 const APP_ICON_SIZE: f32 = 18.;
-const TITLEBAR_LEAD: f32 = WINDOW_BUTTON_W;
+const LEAD_GAP: f32 = 3.;
+const TITLEBAR_LEAD: f32 = WINDOW_BUTTON_W + 2. * LEAD_GAP;
 const WINDOW_BUTTON_W: f32 = 34.;
 const TABS_PAD: f32 = 4.;
 /// How far right of its picture's middle the logo's sheet has to go to be in the middle itself: in
