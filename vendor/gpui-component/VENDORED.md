@@ -1,9 +1,11 @@
-# gpui-component 1.1.0, vendored for now with two changes
+# gpui-component 1.1.0, vendored for now with three changes
 
 **Temporary.** This copy goes away once gpui-kit releases both fixes: a syntect highlighter that runs one background parse at a
 time (or highlights only around what is visible) and a monospace-font check that does not look up a missing
 family when the default one is installed (below), and gpui-kit's `gpui-component` dependency uses that release:
-then delete this folder and its line in the workspace's `[patch.crates-io]`. If rustypad moves to another
+then delete this folder and its line in the workspace's `[patch.crates-io]`. The third change, the width of the
+window buttons, is an option upstream does not have: when the copy goes, either gpui-kit has one by then, or rustypad
+draws the three buttons itself (`TitleBar::window_controls(false)`); the build fails until that is done. If rustypad moves to another
 gpui-kit version before that, this copy no longer applies (Cargo warns that the patch is unused): vendor that
 version with the same change if its highlighter still starts a parse per pause in typing, or drop it. 1.0.0 and
 1.1.0 still had the same `update()` and the same font check (December 2026; both files are identical in the two
@@ -14,7 +16,8 @@ https://github.com/longbridge/gpui-kit, `crates/component`), which rustypad gets
 It is used through `[patch.crates-io]` in the workspace's `Cargo.toml`.
 
 The changes are marked with `rustypad` comments, in `src/highlighter/syntect_backend.rs`
-(`SyntectInputHighlighter`) and `src/theme/mono_font.rs` (`family_is_installed`).
+(`SyntectInputHighlighter`), `src/theme/mono_font.rs` (`family_is_installed`) and `src/title_bar.rs`
+(`TitleBar::window_control_width`).
 
 ## One background parse at a time
 
@@ -52,5 +55,11 @@ Measured on Windows 11 (December 2026, release builds, the median of 15 starts w
 window was on screen 278 ms after the process started with gpui-kit 0.11, 312 ms with 1.0, and 235 ms with 1.0
 and this change; `gpui_kit::init` took 2 ms with 0.11 and 74 ms with 1.0, 72 of them in this check. rustypad sets
 the theme's monospace family to its own editor font when a window opens, so it does not use the check's answer.
+
+## The width of the window buttons
+
+The minimize, maximize and close buttons the title bar draws on Windows and Linux are 34 px wide, a constant.
+`TitleBar::window_control_width` sets another width (34 px stays the default); rustypad's are 45 px, near Windows'
+own (December 2026, the owner's choice).
 
 The rest is the crate as published (without its `Cargo.toml.orig`, `Cargo.lock` and `.cargo-ok`).

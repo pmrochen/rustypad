@@ -88,24 +88,24 @@ const TAB_GAP: f32 = 2.;
 const TITLEBAR_LINE: f32 = 1.;
 /// The line between the document and the bar above it, drawn on the document's side.
 const DIVIDER: f32 = 1.;
-/// The app's icon in the title bar's corner has a place as wide as the close button in the other
-/// corner (gpui-component's window buttons are as wide as its title bar is tall, 34 px), with
-/// `LEAD_GAP` more on each side. The first tab starts `TABS_PAD` after it, and the icon is in the
-/// middle between the window's edge and that tab. While the menu bar is off, the menu button is there
-/// instead, in the same position.
+/// In the title bar's corner is the menu button (a square as tall as a tab), or the app's icon in the
+/// same position while the menu bar is on, with `LEAD_GAP` free on each side: up to the window's edge
+/// and up to the first tab. The tabs' own row starts `TABS_PAD` before its first tab, so the corner's
+/// place is that much narrower.
 const APP_ICON_SIZE: f32 = 18.;
-const LEAD_GAP: f32 = 3.;
-const TITLEBAR_LEAD: f32 = WINDOW_BUTTON_W + 2. * LEAD_GAP;
-const WINDOW_BUTTON_W: f32 = 34.;
+const LEAD_GAP: f32 = 9.;
+const TITLEBAR_LEAD: f32 = TAB_H + 2. * LEAD_GAP - TABS_PAD;
 const TABS_PAD: f32 = 4.;
 /// How far right of its picture's middle the logo's sheet has to go to be in the middle itself: in
 /// the 1024 px file it spans 72 to 864.
 const APP_ICON_SHIFT: f32 = (512. - (72. + 864.) / 2.) / 1024.;
-/// Room the window buttons (minimise, maximise, close) need: Windows draws its own three over
-/// the bar's right end.
-const CAPTION_BUTTONS_W: f32 = 150.;
-/// gpui-component's window buttons on Linux, each as wide as its title bar (34 px). The desktop's
-/// button layout decides how many there are and on which side, so the room for all three is kept.
+/// Each of the window buttons (minimise, maximise, close) that gpui-component's title bar draws.
+const WINDOW_BUTTON_W: f32 = 45.;
+/// Room for the three on Windows, and beside them some of the bar to drag the window by when the
+/// tabs fill the rest.
+const CAPTION_BUTTONS_W: f32 = 3. * WINDOW_BUTTON_W + 48.;
+/// The same on Linux. The desktop's button layout decides how many there are and on which side, so
+/// the room for all three is kept.
 const LINUX_CAPTION_BUTTONS_W: f32 = 3. * WINDOW_BUTTON_W + 8.;
 
 /// The app icon's size in screen pixels: whole, and odd or even as a tab's height is, so that it
@@ -1398,6 +1398,7 @@ impl Workspace {
         TitleBar::new()
             .when(!cfg!(target_os = "macos"), |b| b.pl_0())
             .h(px(h))
+            .window_control_width(px(WINDOW_BUTTON_W))
             .bg(p.titlebar_bg)
             .border_color(gpui_kit::transparent_black())
             .when(!s.menu_bar, |b| b.border_b_0())

@@ -50,6 +50,8 @@ pub struct TitleBar {
     children: SmallVec<[AnyElement; 1]>,
     on_close_window: Option<Rc<Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>>>,
     window_controls: bool,
+    // (rustypad: see `window_control_width`)
+    window_control_width: Pixels,
 }
 
 impl TitleBar {
@@ -60,7 +62,15 @@ impl TitleBar {
             children: SmallVec::new(),
             on_close_window: None,
             window_controls: true,
+            window_control_width: TITLE_BAR_HEIGHT,
         }
+    }
+
+    /// rustypad: how wide each of the minimize, maximize and close buttons is on Windows and Linux,
+    /// 34 px by default.
+    pub fn window_control_width(mut self, width: Pixels) -> Self {
+        self.window_control_width = width;
+        self
     }
 
     /// Set whether the title bar draws the minimize, maximize and close buttons on
@@ -263,6 +273,8 @@ impl ControlIcon {
 #[derive(IntoElement)]
 struct WindowControl {
     icon: ControlIcon,
+    // (rustypad: see `TitleBar::window_control_width`)
+    width: Pixels,
     /// The share of a rounded window corner this button covers. GPUI clips
     /// children to a rectangle, so the title bar's rounding does not reach
     /// the hover and active backgrounds.
@@ -289,7 +301,7 @@ impl RenderOnce for WindowControl {
             .role(Role::Button)
             .aria_label(icon.label())
             .flex()
-            .w(TITLE_BAR_HEIGHT)
+            .w(self.width)
             .h_full()
             .flex_shrink_0()
             .justify_center()
@@ -355,6 +367,8 @@ fn control_corner_radii(
 #[derive(IntoElement)]
 struct WindowControls {
     id: &'static str,
+    // (rustypad: see `TitleBar::window_control_width`)
+    button_width: Pixels,
     buttons: [Option<WindowButton>; gpui::MAX_BUTTONS_PER_SIDE],
     /// The window corner this group sits in: its top-left radius at the left
     /// edge of the title bar, its top-right radius at the right edge.
@@ -401,6 +415,7 @@ impl RenderOnce for WindowControls {
                     .into_iter()
                     .enumerate()
                     .map(|(ix, button)| WindowControl {
+                        width: self.button_width,
                         icon: match button {
                             WindowButton::Minimize => ControlIcon::minimize(),
                             WindowButton::Maximize if window.is_maximized() => {
@@ -573,6 +588,7 @@ impl RenderOnce for TitleBar {
                 .when(is_linux && self.window_controls, |this| {
                     this.child(WindowControls {
                         id: "window-controls-start",
+                        button_width: self.window_control_width,
                         buttons: button_layout.left,
                         corner_radii: start_corner,
                         on_close_window: self.on_close_window.clone(),
@@ -614,6 +630,7 @@ impl RenderOnce for TitleBar {
                 .when(self.window_controls, |this| {
                     this.child(WindowControls {
                         id: "window-controls",
+                        button_width: self.window_control_width,
                         buttons: button_layout.right,
                         corner_radii: end_corner,
                         on_close_window: self.on_close_window,
