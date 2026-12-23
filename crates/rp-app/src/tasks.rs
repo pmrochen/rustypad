@@ -6,6 +6,9 @@
 //! let progress = tasks::begin(title, first_stage, |n, count| "File n of count", cx);
 //! cx.background_spawn(async move {
 //!     for (i, f) in files.iter().enumerate() {
+//!         if progress.cancelled() {
+//!             return;
+//!         }
 //!         progress.done(i, files.len());
 //!         …
 //!     }
@@ -16,20 +19,27 @@
 //! too. The ring comes only after a moment (`DELAY`): quick work shows nothing. The worker only sets
 //! numbers; the windows are drawn again when what they show has changed, a few times a second.
 //!
+//! A click on the ring opens a menu to cancel the work (`menu_items`; also the command "Cancel background
+//! work"). That only sets a flag: the worker looks at `Progress::cancelled` between its steps, stops,
+//! puts things as they were and says itself what came of it. Until it has, the ring says "Cancelling…".
+//!
 //! The app does not end under a task: with the last window closed it stays until the work is done
 //! (`app::last_window_closed`), then goes (`when_idle`).
 
 use std::f32::consts::TAU;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+use gpui_kit::assets::IconName as L;
 use gpui_kit::component::plot::shape::{Arc as Ring, ArcData};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::ctx_menu::Item;
 use crate::t;
 use crate::theme::Palette;
 
@@ -57,6 +67,7 @@ struct State {
     /// 0: not known (yet).
     total: AtomicUsize,
     started: Instant,
+    cancelled: AtomicBool,
 }
 
 impl Progress {
@@ -68,6 +79,7 @@ impl Progress {
             done: AtomicUsize::new(0),
             total: AtomicUsize::new(0),
             started: Instant::now(),
+            cancelled: AtomicBool::new(false),
         }))
     }
 
@@ -84,6 +96,25 @@ impl Progress {
         }
         self.0.total.store(0, Ordering::Relaxed);
     }
+
+    /// Whether the user wants no more of it: the worker should stop soon.
+    pub fn cancelled(&self) -> bool {
+        self.0.cancelled.load(Ordering::Relaxed)
+    }
+
+    /// `work`'s result, or `None` as soon as the task is cancelled: for work that cannot look itself
+    /// and that may be dropped.
+    pub async fn unless_cancelled<T>(&self, work: impl Future<Output = T>, cx: &AsyncApp) -> Option<T> {
+        use futures::future::{Either, select};
+        let mut work = Box::pin(work);
+        while !self.cancelled() {
+            match select(work, cx.background_executor().timer(TICK)).await {
+                Either::Left((result, _)) => return Some(result),
+                Either::Right((_, unfinished)) => work = unfinished,
+            }
+        }
+        None
+    }
 }
 
 /// A task as the windows show it.
@@ -99,7 +130,9 @@ impl State {
     fn shown(&self) -> Shown {
         let total = self.total.load(Ordering::Relaxed);
         let done = self.done.load(Ordering::Relaxed).min(total);
-        let (detail, fraction) = if total == 0 {
+        let (detail, fraction) = if self.cancelled.load(Ordering::Relaxed) {
+            (t!("Cancelling…").to_string(), None)
+        } else if total == 0 {
             (self.stage.lock().map(|s| s.clone()).unwrap_or_default(), None)
         } else {
             // (the step it is at, not the last finished one; whole percents, 100 only at the end)
@@ -174,6 +207,41 @@ pub fn running(cx: &App) -> bool {
     cx.try_global::<Tasks>().is_some_and(|t| t.running.iter().any(|t| t.strong_count() > 0))
 }
 
+/// Cancels every running task.
+pub fn cancel_all(cx: &mut App) {
+    let running = cx.default_global::<Tasks>().running.clone();
+    for task in running.iter().filter_map(Weak::upgrade) {
+        task.cancelled.store(true, Ordering::Relaxed);
+    }
+}
+
+/// The ring's menu: each task's title with Cancel under it, grayed out once it is being cancelled.
+pub fn menu_items(cx: &App) -> Vec<Item> {
+    let mut items = Vec::new();
+    let running = cx.try_global::<Tasks>().map(|t| t.running.clone()).unwrap_or_default();
+    for (task, state) in running.into_iter().filter_map(|t| t.upgrade().map(|s| (t, s))) {
+        if !items.is_empty() {
+            items.push(Item::Separator);
+        }
+        items.push(Item::Label(state.title.clone().into()));
+        items.push(Item::Action {
+            label: t!("Cancel").into(),
+            icon: Some(L::X),
+            checked: false,
+            enabled: !state.cancelled.load(Ordering::Relaxed),
+            hint: None,
+            note: None,
+            // (the task may have ended while the menu was open)
+            run: Rc::new(move |_, _| {
+                if let Some(task) = task.upgrade() {
+                    task.cancelled.store(true, Ordering::Relaxed);
+                }
+            }),
+        });
+    }
+    items
+}
+
 /// Calls `f` once the last running task has ended.
 pub fn when_idle(cx: &mut App, f: impl FnOnce(&mut App) + 'static) {
     if cx.try_global::<Tasks>().is_some_and(|t| t.watched) {
@@ -184,13 +252,13 @@ pub fn when_idle(cx: &mut App, f: impl FnOnce(&mut App) + 'static) {
 }
 
 /// The status bar's ring, while a task runs. For screen readers it is a progress bar named by the
-/// tasks, with the details as its description.
-pub fn ring(p: &Palette, tooltip: bool, cx: &App) -> Option<AnyElement> {
+/// tasks, with the details as its description, and it can be pressed.
+pub fn ring(p: &Palette, tooltip: bool, cx: &App) -> Option<Stateful<Div>> {
     let tasks = cx.try_global::<Tasks>().map(|t| &t.shown).filter(|t| !t.is_empty())?;
     let known = fraction(tasks);
     let words = |f: fn(&Shown) -> &str| tasks.iter().map(f).collect::<Vec<_>>().join(", ");
     let (track, line) = (p.text.opacity(0.16), p.accent);
-    let muted = p.text_secondary;
+    let (muted, hover) = (p.text_secondary, p.hover);
     let el = div()
         .id("st-tasks")
         .role(Role::ProgressIndicator)
@@ -201,8 +269,10 @@ pub fn ring(p: &Palette, tooltip: bool, cx: &App) -> Option<AnyElement> {
         .when_some(known, |d, f| d.aria_numeric_value((f * 100.).floor() as f64))
         .flex()
         .items_center()
-        .h_full()
+        .h(px(20.))
         .px_2()
+        .rounded(px(4.))
+        .hover(|d| d.bg(hover))
         .when(tooltip, |d| {
             d.tooltip(move |window, cx| {
                 // (read when it is drawn: it goes on counting while it is open)
@@ -217,14 +287,12 @@ pub fn ring(p: &Palette, tooltip: bool, cx: &App) -> Option<AnyElement> {
         });
     let circle = div().size(px(SIZE)).flex_shrink_0();
     Some(match known {
-        Some(f) => el.child(circle.child(arcs(0., f, track, line))).into_any_element(),
+        Some(f) => el.child(circle.child(arcs(0., f, track, line))),
         // (without animations it stands still: a quarter, which no count leaves there for long)
-        None if !crate::theme::animate(cx) => el.child(circle.child(arcs(0., 0.25, track, line))).into_any_element(),
-        None => el
-            .child(circle.with_animation("st-tasks-turn", Animation::new(Duration::from_millis(1200)).repeat(), move |d, t| {
-                d.child(arcs(t, t + 0.25, track, line))
-            }))
-            .into_any_element(),
+        None if !crate::theme::animate(cx) => el.child(circle.child(arcs(0., 0.25, track, line))),
+        None => el.child(circle.with_animation("st-tasks-turn", Animation::new(Duration::from_millis(1200)).repeat(), move |d, t| {
+            d.child(arcs(t, t + 0.25, track, line))
+        })),
     })
 }
 
@@ -272,6 +340,17 @@ mod tests {
         assert_eq!((p.0.shown().detail.as_str(), p.0.shown().fraction), ("Page 8 of 8 · 100%", Some(1.)));
         p.stage("Finishing");
         assert_eq!((p.0.shown().detail.as_str(), p.0.shown().fraction), ("Finishing", None));
+    }
+
+    #[test]
+    fn a_cancelled_task_says_so_until_it_ends() {
+        let p = task();
+        p.done(6, 8);
+        assert!(!p.cancelled());
+        p.0.cancelled.store(true, super::Ordering::Relaxed);
+        assert!(p.cancelled());
+        p.done(7, 8);
+        assert_eq!((p.0.shown().detail.as_str(), p.0.shown().fraction), ("Cancelling…", None));
     }
 
     #[test]

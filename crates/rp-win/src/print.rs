@@ -158,19 +158,25 @@ pub fn min_margins(printer: &str, paper: u16, landscape: bool) -> Option<[f32; 4
 
 /// Prints the sheets (each a list of what is drawn, in mm on the sheet). `Ok(false)`: the user cancelled
 /// (Microsoft Print to PDF's file dialog, for one). `done` is told how many sheets are finished, as
-/// they are, on any thread.
-pub fn print(job: &Job, sheets: &[Vec<Item>], done: &(dyn Fn(usize) + Sync)) -> anyhow::Result<bool> {
+/// they are, and `cancelled` asked now and then whether to stop, both on any thread. A job that writes
+/// a file leaves the old one as it was unless it comes to its end.
+pub fn print(
+    job: &Job,
+    sheets: &[Vec<Item>],
+    done: &(dyn Fn(usize) + Sync),
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> anyhow::Result<bool> {
     #[cfg(windows)]
     {
-        imp::print(job, sheets, done)
+        imp::print(job, sheets, done, cancelled)
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        linux::print(job, sheets, done)
+        linux::print(job, sheets, done, cancelled)
     }
     #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     {
-        let _ = (job, sheets, done);
+        let _ = (job, sheets, done, cancelled);
         anyhow::bail!("printing is not available on this system")
     }
 }
@@ -194,6 +200,9 @@ pub fn system_dialog(owner: isize, job: &Job, pages: u32) -> Option<SystemChoice
 #[cfg(windows)]
 mod imp {
     use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
 
     use windows::Win32::Foundation::{COLORREF, GetLastError, GlobalFree, HGLOBAL, HWND, POINT, RECT};
     use windows::Win32::Graphics::Gdi::*;
@@ -463,10 +472,78 @@ mod imp {
         result.map_err(|e| anyhow::anyhow!("{path}: {e}"))
     }
 
-    pub fn print(job: &Job, sheets: &[Vec<Item>], done: &(dyn Fn(usize) + Sync)) -> anyhow::Result<bool> {
-        if let Some(path) = &job.output {
-            check_writable(path)?;
+    pub fn print(
+        job: &Job,
+        sheets: &[Vec<Item>],
+        done: &(dyn Fn(usize) + Sync),
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> anyhow::Result<bool> {
+        let Some(path) = &job.output else { return send(job, None, sheets, done, cancelled) };
+        check_writable(path)?;
+        // written beside the file, under another name, and put in its place at the end: the driver
+        // empties its file at the start and needs minutes for a long document, which may be cancelled
+        let (path, part) = (Path::new(path), part_file(Path::new(path)));
+        let mut result = send(job, Some(part.as_deref().unwrap_or(path)), sheets, done, cancelled);
+        let Some(part) = part else { return result };
+        if matches!(result, Ok(true)) {
+            result = put_in_place(&part, path, cancelled).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()));
+            if matches!(result, Ok(true)) {
+                return result;
+            }
         }
+        if let Err(e) = patiently(|| std::fs::remove_file(&part)) {
+            log::warn!("print: the unfinished file stays: {e}");
+        }
+        result
+    }
+
+    /// The finished `part` becomes the file `path`. Where another program holds the old file open so that
+    /// it can be written but not replaced, the PDF is written into it. `Ok(false)`: cancelled meanwhile, or
+    /// as the spooler finished, and the old file is as it was.
+    fn put_in_place(part: &Path, path: &Path, cancelled: &(dyn Fn() -> bool + Sync)) -> std::io::Result<bool> {
+        let replaced = patiently(|| if cancelled() { Ok(false) } else { std::fs::rename(part, path).map(|()| true) });
+        if let Ok(replaced) = replaced {
+            return Ok(replaced);
+        }
+        let pdf = std::fs::read(part)?;
+        if cancelled() {
+            return Ok(false);
+        }
+        std::fs::write(path, pdf)?;
+        let _ = std::fs::remove_file(part);
+        Ok(true)
+    }
+
+    /// An empty file beside `path` for the driver to write. `None` where the folder takes no new files:
+    /// the driver then writes into the file that is there.
+    fn part_file(path: &Path) -> Option<PathBuf> {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let name = path.file_name()?.to_string_lossy();
+        let n = COUNT.fetch_add(1, Ordering::Relaxed);
+        let part = path.with_file_name(format!(".{name}.{}-{n}.tmp", std::process::id()));
+        std::fs::File::create(&part).ok().map(|_| part)
+    }
+
+    /// Tries `f` again for a few seconds while the spooler still holds the file.
+    fn patiently<T>(f: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
+        for _ in 0..50 {
+            match f() {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(e),
+                Err(_) => std::thread::sleep(Duration::from_millis(100)),
+                ok => return ok,
+            }
+        }
+        f()
+    }
+
+    /// `print` into the file `output`, or on paper.
+    fn send(
+        job: &Job,
+        output: Option<&Path>,
+        sheets: &[Vec<Item>],
+        done: &(dyn Fn(usize) + Sync),
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> anyhow::Result<bool> {
         let name = wide(&job.printer);
         let dm = job_devmode(&name, job).ok_or_else(|| anyhow::anyhow!("the printer {} is not available", job.printer))?;
         let driver_copies = unsafe { dm.ptr().as_ref().map_or(1, |d| d.Anonymous1.Anonymous1.dmCopies.max(1)) } as u16;
@@ -476,21 +553,29 @@ mod imp {
         if dc.is_invalid() {
             anyhow::bail!("couldn't open the printer {}", job.printer);
         }
-        let result = draw(dc, job, sheets, rounds, done);
+        let result = draw(dc, job, output, sheets, rounds, done, cancelled);
         let _ = unsafe { DeleteDC(dc) };
         result
     }
 
-    fn draw(dc: HDC, job: &Job, sheets: &[Vec<Item>], rounds: u16, done: &(dyn Fn(usize) + Sync)) -> anyhow::Result<bool> {
+    fn draw(
+        dc: HDC,
+        job: &Job,
+        output: Option<&Path>,
+        sheets: &[Vec<Item>],
+        rounds: u16,
+        done: &(dyn Fn(usize) + Sync),
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> anyhow::Result<bool> {
         let g = |i| unsafe { GetDeviceCaps(Some(dc), i) } as f32;
         let (dpi_x, dpi_y) = (g(LOGPIXELSX).max(1.0), g(LOGPIXELSY).max(1.0));
         let (off_x, off_y) = (g(PHYSICALOFFSETX), g(PHYSICALOFFSETY));
         let title = wide(&job.title);
-        let output = job.output.as_deref().map(wide);
+        let to = output.map(|o| wide(&o.display().to_string()));
         let info = DOCINFOW {
             cbSize: std::mem::size_of::<DOCINFOW>() as i32,
             lpszDocName: PCWSTR(title.as_ptr()),
-            lpszOutput: output.as_ref().map_or(PCWSTR::null(), |o| PCWSTR(o.as_ptr())),
+            lpszOutput: to.as_ref().map_or(PCWSTR::null(), |o| PCWSTR(o.as_ptr())),
             ..Default::default()
         };
         let id = unsafe { StartDocW(dc, &info) };
@@ -508,7 +593,7 @@ mod imp {
             others: Vec::new(),
             writer: None,
         };
-        let result = (|| -> anyhow::Result<bool> {
+        let mut result = (|| -> anyhow::Result<bool> {
             unsafe {
                 SetBkMode(dc, TRANSPARENT);
                 SetTextAlign(dc, TA_BASELINE | TA_LEFT | TA_NOUPDATECP);
@@ -518,6 +603,9 @@ mod imp {
             let page = PageDc { dc, dpi: (dpi_x, dpi_y), off: (off_x, off_y), color: job.color };
             for round in 0..rounds as usize {
                 for (n, sheet) in sheets.iter().enumerate() {
+                    if cancelled() {
+                        return Ok(false);
+                    }
                     if unsafe { StartPage(dc) } <= 0 {
                         anyhow::bail!("the printer did not take the page");
                     }
@@ -534,7 +622,7 @@ mod imp {
                         anyhow::bail!("the printer did not take the page");
                     }
                     // (all the copies together are the job's sheets once)
-                    if job.output.is_none() {
+                    if output.is_none() {
                         done((round * sheets.len() + n + 1) / rounds as usize);
                     }
                 }
@@ -546,9 +634,10 @@ mod imp {
             for f in fonts.made.into_values().chain(fonts.others.into_iter().map(|f| f.2)) {
                 let _ = DeleteObject(f.into());
             }
-            if result.is_ok() {
-                if job.output.is_some() {
-                    end_file(dc, id as u32, &job.printer, |printed| done((printed / rounds as usize).min(sheets.len())));
+            if matches!(result, Ok(true)) {
+                if output.is_some() {
+                    let printed = |n: usize| done((n / rounds as usize).min(sheets.len()));
+                    result = end_file(dc, id as u32, &job.printer, printed, cancelled);
                 } else {
                     EndDoc(dc);
                 }
@@ -561,14 +650,25 @@ mod imp {
 
     /// `EndDoc` for a job that writes a file: it returns once the file is there. That takes most of the
     /// time (Microsoft Print to PDF took 199 s for 1,100 pages that were sent in 5 s), so meanwhile the
-    /// spooler is asked how many pages it has finished.
-    fn end_file(dc: HDC, id: u32, printer: &str, printed: impl Fn(usize) + Sync) {
+    /// spooler is asked how many pages it has finished, and told to delete the job when it is cancelled:
+    /// `EndDoc` returns then too. `Ok(false)`: it was deleted.
+    fn end_file(
+        dc: HDC,
+        id: u32,
+        printer: &str,
+        printed: impl Fn(usize) + Sync,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> anyhow::Result<bool> {
         let (ended, end) = std::sync::mpsc::channel::<()>();
-        let printed = &printed;
-        std::thread::scope(|s| {
+        let (printed, deleted) = (&printed, &AtomicBool::new(false));
+        let ended_well = std::thread::scope(|s| {
             s.spawn(move || {
                 let Some(h) = Handle::open(&wide(printer)) else { return };
-                while end.recv_timeout(std::time::Duration::from_millis(250)) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                while end.recv_timeout(Duration::from_millis(250)) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                    if cancelled() && unsafe { SetJobW(h.0, id, 0, None, JOB_CONTROL_DELETE) }.as_bool() {
+                        deleted.store(true, Ordering::Relaxed);
+                        break;
+                    }
                     // (none once the job has left the queue)
                     match pages_printed(&h, id) {
                         // (still 0 while the driver starts)
@@ -578,9 +678,15 @@ mod imp {
                     }
                 }
             });
-            unsafe { EndDoc(dc) };
+            let result = unsafe { EndDoc(dc) };
             drop(ended);
+            result > 0
         });
+        if deleted.load(Ordering::Relaxed) {
+            return Ok(false);
+        }
+        anyhow::ensure!(ended_well, "the printer did not write the file");
+        Ok(true)
     }
 
     fn pages_printed(printer: &Handle, id: u32) -> Option<u32> {
