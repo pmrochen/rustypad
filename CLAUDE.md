@@ -42,7 +42,7 @@ Notepad and like rustyfiles**.
 | GPUI | latest upstream gpui-kit (1.1, official `gpui` 0.3.0), **not** rustyfiles' gpui-pre-windows fork. Windows open asynchronously: see "Windows open in a later task" below |
 | UI languages | 21: en, pl-PL, de-DE, fr-FR, es-ES, it-IT, nl-NL, pt-BR, ru-RU, uk-UA, tr-TR, id-ID, vi-VN, th-TH, hi-IN, ja-JP, ko-KR, zh-CN, zh-TW, ar, he-IL (id, nl, vi, th and hi added in December 2026: the languages ibis Office has that rustypad had not) |
 | Replacing Notepad | opt-in, both ways: per-user file associations (HKCU) **and** an IFEO `notepad.exe` redirect (elevated helper); both off by default |
-| rustyfiles companion | same look & settings layout; CLI/single-instance hooks so rustyfiles can use rustypad as its editor; "Open containing folder" opens the folder in rustyfiles when it is installed (`rustyfiles.exe --select <file>`: a new tab, the file selected), else Explorer; same Velopack/update/About setup. No "Match rustyfiles" option: rustypad never reads rustyfiles' settings (removed at the owner's request) |
+| rustyfiles companion | same look & settings layout; CLI/single-instance hooks so rustyfiles can use rustypad as its editor; "Open containing folder" opens the folder in rustyfiles when it is installed, on Windows and Linux (`rustyfiles --select <file>`: a new tab, the file selected), else Explorer or the desktop's file manager; same Velopack/update/About setup. No "Match rustyfiles" option: rustypad never reads rustyfiles' settings (removed at the owner's request) |
 | App icon | a notepad sheet with `</>` brackets. Since December 2026 in rustyfiles lite's colours: an ember sheet (`#ffa060→#c2410c`, `#ff7a2a→#b8380a`) with a cream `</>` (`#ffffff→#ffe7d1`), in the app's icon and the About page's wordmark. The original graphite one (rustyfiles' palette, `#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) is the source, kept for the splash and the README's banner; to go back, `ICON_COLOURS = Colours::Graphite` in tools/make-icon |
 | Wordmark | the icon beside the name, made like rustyfiles' (`tools/make_wordmark.py` there): its font (Bricolage Grotesque 96pt SemiBold), sizes and colours, "rusty" in ink and "pad" in ember. At the top of About, on the installer splash (placed as rustyfiles' splash, the logo in 3-D as there; the flat one with `--splash-2d`). The README opens with a banner made the same way as the splash, the full width of the page |
 | Defaults | system theme and language; the editor font is the first installed of `ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', 'Ubuntu Mono', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', Consolas, 'Courier New', monospace` (the universal list, as a reference across systems); word wrap on; line numbers on; minimap off; preview of newly opened documents off (each tab then has its own switch); Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only); large icon buttons in the context menu off (small icon-only buttons); menu bar off (since December 2026: a menu button in the title bar, in the place of the app's icon, opens a short menu of File, Edit, View and Settings); Compact menus off on Windows, on elsewhere; highlight the current line on |
@@ -76,8 +76,8 @@ crates/rp-win    Windows integration with the same API everywhere (stubs where n
                  on Linux the pages as a PDF, print/pdf.rs, sent to CUPS through its tools, print/cups.rs).
                  On Linux: the tray as a StatusNotifierItem (ksni), file types and start at sign-in
                  through the user's desktop entries (desktop.rs, which also removes an AppImage and
-                 its traces), the file manager over D-Bus, raising a window on Wayland with an XDG
-                 activation token (activation.rs), spell checking with the system's Hunspell
+                 its traces), rustyfiles or the file manager over D-Bus (system.rs, `reveal`), raising a
+                 window on Wayland with an XDG activation token (activation.rs), spell checking with the system's Hunspell
                  dictionaries (spell/hunspell.rs: spellbook, Enchant's personal word list)
 crates/rp-app    the GPUI app (binary `rustypad`)
   src/lib.rs          start-up order: Velopack hooks → elevated helper → single instance → GPUI
@@ -736,8 +736,14 @@ release build and a start-up check (PORTING.md).
   and a UIA client): its place under the icon, also in Arabic, which items are grayed out, each item,
   closing it, Alt+Space in the editor, the find bar, Settings and over rustypad's menus, typing after
   it. Its colours follow Windows' app mode, not rustypad's theme. Not checked: dark Windows, a second
-  monitor, full screen (it is not opened there), Narrator and NVDA. A right click on the title bar
-  opens nothing on Windows (as before; the cause is not looked into).
+  monitor, full screen (it is not opened there), Narrator and NVDA.
+  A right click on the title bar opens it at the pointer (the tabs have their own menu): on Windows
+  rustypad opens it itself (`title-strip` in `Workspace::render_titlebar`), as Windows does so only for
+  a title bar it draws; on Linux gpui-component's title bar asks for it. A double-click on the app's
+  icon closes the window as its close button does. On Windows the menu is open by the second press and
+  takes it, so `rp_win::window_menu` looks for it with a message hook (`WH_MSGFILTER`) while the menu
+  shows; on Linux the menu waits for it (PORTING.md). A press on the title bar leaves the keyboard where
+  it is (the wrapper around `render_titlebar`).
 - **Known issue: a long right-to-left paragraph in the Markdown preview shows its lines out of
   order** (Windows and Linux). Checked on Windows 11 with gpui-kit 1.0 (December 2026): headings,
   list items, alerts' titles and other short Arabic and Hebrew lines are right (letters joined, words

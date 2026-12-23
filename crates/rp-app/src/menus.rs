@@ -795,6 +795,8 @@ pub fn encoding_label(enc: TextEncoding) -> String {
 /// The right-click menu of tab `ix`, drawn like the app's other menus (`ctx_menu`).
 pub fn tab_context_menu<E: InteractiveElement + IntoElement + 'static>(el: E, ix: usize, ws: WeakEntity<Workspace>) -> AnyElement {
     el.on_mouse_down(MouseButton::Right, move |_, window, cx| {
+        // (else the title bar under the tab opens the window's own menu as well)
+        cx.stop_propagation();
         let Some(entity) = ws.upgrade() else { return };
         let path = entity.read(cx).tabs.get(ix).and_then(|t| t.doc()).and_then(|d| d.read(cx).path.clone());
         let on = |f: fn(&mut Workspace, usize, &mut Window, &mut Context<Workspace>)| -> Run {

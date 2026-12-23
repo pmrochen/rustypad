@@ -54,6 +54,14 @@ pub fn applications_dir() -> Option<PathBuf> {
     Some(dirs::data_dir()?.join("applications"))
 }
 
+/// Linux: every folder of applications menu entries, the user's first (`$XDG_DATA_DIRS` holds the
+/// system's, `/usr/share` among them).
+pub fn all_applications_dirs() -> Vec<PathBuf> {
+    let system = std::env::var_os("XDG_DATA_DIRS").filter(|d| !d.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    let system: Vec<PathBuf> = std::env::split_paths(&system).filter(|d| d.is_absolute()).map(|d| d.join("applications")).collect();
+    applications_dir().into_iter().chain(system).collect()
+}
+
 /// Linux: the user's icon theme fallback (`$XDG_DATA_HOME/icons/hicolor`), where desktops look
 /// for an entry's icon by name.
 pub fn hicolor_dir() -> Option<PathBuf> {

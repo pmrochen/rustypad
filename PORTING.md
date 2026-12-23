@@ -104,6 +104,11 @@ the settings portal, live switches.
   keys and from the command palette), and KWin 5.27 (Wayland), both with the menu bar on and off.
   labwc 0.7.1 shows no menu for the request, neither for the right click on the title bar that GPUI's
   title bar has. Not checked on GNOME.
+  A double-click on the icon closes the window. Once its menu is open the window manager takes every
+  press, so the icon's menu waits 250 ms for the second one (`workspace::ICON_MENU_DELAY`). The title
+  bar's close button goes through `Workspace::close_window` as well (`TitleBar::on_close_window`): up
+  to 0.8.1 it removed the window without asking about unsaved text. The tabs' right-click menu keeps the
+  press from the title bar, which put the window manager's menu over it. Checked with the same two.
 - The X11 icon is `assets/rustypad.png` (`WindowOptions::icon`). Wayland takes it from the .desktop
   file of app id `rustypad` (phase 2), so a copy that writes no entry (a debug build without
   `RUSTYPAD_DESKTOP_ENTRY=1`) shows a generic icon there.
@@ -136,9 +141,18 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
   and runs `update-desktop-database`; the file manager then offers to make rustypad the default.
 - **Open rustypad when you sign in**: `$XDG_CONFIG_HOME/autostart/rustypad.desktop`, Exec with
   `--background` (it waits with its tray icon, as at Windows' start).
-- **Open containing folder**: `org.freedesktop.FileManager1.ShowItems` (the file selected; checked
-  with Nemo), else the portal's OpenDirectory, else `xdg-open` on the folder (the chain was checked
-  on a bus without the first two).
+- **Open containing folder**: in rustyfiles when it is installed, as on Windows (`rustyfiles --select
+  <file>`, which hands the file to a running rustyfiles: a new tab), whatever the default file manager
+  is. It is looked for on the PATH (its .deb and .rpm put it in /usr/bin), then in the applications
+  menu's entries, the only thing that names an AppImage (AppImageLauncher and Gear Lever write one;
+  rustyfiles does itself when it is made the default file manager): an AppImage without an entry is
+  not found. Without rustyfiles, or when it ends with an error within 10 s:
+  `org.freedesktop.FileManager1.ShowItems` (the file selected; checked with Nemo), else the portal's
+  OpenDirectory, else `xdg-open` on the folder (the chain was checked on a bus without the first two).
+  Checked with rustyfiles 1.3.3 (sandbox, x86_64, X11 with Openbox; December 2026): from the .deb and
+  from an AppImage with a menu entry, not running and (.deb) running, a path with spaces and "ż", rustyfiles
+  staying open after rustypad quits, and the way back to the file manager. Not checked: Wayland, where
+  rustyfiles 1.3.3 takes no activation token, so its running window may stay behind; the .rpm; aarch64.
 - **Keep running in the background**: a StatusNotifierItem through ksni (a Linux-only dependency,
   accepted by the owner; async-io and blocking API) on its own thread; its picture is the app's PNG
   as pixmaps. It waits for a watcher that is not there yet (`assume_sni_available`), so a panel
@@ -502,7 +516,6 @@ ServerRoot, spool, cache, state and log folders), started with `cupsd -c … -s 
 - Other formats: .deb, .rpm, Flatpak/Flathub, AUR (later).
 - Desktop notifications (`org.freedesktop.Notifications`) once something calls `tray::notify`
   (nothing does, on Windows either; left for later by the owner in December 2026).
-- "Open containing folder" in rustyfiles once rustyfiles has a Linux build (as on Windows).
 
 ### To check on a real Linux machine
 

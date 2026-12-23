@@ -213,9 +213,9 @@ pub fn animations_enabled() -> bool {
 /// Opens a folder in the file manager with `file` selected: in rustyfiles when it is installed
 /// (`rustyfiles.exe --select <file>`: a new tab of its window, which comes to the front, or a new
 /// window when rustyfiles is set to open folders from other programs in one), else in Explorer.
-/// On Linux the file manager is asked over D-Bus (`org.freedesktop.FileManager1`, which Nautilus,
-/// Dolphin, Nemo, Caja and Thunar answer), else through the portal's OpenDirectory, else the
-/// folder opens with `xdg-open` (nothing selected).
+/// On Linux it is rustyfiles too when it is installed, else the file manager is asked over D-Bus
+/// (`org.freedesktop.FileManager1`, which Nautilus, Dolphin, Nemo, Caja and Thunar answer), else
+/// through the portal's OpenDirectory, else the folder opens with `xdg-open` (nothing selected).
 pub fn reveal(file: &std::path::Path) {
     #[cfg(windows)]
     {
@@ -238,15 +238,22 @@ pub fn reveal(file: &std::path::Path) {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        // off the UI thread: D-Bus calls, and a file manager may be started by D-Bus activation
+        // off the UI thread: finding rustyfiles reads the disk, and a file manager may be started
+        // by D-Bus activation
         let file = file.to_path_buf();
-        let _ = std::thread::Builder::new().name("reveal".into()).spawn(move || futures::executor::block_on(portal::reveal(&file)));
+        let _ = std::thread::Builder::new().name("reveal".into()).spawn(move || {
+            if !rustyfiles_exe().is_some_and(|exe| rustyfiles::select(&exe, &file)) {
+                futures::executor::block_on(portal::reveal(&file));
+            }
+        });
     }
 }
 
 /// rustyfiles' program when it is installed (by its setup: Velopack puts it in
 /// `<install folder>\current\rustyfiles.exe`, the folder named by its uninstall entry, by default
-/// `%LOCALAPPDATA%\rustyfiles`). A portable copy is not found.
+/// `%LOCALAPPDATA%\rustyfiles`). A portable copy is not found. On Linux: `rustyfiles` on the PATH
+/// (its .deb and .rpm put it in /usr/bin), else the program its applications menu entry starts,
+/// which is how an AppImage is found.
 pub fn rustyfiles_exe() -> Option<std::path::PathBuf> {
     #[cfg(windows)]
     {
@@ -259,9 +266,166 @@ pub fn rustyfiles_exe() -> Option<std::path::PathBuf> {
         let default = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("rustyfiles"));
         registered.into_iter().chain(default).map(|d| d.join("current").join("rustyfiles.exe")).find(|p| p.is_file())
     }
-    #[cfg(not(windows))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        rustyfiles::find(&std::env::var_os("PATH").unwrap_or_default(), &rp_core::paths::all_applications_dirs())
+    }
+    #[cfg(target_os = "macos")]
     {
         None
+    }
+}
+
+/// rustyfiles on Linux: where it is, and asking it to show a file.
+#[cfg(all(unix, not(target_os = "macos")))]
+mod rustyfiles {
+    use std::ffi::OsStr;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::os::unix::process::CommandExt as _;
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    /// A rustyfiles that ends with an error within this time has shown nothing.
+    const FAILED_START: Duration = Duration::from_secs(10);
+
+    fn is_program(p: &Path) -> bool {
+        p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+
+    /// `rustyfiles` in a folder of `path`, else the program of a menu entry in `applications`.
+    /// An AppImage has an entry when AppImageLauncher, Gear Lever or the like put it in the menu, or
+    /// when rustyfiles is the default file manager (it then writes `com.rustyfiles.linux.desktop`
+    /// itself). The entries' file names differ, but each has "rustyfiles" in it; `Name` tells
+    /// rustyfiles from its relatives (AppImageLauncher can add the version: "rustyfiles (1.3.3)").
+    pub fn find(path: &OsStr, applications: &[PathBuf]) -> Option<PathBuf> {
+        let on_path = std::env::split_paths(path).filter(|d| d.is_absolute()).map(|d| d.join("rustyfiles")).find(|p| is_program(p));
+        on_path.or_else(|| {
+            applications.iter().find_map(|dir| {
+                let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+                    .ok()?
+                    .flatten()
+                    .filter(|e| {
+                        let name = e.file_name().to_string_lossy().to_lowercase();
+                        name.contains("rustyfiles") && name.ends_with(".desktop")
+                    })
+                    .map(|e| e.path())
+                    .collect();
+                // (a folder is read in no particular order)
+                entries.sort();
+                entries.iter().find_map(|entry| {
+                    let (name, program) = rp_core::desktop_entry::name_and_program(&std::fs::read_to_string(entry).ok()?)?;
+                    let name = name.to_lowercase();
+                    let program = PathBuf::from(program);
+                    let ours = name == "rustyfiles" || name.starts_with("rustyfiles (");
+                    (ours && program.is_absolute() && is_program(&program)).then_some(program)
+                })
+            })
+        })
+    }
+
+    /// Asks rustyfiles to show `file` selected in its folder: in a new tab when it runs (this
+    /// process then ends at once), else in a new window. Returns false when it could not, so that
+    /// another file manager is asked: it did not start, or it ended with an error right away (no
+    /// Vulkan, a folder that is gone). While it runs, this waits for it on the caller's thread,
+    /// which also keeps it from staying behind as a zombie once it ends.
+    pub fn select(exe: &Path, file: &Path) -> bool {
+        let started = Instant::now();
+        let child = Command::new(exe)
+            .arg("--select")
+            .arg(file)
+            // rustypad's own AppImage, when it runs from one, is not rustyfiles'
+            .env_remove("APPIMAGE")
+            .env_remove("APPDIR")
+            .env_remove("ARGV0")
+            .env_remove("OWD")
+            // its log is not rustypad's, and Ctrl+C in the terminal rustypad was started from is not for it
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn();
+        match child.and_then(|mut c| c.wait()) {
+            Ok(status) if status.success() || started.elapsed() > FAILED_START => true,
+            Ok(status) => {
+                log::info!("rustyfiles ({}): {status}", exe.display());
+                false
+            }
+            Err(e) => {
+                log::info!("rustyfiles ({}): {e}", exe.display());
+                false
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// A scratch folder, removed at the end.
+        struct Scratch(PathBuf);
+
+        impl Scratch {
+            fn new(name: &str) -> Self {
+                let dir = std::env::temp_dir().join(format!("rustypad-{name}-{}", std::process::id()));
+                let _ = std::fs::remove_dir_all(&dir);
+                std::fs::create_dir_all(&dir).unwrap();
+                Scratch(dir)
+            }
+
+            fn write(&self, name: &str, text: &str, mode: u32) -> PathBuf {
+                let path = self.0.join(name);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(&path, text).unwrap();
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+                path
+            }
+
+            fn entry(&self, name: &str, title: &str, exec: &Path) {
+                self.write(name, &format!("[Desktop Entry]\nName={title}\nExec=\"{}\" %U\n", exec.display()), 0o644);
+            }
+        }
+
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        #[test]
+        fn rustyfiles_is_found_on_the_path_first_then_by_its_menu_entry() {
+            let s = Scratch::new("find-rustyfiles");
+            let bin = s.0.join("bin");
+            let apps = [s.0.join("none"), s.0.join("user"), s.0.join("system")];
+            let find = || super::find(bin.as_os_str(), &apps);
+            let image = s.write("My apps/rustyfiles.AppImage", "", 0o755);
+            assert_eq!(find(), None);
+
+            // a relative of rustyfiles, an entry whose program is gone, and one that is not a program
+            s.entry("user/rustyfiles-lite.desktop", "rustyfiles lite", &image);
+            s.entry("user/a-rustyfiles.desktop", "rustyfiles", &s.0.join("gone"));
+            s.entry("user/b-rustyfiles.desktop", "rustyfiles", &s.write("text", "", 0o644));
+            assert_eq!(find(), None);
+
+            s.entry("system/appimagekit_0123-rustyfiles.desktop", "rustyfiles (1.3.3)", &image);
+            assert_eq!(find(), Some(image.clone()));
+            // the user's own entry wins over the system's
+            let newer = s.write("rustyfiles-new.AppImage", "", 0o755);
+            s.entry("user/com.rustyfiles.linux.desktop", "RustyFiles", &newer);
+            assert_eq!(find(), Some(newer));
+
+            let installed = s.write("bin/rustyfiles", "", 0o755);
+            assert_eq!(find(), Some(installed));
+        }
+
+        #[test]
+        fn a_rustyfiles_that_fails_leaves_the_file_to_another_file_manager() {
+            let file = Path::new("/tmp/a b.txt");
+            assert!(!select(Path::new("/nonexistent/rustyfiles"), file));
+            // (programs every system has: `true` takes the arguments and ends well, `false` does not)
+            assert!(select(Path::new("/bin/true"), file));
+            assert!(!select(Path::new("/bin/false"), file));
+        }
     }
 }
 
