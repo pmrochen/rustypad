@@ -106,6 +106,10 @@ rustypad --settings
 A running rustypad receives the files of a later launch, so `rustypad file.rs:40` from rustyfiles
 (or anything else) opens in the existing window at once.
 
+The other way round, Open containing folder shows the file in rustyfiles when it is installed, on
+Windows and on Linux (there an AppImage of rustyfiles has to be in the applications menu), else in the
+system's file manager.
+
 ## Building
 
 ```bash

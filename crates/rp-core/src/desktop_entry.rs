@@ -110,6 +110,60 @@ pub fn autostart_entry(exec: &str) -> String {
     )
 }
 
+/// What another program's applications menu entry starts and what it is called: `(Name, program)`.
+/// The program is the first word of `Exec`, unquoted; its arguments are left out. How rustyfiles is
+/// found when it is an AppImage, which only its menu entry names.
+pub fn name_and_program(entry: &str) -> Option<(String, String)> {
+    let main = entry.lines().map(str::trim).skip_while(|l| *l != "[Desktop Entry]").skip(1).take_while(|l| !l.starts_with('['));
+    let (mut name, mut exec) = (None, None);
+    for (key, value) in main.filter_map(|l| l.split_once('=')) {
+        match key.trim_end() {
+            "Name" => name = Some(unescape_value(value.trim_start())),
+            "Exec" => exec = Some(unescape_value(value.trim_start())),
+            _ => {}
+        }
+    }
+    Some((name?, first_exec_arg(&exec?)?))
+}
+
+/// The first argument of an `Exec` line, as `exec_arg` writes them: in quotes a backslash keeps the
+/// character after it, and `%%` is a percent sign.
+fn first_exec_arg(exec: &str) -> Option<String> {
+    let arg = match exec.strip_prefix('"') {
+        Some(quoted) => {
+            let (mut arg, mut chars) = (String::new(), quoted.chars());
+            loop {
+                match chars.next()? {
+                    '"' => break arg,
+                    '\\' => arg.push(chars.next()?),
+                    c => arg.push(c),
+                }
+            }
+        }
+        None => exec.split_whitespace().next()?.to_string(),
+    };
+    Some(arg.replace("%%", "%")).filter(|a| !a.is_empty())
+}
+
+/// A string value of a desktop entry as it was before `escape_value` (`\s` is a space).
+fn unescape_value(s: &str) -> String {
+    let (mut out, mut chars) = (String::new(), s.chars());
+    while let Some(c) = chars.next() {
+        out.push(match c {
+            '\\' => match chars.next() {
+                Some('s') => ' ',
+                Some('n') => '\n',
+                Some('t') => '\t',
+                Some('r') => '\r',
+                Some(other) => other,
+                None => '\\',
+            },
+            c => c,
+        });
+    }
+    out
+}
+
 /// A string value of a desktop entry: backslashes, line breaks and tabs escaped.
 fn escape_value(s: &str) -> String {
     s.replace('\\', "\\\\").replace('\n', "\\n").replace('\t', "\\t").replace('\r', "\\r")
@@ -140,6 +194,35 @@ mod tests {
         assert_eq!(exec_arg("/home/x/100%/rp"), "/home/x/100%%/rp");
         // a quote is escaped for Exec, then its backslash for the string value
         assert_eq!(exec_arg("/tmp/a\"b"), "\"/tmp/a\\\\\"b\"");
+    }
+
+    #[test]
+    fn a_program_is_read_from_an_entry() {
+        let read = |text: &str| name_and_program(text);
+        let pair = |name: &str, program: &str| Some((name.to_string(), program.to_string()));
+        // rustyfiles' package, and the entry it writes itself as the default file manager
+        assert_eq!(
+            read("[Desktop Entry]\nType=Application\nName=rustyfiles\nExec=/usr/bin/rustyfiles\n"),
+            pair("rustyfiles", "/usr/bin/rustyfiles")
+        );
+        assert_eq!(
+            read("[Desktop Entry]\nName=RustyFiles\nExec=\"/home/a b/rustyfiles.AppImage\" %U\n"),
+            pair("RustyFiles", "/home/a b/rustyfiles.AppImage")
+        );
+        // only the entry's own group counts, not its actions'
+        let actions = "# c\n[Desktop Entry]\nName = x\nName[pl]=y\nExec = /x --a\n\n[Desktop Action n]\nName=New\nExec=/other\n";
+        assert_eq!(read(actions), pair("x", "/x"));
+        assert_eq!(read("[Desktop Entry]\nName=x\n[Desktop Action n]\nExec=/other\n"), None);
+        assert_eq!(read("[Desktop Entry]\nName=x\nExec=\"/not closed\n"), None);
+        assert_eq!(read("[Desktop Entry]\nName=x\nExec=\n"), None);
+    }
+
+    #[test]
+    fn a_program_is_read_back_as_it_was_written() {
+        for exec in ["/opt/rp/rustypad", "/home/a b/r.AppImage", "/home/x/100%/r p", "/tmp/a\"b", "/tmp/a\\b $c`d", "/home/żółć/r"] {
+            let e = MenuEntry { exec, comment: "c", new_window: "New window", translations: &[], mime_types: false };
+            assert_eq!(name_and_program(&menu_entry(&e)), Some(("rustypad".to_string(), exec.to_string())));
+        }
     }
 
     #[test]

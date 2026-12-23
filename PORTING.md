@@ -136,9 +136,18 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
   and runs `update-desktop-database`; the file manager then offers to make rustypad the default.
 - **Open rustypad when you sign in**: `$XDG_CONFIG_HOME/autostart/rustypad.desktop`, Exec with
   `--background` (it waits with its tray icon, as at Windows' start).
-- **Open containing folder**: `org.freedesktop.FileManager1.ShowItems` (the file selected; checked
-  with Nemo), else the portal's OpenDirectory, else `xdg-open` on the folder (the chain was checked
-  on a bus without the first two).
+- **Open containing folder**: in rustyfiles when it is installed, as on Windows (`rustyfiles --select
+  <file>`, which hands the file to a running rustyfiles: a new tab), whatever the default file manager
+  is. It is looked for on the PATH (its .deb and .rpm put it in /usr/bin), then in the applications
+  menu's entries, the only thing that names an AppImage (AppImageLauncher and Gear Lever write one;
+  rustyfiles does itself when it is made the default file manager): an AppImage without an entry is
+  not found. Without rustyfiles, or when it ends with an error within 10 s:
+  `org.freedesktop.FileManager1.ShowItems` (the file selected; checked with Nemo), else the portal's
+  OpenDirectory, else `xdg-open` on the folder (the chain was checked on a bus without the first two).
+  Checked with rustyfiles 1.3.3 (sandbox, x86_64, X11 with Openbox; December 2026): from the .deb and
+  from an AppImage with a menu entry, not running and (.deb) running, a path with spaces and "ż", rustyfiles
+  staying open after rustypad quits, and the way back to the file manager. Not checked: Wayland, where
+  rustyfiles 1.3.3 takes no activation token, so its running window may stay behind; the .rpm; aarch64.
 - **Keep running in the background**: a StatusNotifierItem through ksni (a Linux-only dependency,
   accepted by the owner; async-io and blocking API) on its own thread; its picture is the app's PNG
   as pixmaps. It waits for a watcher that is not there yet (`assume_sni_available`), so a panel
@@ -493,7 +502,6 @@ ServerRoot, spool, cache, state and log folders), started with `cupsd -c … -s 
 - Other formats: .deb, .rpm, Flatpak/Flathub, AUR (later).
 - Desktop notifications (`org.freedesktop.Notifications`) once something calls `tray::notify`
   (nothing does, on Windows either; left for later by the owner in December 2026).
-- "Open containing folder" in rustyfiles once rustyfiles has a Linux build (as on Windows).
 
 ### To check on a real Linux machine
 
