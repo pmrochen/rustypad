@@ -670,7 +670,8 @@ pub fn sheet(layout: &Layout, setup: &Setup, on_sheet: &[usize], furniture: &Fur
                 return;
             }
             let s = size * k;
-            let advances: Vec<f32> = text.chars().map(|c| m.char(c) * s).collect();
+            let mut before = None;
+            let advances: Vec<f32> = text.chars().map(|c| if rich::joins(before.replace(c), c) { 0.0 } else { m.char(c) * s }).collect();
             out.push(Item::Text(Text {
                 x: ox + x * k,
                 top: oy + top * k,

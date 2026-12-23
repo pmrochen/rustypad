@@ -558,6 +558,15 @@ fn is_rtl(c: char) -> bool {
     matches!(bidi_class(c), BidiClass::R | BidiClass::AL)
 }
 
+/// Whether `c` is drawn with the character before it and takes no room of its own: an accent, a vowel
+/// over or under its letter (Thai, Hindi), a joiner, an emoji's skin tone, the next one of a family.
+pub fn joins(before: Option<char>, c: char) -> bool {
+    // (a joiner among letters leaves them their width)
+    before == Some('\u{200D}') && c >= '\u{2190}'
+        || matches!(c, '\u{200B}'..='\u{200F}' | '\u{1F3FB}'..='\u{1F3FF}')
+        || bidi_class(c) == BidiClass::NSM
+}
+
 /// Signs of right-to-left text without its letters, as they stand from left to right: in the other
 /// order, brackets turned round (among letters the text system does it itself).
 fn mirrored(chars: &[char], advances: &[f32]) -> (String, Vec<f32>) {
@@ -577,15 +586,9 @@ fn mirrored(chars: &[char], advances: &[f32]) -> (String, Vec<f32>) {
     };
     // an emoji of several characters (a skin tone, a family, a flag) stays as it is
     let flag = |c: char| ('\u{1F1E6}'..='\u{1F1FF}').contains(&c);
-    let tone = |c: char| ('\u{1F3FB}'..='\u{1F3FF}').contains(&c);
     let mut groups: Vec<std::ops::Range<usize>> = Vec::new();
     for (i, &c) in chars.iter().enumerate() {
-        let joins = |g: &std::ops::Range<usize>| {
-            matches!(bidi_class(c), BidiClass::NSM | BidiClass::BN)
-                || tone(c)
-                || chars[i - 1] == '\u{200D}'
-                || flag(c) && g.len() == 1 && flag(chars[g.start])
-        };
+        let joins = |g: &std::ops::Range<usize>| joins(Some(chars[i - 1]), c) || flag(c) && g.len() == 1 && flag(chars[g.start]);
         match groups.last_mut() {
             Some(g) if joins(g) => g.end = i + 1,
             _ => groups.push(i..i + 1),
@@ -1708,6 +1711,19 @@ mod tests {
         let names: Vec<&str> = texts.iter().map(|t| t.1.as_str()).collect();
         assert_eq!(names, ["abc ", "42", " (", "שלום (עולם", "."], "{texts:?}");
         assert!(texts.windows(2).all(|w| w[0].0 < w[1].0), "{texts:?}");
+    }
+
+    #[test]
+    fn what_joins_has_no_width_of_its_own() {
+        let joined = |s: &str| {
+            let chars: Vec<char> = s.chars().collect();
+            (1..chars.len()).filter(|&i| joins(Some(chars[i - 1]), chars[i])).count()
+        };
+        assert_eq!(joined("👍🏽a"), 1);
+        assert_eq!(joined("👨\u{200D}👩\u{200D}👧b"), 4);
+        assert_eq!(joined("ที่นี่"), 4);
+        assert_eq!(joined("ه\u{200D}ه"), 1);
+        assert_eq!(joined("abc 检"), 0);
     }
 
     #[test]
