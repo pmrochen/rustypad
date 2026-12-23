@@ -213,23 +213,24 @@ pub fn grid(per_sheet: u8, landscape_sheet: bool) -> (usize, usize) {
     if landscape_sheet { (r, c) } else { (c, r) }
 }
 
-/// Character widths in ems of the printing font, asked once per character.
+/// Character widths in ems of the printing font, asked once per character. It can go to another
+/// thread: long documents are laid out in the background.
 pub struct Measure {
-    f: Box<dyn FnMut(char) -> f32>,
+    f: Box<dyn FnMut(char) -> f32 + Send>,
     cache: HashMap<char, f32>,
     /// The widths of letters that are drawn in groups (`rich::stretches`), asked for together.
     groups: Option<Box<Groups>>,
 }
 
-type Groups = dyn FnMut(&str) -> Vec<f32>;
+type Groups = dyn FnMut(&str) -> Vec<f32> + Send;
 
 impl Measure {
-    pub fn new(f: impl FnMut(char) -> f32 + 'static) -> Self {
+    pub fn new(f: impl FnMut(char) -> f32 + Send + 'static) -> Self {
         Self { f: Box::new(f), cache: HashMap::new(), groups: None }
     }
 
     /// With `f` giving each character's width in a text whose letters are drawn in groups.
-    pub fn with_groups(mut self, f: impl FnMut(&str) -> Vec<f32> + 'static) -> Self {
+    pub fn with_groups(mut self, f: impl FnMut(&str) -> Vec<f32> + Send + 'static) -> Self {
         self.groups = Some(Box::new(f));
         self
     }

@@ -470,8 +470,8 @@ fn image_name(i: usize) -> String {
     format!("I{i}")
 }
 
-/// The sheets as a PDF document.
-pub fn write(doc: &Doc, sheets: &[Vec<Item>], src: &mut dyn Fonts) -> anyhow::Result<Vec<u8>> {
+/// The sheets as a PDF document. `done` is told how many of them are finished, after each.
+pub fn write(doc: &Doc, sheets: &[Vec<Item>], src: &mut dyn Fonts, done: &(dyn Fn(usize) + Sync)) -> anyhow::Result<Vec<u8>> {
     let chosen = assign(sheets, doc.faces, src)?;
     let fonts = &chosen.fonts;
     let mut usage: Vec<Usage> = fonts.iter().map(|_| Usage::default()).collect();
@@ -587,6 +587,7 @@ pub fn write(doc: &Doc, sheets: &[Vec<Item>], src: &mut dyn Fonts) -> anyhow::Re
             res.finish();
             page.finish();
             page_ids.push(id);
+            done(page_ids.len());
         }
     }
     if page_ids.is_empty() {
@@ -928,7 +929,7 @@ mod tests {
 
     #[test]
     fn an_empty_document_is_one_empty_page() {
-        let pdf = write(&doc(&faces(400)), &[], &mut System("monospace")).unwrap();
+        let pdf = write(&doc(&faces(400)), &[], &mut System("monospace"), &|_| {}).unwrap();
         let s = String::from_utf8_lossy(&pdf);
         assert!(s.starts_with("%PDF-1.7"));
         assert!(s.contains("/Count 1"));
@@ -946,7 +947,7 @@ mod tests {
             vec![run("Hello, world", 20.0, 30.0, false), run("Page 1 of 2", 20.0, 280.0, true)],
             vec![run("zażółć", 20.0, 30.0, false)],
         ];
-        let pdf = write(&Doc { sheet_mm: (297.0, 210.0), ..doc(&faces(400)) }, &sheets, &mut System("monospace")).unwrap();
+        let pdf = write(&Doc { sheet_mm: (297.0, 210.0), ..doc(&faces(400)) }, &sheets, &mut System("monospace"), &|_| {}).unwrap();
         let s = String::from_utf8_lossy(&pdf);
         assert!(s.contains("/Count 2"));
         // landscape A4 in points
@@ -1045,7 +1046,7 @@ mod tests {
     }
 
     fn print_l(font: &'static str, weight: u16) -> Vec<u8> {
-        write(&doc(&faces(weight)), &[vec![run("l l", 20.0, 30.0, false)]], &mut File(font)).unwrap()
+        write(&doc(&faces(weight)), &[vec![run("l l", 20.0, 30.0, false)]], &mut File(font), &|_| {}).unwrap()
     }
 
     /// Whether a stroke is drawn around the text to make it look bold (text rendering mode 2).
@@ -1097,7 +1098,8 @@ mod tests {
             eprintln!("no static Regular monospace font here: skipped");
             return;
         }
-        let print = |weight| write(&doc(&faces(weight)), &[vec![run("bold?", 20.0, 30.0, false)]], &mut Regular(r.clone())).unwrap();
+        let print =
+            |weight| write(&doc(&faces(weight)), &[vec![run("bold?", 20.0, 30.0, false)]], &mut Regular(r.clone()), &|_| {}).unwrap();
         assert!(stroked(&print(700)));
         assert!(!stroked(&print(400)));
     }
@@ -1123,7 +1125,8 @@ mod tests {
             styled(1, red),
             styled(2, Color::BLACK),
         ];
-        let print = |color| write(&Doc { color, ..doc(&faces(400)) }, std::slice::from_ref(&sheet), &mut System("monospace")).unwrap();
+        let print =
+            |color| write(&Doc { color, ..doc(&faces(400)) }, std::slice::from_ref(&sheet), &mut System("monospace"), &|_| {}).unwrap();
         let pdf = print(true);
         let s = String::from_utf8_lossy(&pdf);
         assert_eq!(s.matches("/Subtype /Image").count(), 1, "the picture is stored once");
@@ -1147,7 +1150,7 @@ mod tests {
             return;
         }
         // (a hand of a skin colour, two characters, is one picture)
-        let pdf = write(&doc(&faces(400)), &[vec![run("a 😀 b 👍🏽", 20.0, 30.0, false)]], &mut System("monospace")).unwrap();
+        let pdf = write(&doc(&faces(400)), &[vec![run("a 😀 b 👍🏽", 20.0, 30.0, false)]], &mut System("monospace"), &|_| {}).unwrap();
         assert_eq!(String::from_utf8_lossy(&pdf).matches("/SMask").count(), 2);
         assert_eq!(inflated(&pdf).matches("/ActualText").count(), 2);
     }

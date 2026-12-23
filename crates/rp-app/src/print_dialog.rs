@@ -14,7 +14,7 @@
 //! The pages come from `rp_core::print` (the same layout is drawn here and sent to the printer,
 //! `rp_win::print`), measured with the editor font through GPUI's text system. Printers answer
 //! slowly, so they are asked off the UI thread, and the job runs in the background after the
-//! dialog has closed. The choices are remembered for the next time (Settings' `[print]`).
+//! dialog has closed, with its pages counted in the status bar's ring (`tasks`). The choices are remembered for the next time (Settings' `[print]`).
 //!
 //! File › Export › PDF Document (`export_pdf`) makes the same pages. It shows this dialog as a small
 //! one: only the choices that a PDF needs, without the pages, and remembered apart from the
@@ -44,6 +44,7 @@ use crate::ctx_menu::{self, ContextMenu, Item};
 use crate::document::Document;
 use crate::print_preview::{self, Built, Content, Measured};
 use crate::t;
+use crate::tasks::{self, Progress};
 use crate::theme::{self, Palette};
 use crate::workspace::{OnPress as _, Workspace, a11y_listener, notice};
 
@@ -64,6 +65,8 @@ pub struct PrintDialog {
     focus: FocusHandle,
     /// It is the PDF export's dialog.
     export: bool,
+    /// That dialog has closed: its pages are being made and written.
+    exporting: bool,
     // the document as it was when the dialog opened
     text: Arc<str>,
     selection: Option<(std::ops::Range<usize>, usize)>,
@@ -154,16 +157,20 @@ pub fn export_pdf(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Work
     cx.notify();
 }
 
-/// Asks for the file and writes it. `None` when that was cancelled.
+/// Asks for the file and writes it, all in the background but for the question. `None` when that was
+/// cancelled.
 async fn export(view: &Entity<PrintDialog>, cx: &mut AsyncWindowContext) -> anyhow::Result<Option<std::path::PathBuf>> {
     let asked = view.update(cx, |this, cx| {
         this.export = false;
+        this.exporting = true;
         // (the pages are made while the file is asked for)
         this.relayout(cx);
         this.ask_file("pdf", cx)
     });
     let Some(path) = asked.await?? else { return Ok(None) };
     let Some(path) = crate::export::with_extension(path, &["pdf"], cx).await? else { return Ok(None) };
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let progress = cx.update(|_, cx| begin(crate::i18n::tf("Exporting {file}", &[("file", &name)]), cx))?;
     // (the "Minimum" margins are the printer's; a large document or pictures take a while)
     while let Some(task) =
         view.update(cx, |this, _| this.margins_task.take().or_else(|| this.build_task.take()).or_else(|| this.pages_task.take()))
@@ -171,8 +178,44 @@ async fn export(view: &Entity<PrintDialog>, cx: &mut AsyncWindowContext) -> anyh
         task.await;
     }
     let output = path.display().to_string();
-    let task = view.update(cx, |this, cx| this.start(Job { output: Some(output), ..this.job(None) }, cx));
+    let task = view.update(cx, |this, cx| this.start(Job { output: Some(output), ..this.job(None) }, progress, cx));
     Ok(task.await?.then_some(path))
+}
+
+/// The pages about to be written or printed, for the status bar.
+fn begin(title: String, cx: &mut App) -> Progress {
+    tasks::begin(title, t!("Preparing the pages…"), page_label, cx)
+}
+
+/// "Page 3 of 10" in the UI's language.
+fn page_label(n: usize, count: usize) -> String {
+    crate::i18n::tf("Page {page} of {count}", &[("page", &n.to_string()), ("count", &count.to_string())])
+}
+
+/// Measures the editor's font (the first of `faces`), on any thread.
+fn measure(ts: Arc<TextSystem>, faces: &[layout::Face]) -> Measure {
+    let mut groups = Measured::new(ts.clone(), &faces[..1]);
+    let id = ts.resolve_font(&print_preview::gpui_font(&faces[0]));
+    let ts = WindowTextSystem::new(ts);
+    Measure::new(move |c| f32::from(ts.layout_width(id, px(100.), c)) / 100.)
+        .with_groups(move |text| layout::rich::Shaper::advances(&mut groups, 0, text))
+}
+
+fn no_pages() -> layout::Layout {
+    layout::Layout {
+        page_mm: (210., 297.),
+        cell_scale: 1.,
+        font_mm: 1.,
+        hf_font_mm: 1.,
+        body_top: 0.,
+        body_left: 0.,
+        body_width: 1.,
+        header_top: 0.,
+        footer_top: 0.,
+        gutter_em: 0.,
+        pages: Vec::new(),
+        cursor_page: 0,
+    }
 }
 
 fn close(ws: &WeakEntity<Workspace>, window: &mut Window, cx: &mut App) {
@@ -211,9 +254,7 @@ impl PrintDialog {
         let ascent = f32::from(ts.ascent(id, reference)) / 100.;
         let descent = f32::from(ts.descent(id, reference)).abs() / 100.;
         let faces = layout::rich::faces(&font, s.font_weight, &print_preview::ui_family(cx));
-        let mut groups = Measured::new(cx.text_system().clone(), &faces[..1]);
-        let measure = Measure::new(move |c| f32::from(ts.layout_width(id, reference, c)) / 100.)
-            .with_groups(move |text| layout::rich::Shaper::advances(&mut groups, 0, text));
+        let measure = measure(cx.text_system().clone(), &faces);
         // the editor's line spacing (Settings › Editor, in ems of the font) unless the font's own lines
         // are taller; the extra room is shared above and below the text
         let line_height = (ascent + descent).max(s.line_spacing);
@@ -244,6 +285,7 @@ impl PrintDialog {
             ws,
             focus: cx.focus_handle(),
             export,
+            exporting: false,
             text,
             selection,
             cursor,
@@ -270,20 +312,7 @@ impl PrintDialog {
             more: false,
             pages_input,
             margin_inputs,
-            layout: layout::Layout {
-                page_mm: (210., 297.),
-                cell_scale: 1.,
-                font_mm: 1.,
-                hf_font_mm: 1.,
-                body_top: 0.,
-                body_left: 0.,
-                body_width: 1.,
-                header_top: 0.,
-                footer_top: 0.,
-                gutter_em: 0.,
-                pages: Vec::new(),
-                cursor_page: 0,
-            },
+            layout: no_pages(),
             setup: Setup {
                 sheet_mm: (210., 297.),
                 margins_mm: [0.; 4],
@@ -487,8 +516,18 @@ impl PrintDialog {
         // (looked at again: there may turn out to be no preview to show)
         if !self.shows_preview() {
             let (range, first_line, cursor) = self.source_range();
-            let src = Source { text: &self.text[range], first_line, cursor };
-            self.layout = layout::layout(src, &self.setup, &mut self.measure);
+            if self.exporting {
+                // (nobody waits for these pages: the user types on)
+                self.layout.pages.clear();
+                let (text, setup, faces, ts) = (self.text.clone(), self.setup.clone(), self.faces.clone(), cx.text_system().clone());
+                self.lay_out_later(
+                    move || layout::layout(Source { text: &text[range], first_line, cursor }, &setup, &mut measure(ts, &faces)),
+                    cx,
+                );
+            } else {
+                let src = Source { text: &self.text[range], first_line, cursor };
+                self.layout = layout::layout(src, &self.setup, &mut self.measure);
+            }
         }
         self.select_pages(cx);
         cx.notify();
@@ -543,10 +582,15 @@ impl PrintDialog {
             return;
         }
         self.layout.pages.clear();
+        self.lay_out_later(work, cx);
+    }
+
+    /// Lays the pages out in the background.
+    fn lay_out_later(&mut self, work: impl FnOnce() -> layout::Layout + Send + 'static, cx: &mut Context<Self>) {
         self.pages_task = Some(cx.spawn(async move |this, cx| {
             let started = std::time::Instant::now();
             let laid = cx.background_spawn(async move { work() }).await;
-            log::info!("print: the preview's {} pages laid out in {:?}", laid.pages.len(), started.elapsed());
+            log::info!("print: {} pages laid out in {:?}", laid.pages.len(), started.elapsed());
             let _ = this.update(cx, |this, cx| {
                 this.pages_task = None;
                 this.layout = laid;
@@ -590,10 +634,7 @@ impl PrintDialog {
     /// What is drawn on a sheet.
     fn sheet_items(&mut self, ix: usize) -> Vec<layout::Item> {
         let Some(on) = self.sheets.get(ix).cloned() else { return Vec::new() };
-        let label =
-            |n: usize, count: usize| crate::i18n::tf("Page {page} of {count}", &[("page", &n.to_string()), ("count", &count.to_string())]);
-        let (title, date, path) = (self.title.clone(), self.date.clone(), self.path.clone());
-        let f = layout::Furniture { title: &title, date: &date, path: &path, page_label: &label };
+        let f = layout::Furniture { title: &self.title, date: &self.date, path: &self.path, page_label: &page_label };
         layout::sheet(&self.layout, &self.setup, &on, &f, &mut self.measure)
     }
 
@@ -683,17 +724,32 @@ impl PrintDialog {
         crate::export::ask_file(&self.title, Some(std::path::Path::new(&self.path)), ext, cx)
     }
 
-    /// Prints the selected sheets in the background.
-    fn start(&mut self, job: Job, cx: &mut Context<Self>) -> Task<anyhow::Result<bool>> {
-        let started = std::time::Instant::now();
-        let sheets: Vec<Vec<layout::Item>> = (0..self.sheets.len()).map(|i| self.sheet_items(i)).collect();
-        log::info!("print: {} sheets placed in {:?}", sheets.len(), started.elapsed());
-        cx.background_spawn(async move { rp_win::print::print(&job, &sheets) })
+    /// Prints the selected sheets in the background. It takes the pages: the dialog is closing.
+    fn start(&mut self, job: Job, progress: Progress, cx: &mut Context<Self>) -> Task<anyhow::Result<bool>> {
+        let (pages, sheets) = (std::mem::replace(&mut self.layout, no_pages()), std::mem::take(&mut self.sheets));
+        let (setup, faces, ts) = (self.setup.clone(), self.faces.clone(), cx.text_system().clone());
+        let (title, date, path) = (self.title.clone(), self.date.clone(), self.path.clone());
+        cx.background_spawn(async move {
+            let started = std::time::Instant::now();
+            let f = layout::Furniture { title: &title, date: &date, path: &path, page_label: &page_label };
+            let mut m = measure(ts, &faces);
+            let sheets: Vec<Vec<layout::Item>> = sheets.iter().map(|on| layout::sheet(&pages, &setup, on, &f, &mut m)).collect();
+            log::info!("print: {} sheets placed in {:?}", sheets.len(), started.elapsed());
+            // (counted from the first page on: before it, Windows' PDF printer only takes them in)
+            rp_win::print::print(&job, &sheets, &|done| {
+                if done < sheets.len() {
+                    progress.done(done, sheets.len());
+                } else {
+                    progress.stage(tasks::finishing());
+                }
+            })
+        })
     }
 
     /// Prints the selected sheets, remembers the choices and closes the dialog.
     fn send(&mut self, job: Job, window: &mut Window, cx: &mut Context<Self>) {
-        let printing = self.start(job, cx);
+        let progress = begin(crate::i18n::tf("Printing {file}", &[("file", &self.title)]), cx);
+        let printing = self.start(job, progress, cx);
         let prefs = self.prefs.clone();
         crate::settings::update_quiet(cx, |s| s.print = prefs);
         let handle = window.window_handle();

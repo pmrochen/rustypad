@@ -247,6 +247,11 @@ pub fn restart_to_update(cx: &mut App) {
         cx.refresh_windows();
         return;
     }
+    // (what is being written in the background is finished first)
+    if crate::tasks::running(cx) {
+        crate::tasks::when_idle(cx, restart_to_update);
+        return;
+    }
     crate::app::save_session_now(cx);
     std::thread::spawn(|| {
         let Some(um) = manager() else { return };
