@@ -285,9 +285,9 @@ a separate single-instance group.
   (`assets::app_icon_path` for the title bar's icon, in screen pixels; `assets::sized`). That icon stands
   in a place as wide as the close button (34 px), level with the tabs and in the middle between the
   window's edge and the first tab.
-  The gap above the tabs is 9 px, 2 px in the compact window. While the menu bar is off, the one under
-  them is as big (the title bar is then 46 px tall instead of 40, 32 instead of 33 in the compact
-  window): `workspace::tab_strip`.
+  The gap above the tabs is 10 px, 3 px in the compact window. While the menu bar is off, the one under
+  them is 1 px less, as big with the divider under it (the title bar is then 47 px tall instead of 41,
+  33 instead of 34 in the compact window): `workspace::tab_strip`.
   A line in the dividers' colour, as the status bar's, stands between the document and the bar above it
   (the menu bar, or the tabs while that is off). Its pixel is the document's, so the bars' heights and
   the gaps around the tabs stay as they are (`Workspace::render`; the owner's choice, December 2026).
