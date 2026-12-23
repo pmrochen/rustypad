@@ -77,6 +77,8 @@ impl Writer {
             let from = font.and_then(|f| self.named(&f, face)).unwrap_or(Origin::Own);
             match (out.last_mut(), &from) {
                 (Some((r, Origin::Own)), Origin::Own) | (Some((r, Origin::Emoji)), Origin::Emoji) => r.end = end,
+                // (DirectWrite may name one font piece by piece)
+                (Some((r, Origin::Other(a))), Origin::Other(b)) if same_font(a, b) => r.end = end,
                 _ => out.push((at..end, from)),
             }
             at = end;
@@ -177,6 +179,11 @@ impl Writer {
             target.EndDraw(None, None)
         }
     }
+}
+
+/// Whether two names are of one font (whatever its height).
+pub fn same_font(a: &LOGFONTW, b: &LOGFONTW) -> bool {
+    a.lfFaceName == b.lfFaceName && a.lfWeight == b.lfWeight && a.lfItalic == b.lfItalic
 }
 
 fn style(face: &Face) -> DWRITE_FONT_STYLE {
@@ -310,7 +317,16 @@ mod tests {
         assert_eq!(fonts.last().unwrap().0.end, units.len());
         // one font for the whole of a Chinese sentence
         let units: Vec<u16> = "这样检查汉字标点们换显".encode_utf16().collect();
-        assert_eq!(w.fonts(&units, &face()).len(), 1);
+        let fonts: Vec<String> = w
+            .fonts(&units, &face())
+            .iter()
+            .map(|(r, f)| match f {
+                Origin::Own => format!("{r:?} own"),
+                Origin::Emoji => format!("{r:?} emoji"),
+                Origin::Other(lf) => format!("{r:?} {} {}", String::from_utf16_lossy(&lf.lfFaceName), lf.lfWeight).replace('\0', ""),
+            })
+            .collect();
+        assert_eq!(fonts.len(), 1, "{fonts:?}");
     }
 
     #[test]

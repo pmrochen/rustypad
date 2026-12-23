@@ -205,7 +205,7 @@ mod imp {
 
     use rp_core::print::{Color, Picture, Rect, Text};
 
-    use super::dwrite::{Origin, Writer};
+    use super::dwrite::{Origin, Writer, same_font};
     use super::*;
     use crate::wide;
 
@@ -594,10 +594,6 @@ mod imp {
             });
             unsafe { SelectObject(self.dc, font.into()) };
         }
-    }
-
-    fn same_font(a: &LOGFONTW, b: &LOGFONTW) -> bool {
-        a.lfFaceName == b.lfFaceName && a.lfWeight == b.lfWeight && a.lfItalic == b.lfItalic
     }
 
     fn right_to_left(c: char) -> bool {
