@@ -7,10 +7,10 @@ use rp_core::settings::{BackdropPref, ThemePref};
 
 pub const RADIUS: Pixels = px(8.);
 pub const RADIUS_SM: Pixels = px(6.);
-/// Height of the title bar that holds the tabs. rustyfiles has 40, and 32 in the compact window; the
-/// 1 px more here makes the gap above the tabs 2 px.
-pub const TITLEBAR_H: f32 = 40.;
-pub const TITLEBAR_H_COMPACT: f32 = 33.;
+/// Height of the title bar that holds the tabs. rustyfiles has 40, and 32 in the compact window; what
+/// is more here makes the gap above the tabs 10 px, and 3 px in the compact window.
+pub const TITLEBAR_H: f32 = 41.;
+pub const TITLEBAR_H_COMPACT: f32 = 34.;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {

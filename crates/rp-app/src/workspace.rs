@@ -86,22 +86,26 @@ const TAB_H: f32 = 28.;
 const TAB_GAP: f32 = 2.;
 /// The line gpui-component's title bar keeps under itself (transparent here; none without the menu bar).
 const TITLEBAR_LINE: f32 = 1.;
-/// The app's icon in the title bar's corner has a place as wide as the close button in the other
-/// corner (gpui-component's window buttons are as wide as its title bar is tall, 34 px). The first
-/// tab starts `TABS_PAD` after it, and the icon is in the middle between the window's edge and that
-/// tab. While the menu bar is off, the menu button is there instead.
+/// The line between the document and the bar above it, drawn on the document's side.
+const DIVIDER: f32 = 1.;
+/// In the title bar's corner is the menu button (a square as tall as a tab), or the app's icon in the
+/// same position while the menu bar is on, with `LEAD_GAP` free on each side: up to the window's edge
+/// and up to the first tab. The tabs' own row starts `TABS_PAD` before its first tab, so the corner's
+/// place is that much narrower.
 const APP_ICON_SIZE: f32 = 18.;
-const TITLEBAR_LEAD: f32 = WINDOW_BUTTON_W;
-const WINDOW_BUTTON_W: f32 = 34.;
+const LEAD_GAP: f32 = 9.;
+const TITLEBAR_LEAD: f32 = TAB_H + 2. * LEAD_GAP - TABS_PAD;
 const TABS_PAD: f32 = 4.;
 /// How far right of its picture's middle the logo's sheet has to go to be in the middle itself: in
 /// the 1024 px file it spans 72 to 864.
 const APP_ICON_SHIFT: f32 = (512. - (72. + 864.) / 2.) / 1024.;
-/// Room the window buttons (minimise, maximise, close) need: Windows draws its own three over
-/// the bar's right end.
-const CAPTION_BUTTONS_W: f32 = 150.;
-/// gpui-component's window buttons on Linux, each as wide as its title bar (34 px). The desktop's
-/// button layout decides how many there are and on which side, so the room for all three is kept.
+/// Each of the window buttons (minimise, maximise, close) that gpui-component's title bar draws.
+const WINDOW_BUTTON_W: f32 = 45.;
+/// Room for the three on Windows, and beside them some of the bar to drag the window by when the
+/// tabs fill the rest.
+const CAPTION_BUTTONS_W: f32 = 3. * WINDOW_BUTTON_W + 48.;
+/// The same on Linux. The desktop's button layout decides how many there are and on which side, so
+/// the room for all three is kept.
 const LINUX_CAPTION_BUTTONS_W: f32 = 3. * WINDOW_BUTTON_W + 8.;
 
 /// The app icon's size in screen pixels: whole, and odd or even as a tab's height is, so that it
@@ -112,16 +116,19 @@ fn app_icon_pixels(scale: f32) -> u32 {
 }
 
 /// The title bar's height and the gap under its tabs. With the menu bar under them the tabs hang near
-/// the bar's bottom, 9 px from the window's edge, or 2 px in the compact window. Without it the editor
-/// starts there, so the gap under the tabs is made the one above them, and the tabs stay in place. In
-/// whole screen pixels, so that both gaps are the same at any scale.
+/// the bar's bottom, 10 px from the window's edge, or 3 px in the compact window. Without it the editor
+/// starts there, with the divider's 1 px on top, so the gap under the tabs is made 1 px less than the
+/// one above them (with the divider they are even), and the tabs stay in place. In whole screen pixels,
+/// so that this looks the same at any scale.
 fn tab_strip(compact: bool, menu_bar: bool, scale: f32) -> (f32, f32) {
     let h = if compact { theme::TITLEBAR_H_COMPACT } else { theme::TITLEBAR_H };
     if menu_bar {
         return (h, TAB_GAP);
     }
-    let above = ((h - TITLEBAR_LINE - TAB_GAP - TAB_H) * scale).round() / scale;
-    (TAB_H + 2. * above, above)
+    let whole = |v: f32| (v * scale).round() / scale;
+    let above = h - TITLEBAR_LINE - TAB_GAP - TAB_H;
+    let below = whole(above - DIVIDER);
+    (whole(above) + TAB_H + below, below)
 }
 
 /// The window's width inside its frame, less the room its caption buttons need. On Linux the window
@@ -1391,6 +1398,7 @@ impl Workspace {
         TitleBar::new()
             .when(!cfg!(target_os = "macos"), |b| b.pl_0())
             .h(px(h))
+            .window_control_width(px(WINDOW_BUTTON_W))
             .bg(p.titlebar_bg)
             .border_color(gpui_kit::transparent_black())
             .when(!s.menu_bar, |b| b.border_b_0())
@@ -1730,7 +1738,7 @@ impl Render for Workspace {
                     .w_full()
                     // the status bar's line, between the document and the bar above it (the menu bar, or
                     // the tabs while that is off); it takes its pixel from the document, not from the bars
-                    .when(on_doc, |d| d.border_t_1().border_color(p.divider))
+                    .when(on_doc, |d| d.border_t(px(DIVIDER)).border_color(p.divider))
                     .child(body),
             )
             .when(s.status_bar && on_doc, |d| d.child(crate::status_bar::render(&p, self, cx)))
@@ -1789,18 +1797,23 @@ mod tests {
     use super::{Batch, TAB_H, tab_strip};
 
     #[test]
-    fn without_the_menu_bar_the_gaps_around_the_tabs_are_equal() {
+    fn without_the_menu_bar_the_gap_under_the_tabs_leaves_room_for_the_divider() {
         for scale in [1., 1.25, 1.5, 1.75, 2.] {
-            for (compact, above) in [(false, 9.), (true, 2.)] {
+            for (compact, gap) in [(false, 10.), (true, 3.)] {
                 let (h, below) = tab_strip(compact, false, scale);
-                assert!((h - TAB_H - 2. * below).abs() < 0.01, "{scale}");
-                assert!((below - above).abs() <= 0.5 / scale + 0.01, "{scale}");
+                let above = h - TAB_H - below;
+                assert!((above - gap).abs() <= 0.5 / scale + 0.01, "{scale}");
+                assert!((below - (gap - 1.)).abs() <= 0.5 / scale + 0.01, "{scale}");
                 // (whole screen pixels)
-                assert!((below * scale - (below * scale).round()).abs() < 0.01, "{scale}");
+                for v in [above, below] {
+                    assert!((v * scale - (v * scale).round()).abs() < 0.01, "{scale}");
+                }
             }
         }
-        assert_eq!(tab_strip(false, true, 1.5), (40., 2.));
-        assert_eq!(tab_strip(true, true, 1.), (33., 2.));
+        assert_eq!(tab_strip(false, false, 1.), (47., 9.));
+        assert_eq!(tab_strip(true, false, 1.), (33., 2.));
+        assert_eq!(tab_strip(false, true, 1.5), (41., 2.));
+        assert_eq!(tab_strip(true, true, 1.), (34., 2.));
     }
 
     /// Opens files 1, 2, 3… asked for in that order into `tabs` (0: an empty untitled tab), arriving

@@ -283,11 +283,13 @@ a separate single-instance group.
   An SVG shown in colour with `img(…)` is drawn by GPUI at twice the file's own size and then shrunk
   without averaging, so a large file shown small is jagged: give it the size it is shown at
   (`assets::app_icon_path` for the title bar's icon, in screen pixels; `assets::sized`). That icon stands
-  in a place as wide as the close button (34 px), level with the tabs and in the middle between the
-  window's edge and the first tab.
-  The gap above the tabs is 9 px, 2 px in the compact window. While the menu bar is off, the one under
-  them is as big (the title bar is then 46 px tall instead of 40, 32 instead of 33 in the compact
-  window): `workspace::tab_strip`.
+  where the menu button is while the menu bar is off, level with the tabs and in the middle between the
+  window's edge and the first tab; the menu button (28 px) has 9 px free on its left and right.
+  The minimise, maximise and close buttons are 45 px wide (`workspace::WINDOW_BUTTON_W`, with an option
+  added to `vendor/gpui-component`; its own are 34).
+  The gap above the tabs is 10 px, 3 px in the compact window. While the menu bar is off, the one under
+  them is 1 px less, as big with the divider under it (the title bar is then 47 px tall instead of 41,
+  33 instead of 34 in the compact window): `workspace::tab_strip`.
   A line in the dividers' colour, as the status bar's, stands between the document and the bar above it
   (the menu bar, or the tabs while that is off). Its pixel is the document's, so the bars' heights and
   the gaps around the tabs stay as they are (`Workspace::render`; the owner's choice, December 2026).
@@ -477,6 +479,8 @@ release build and a start-up check (PORTING.md).
     resolved to itself now counts as installed without that lookup. Start-up until the window is on
     screen (release builds, a new profile, median of 15): 278 ms with gpui-kit 0.11, 312 ms with 1.0,
     235 ms with the change.
+    A third, in `src/title_bar.rs` (December 2026): `TitleBar::window_control_width`, for the 45 px wide
+    window buttons; without the copy rustypad would draw the three itself (`window_controls(false)`).
     Dropping the copy for the highlighter alone brings the 71 ms back unless gpui-kit has fixed the
     check too; in rustypad's own highlighter route (below) keep this change or get it upstream first.
 - Testing the UI on Windows from a script: when the desktop is locked, SendInput and screen capture
