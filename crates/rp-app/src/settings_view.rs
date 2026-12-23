@@ -911,40 +911,9 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
     v.push(card!(
         p,
         L::Minimize2,
-        t!("Compact window"),
+        t!("Compact tab strip"),
         Some(t!("The tab strip gets thinner. Icons and text stay the same size.")),
         sw("compact", p, s.compact_window, |s, v| s.compact_window = v),
-    ));
-    v.push(card!(
-        p,
-        L::Rows3,
-        t!("Compact menus"),
-        Some(t!(
-            "The menu bar, its buttons and the menus get smaller, with less space around their items. Text and icons stay the same size."
-        )),
-        // (the large buttons on top of the right-click menu go off with it: they are not made for the compact rows)
-        sw("compact-menus", p, s.compact_menus, |s, v| {
-            s.compact_menus = v;
-            if v {
-                s.large_context_menu_buttons = false;
-            }
-        }),
-    ));
-    // (off and grayed out while the menus are compact, which says why under the line)
-    let compact = s.compact_menus;
-    v.push(card_with_notes!(
-        p,
-        L::MouseRight,
-        t!("Large icon buttons in the context menu"),
-        Some(t!(
-            "Each button at the top of the right-click menu shows its name under its icon, and Undo and Redo move to a row of their own."
-        )),
-        if compact {
-            switch_disabled("large-menu-buttons", p, false)
-        } else {
-            sw("large-menu-buttons", p, s.large_context_menu_buttons, |s, v| s.large_context_menu_buttons = v)
-        },
-        if compact { vec![t!("Not available while Compact menus is on.").to_string()] } else { Vec::new() },
     ));
     v.push(card!(
         p,
@@ -987,6 +956,37 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
         .collect();
     let why = (!bar).then(|| t!("Not available while Menu bar is off."));
     v.push(expander!("toolbar-buttons", p, L::PanelTop, t!("Toolbar buttons"), why, None, buttons, cx));
+    v.push(card!(
+        p,
+        L::Rows3,
+        t!("Compact menus"),
+        Some(t!(
+            "The menu bar, its buttons and the menus get smaller, with less space around their items. Text and icons stay the same size."
+        )),
+        // (the large buttons on top of the right-click menu go off with it: they are not made for the compact rows)
+        sw("compact-menus", p, s.compact_menus, |s, v| {
+            s.compact_menus = v;
+            if v {
+                s.large_context_menu_buttons = false;
+            }
+        }),
+    ));
+    // (off and grayed out while the menus are compact, which says why under the line)
+    let compact = s.compact_menus;
+    v.push(card_with_notes!(
+        p,
+        L::MouseRight,
+        t!("Large icon buttons in the context menu"),
+        Some(t!(
+            "Each button at the top of the right-click menu shows its name under its icon, and Undo and Redo move to a row of their own."
+        )),
+        if compact {
+            switch_disabled("large-menu-buttons", p, false)
+        } else {
+            sw("large-menu-buttons", p, s.large_context_menu_buttons, |s, v| s.large_context_menu_buttons = v)
+        },
+        if compact { vec![t!("Not available while Compact menus is on.").to_string()] } else { Vec::new() },
+    ));
     v.push(card!(
         p,
         L::PanelBottom,

@@ -28,8 +28,9 @@ Notepad and like rustyfiles**.
   the cloud sandbox; GitHub raw is).
 - UI, layout, code and workflow: rustyfiles. Options that exist in both apps must look the same
   (icon, title, description wording, control): language, startup, theme, background material,
-  accent colour, tabs as wide as their names, animations, compact window, keyboard shortcuts,
-  start with Windows, run in background, updates, beta versions, export/import/edit settings, About.
+  accent colour, tabs as wide as their names, animations, compact tab strip
+  (rustyfiles calls it Compact window), keyboard shortcuts, start with Windows, run in background,
+  updates, beta versions, export/import/edit settings, About.
   rustyfiles' source strings are Turkish; its English is in `crates/rf-app/src/i18n_en.rs`.
 
 ## Decisions made with the owner (keep them unless asked)
@@ -115,7 +116,7 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       (at its far right: the dictionary's tag, "en-US", with the red wavy underline of misspelled
                       words while spell checking is on; shown once the dictionaries are read in the background, `loaded_languages`)
   src/menu_metrics.rs the menus' and the menu bar's sizes in one place: `LARGE` (rustyfiles' sizes) and
-                      `COMPACT` (Appearance › Compact menus, `compact_menus`: bar 32 whatever Compact window,
+                      `COMPACT` (Appearance › Compact menus, `compact_menus`: bar 32 whatever Compact tab strip,
                       toolbar buttons 28 × 26, rows 26 with padding 8, separators 6 + 1 + 6, panel padding 6,
                       Obsidian's look), and `NAMED_BUTTONS` (the right-click menu's large buttons with names).
                       Change a size there, not in the drawing code. The buttons on top of the right-click
@@ -287,9 +288,9 @@ a separate single-instance group.
   window's edge and the first tab; the menu button (28 px) has 9 px free on its left and right.
   The minimise, maximise and close buttons are 45 px wide (`workspace::WINDOW_BUTTON_W`, with an option
   added to `vendor/gpui-component`; its own are 34).
-  The gap above the tabs is 10 px, 3 px in the compact window. While the menu bar is off, the one under
+  The gap above the tabs is 10 px, 3 px in the compact tab strip. While the menu bar is off, the one under
   them is 1 px less, as big with the divider under it (the title bar is then 47 px tall instead of 41,
-  33 instead of 34 in the compact window): `workspace::tab_strip`.
+  33 instead of 34 in the compact tab strip): `workspace::tab_strip`.
   A line in the dividers' colour, as the status bar's, stands between the document and the bar above it
   (the menu bar, or the tabs while that is off). Its pixel is the document's, so the bars' heights and
   the gaps around the tabs stay as they are (`Workspace::render`; the owner's choice, December 2026).

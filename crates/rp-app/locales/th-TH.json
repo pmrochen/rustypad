@@ -65,7 +65,7 @@
  "Columns per indent level.": "จำนวนคอลัมน์ต่อระดับการเยื้อง",
  "Command palette": "ชุดคำสั่ง",
  "Compact menus": "เมนูแบบกะทัดรัด",
- "Compact window": "หน้าต่างแบบกะทัดรัด",
+ "Compact tab strip": "แถบแท็บแบบกะทัดรัด",
  "Companion": "แอปคู่หู",
  "Continue where you left off": "ทำต่อจากที่ค้างไว้",
  "Convert case": "แปลงตัวพิมพ์",

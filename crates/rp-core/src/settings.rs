@@ -181,6 +181,8 @@ pub struct Settings {
     pub accent_color: String,
     pub tabs_fit_names: bool,
     pub animations: AnimPref,
+    /// "Compact tab strip" in Settings: a thinner tab strip. Called "Compact window" until December 2026;
+    /// the key in settings.toml stays, so that saved settings keep working.
     pub compact_window: bool,
     /// Smaller menus: the menu bar and its buttons, the menus' rows, padding and separators (the
     /// sizes are `rp-app`'s `menu_metrics`). Off on Windows, where the menus match rustyfiles', on
