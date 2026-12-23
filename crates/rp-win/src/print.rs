@@ -444,7 +444,24 @@ mod imp {
         Some([mm(oy, dy), mm(pw - ox - w, dx), mm(ph - oy - h, dy), mm(ox, dx)])
     }
 
+    /// Whether the job's file can be written. When it cannot (another program holds the old PDF open,
+    /// a read-only folder), the printer's driver gives no error: it asks for another file in a window
+    /// of its own, and the caller would then name the wrong file.
+    fn check_writable(path: &str) -> anyhow::Result<()> {
+        use std::fs::OpenOptions;
+        let result = match OpenOptions::new().write(true).open(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                OpenOptions::new().write(true).create_new(true).open(path).map(drop).and_then(|()| std::fs::remove_file(path))
+            }
+            other => other.map(drop),
+        };
+        result.map_err(|e| anyhow::anyhow!("{path}: {e}"))
+    }
+
     pub fn print(job: &Job, sheets: &[Vec<Text>]) -> anyhow::Result<bool> {
+        if let Some(path) = &job.output {
+            check_writable(path)?;
+        }
         let name = wide(&job.printer);
         let dm = job_devmode(&name, job).ok_or_else(|| anyhow::anyhow!("the printer {} is not available", job.printer))?;
         let driver_copies = unsafe { dm.ptr().as_ref().map_or(1, |d| d.Anonymous1.Anonymous1.dmCopies.max(1)) } as u16;

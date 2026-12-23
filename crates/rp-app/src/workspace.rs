@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName as L;
+use gpui_kit::component::notification::{Notification, NotificationType};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::{Icon, TitleBar, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -978,7 +979,7 @@ impl Workspace {
 
     pub fn error(&self, message: &str, window: &mut Window, cx: &mut App) {
         log::warn!("{message}");
-        window.push_notification(gpui_kit::component::notification::Notification::error(message.to_string()), cx);
+        notice(NotificationType::Error, message.to_string(), window, cx);
     }
 
     // ------------------------------------------------------------ editing commands
@@ -1563,6 +1564,27 @@ pub trait OnPress: StatefulInteractiveElement {
     }
 }
 impl<E: StatefulInteractiveElement> OnPress for E {}
+
+/// A short message in the window's corner that goes by itself (an error, a finished export). Its words
+/// are a live region, so that a screen reader says them when they appear: gpui-component's own message
+/// text is not in the accessibility tree.
+pub fn notice(kind: NotificationType, words: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
+    let words: SharedString = words.into();
+    let notice = Notification::new().with_type(kind).content(move |_, _, cx| {
+        div()
+            // (one id for each notice: several can be on show)
+            .id(("notice", cx.entity_id().as_u64()))
+            .role(Role::Label)
+            .aria_value(words.clone())
+            .a11y_synthetic_children(|b| b.parent_node().set_live(gpui_kit::accesskit::Live::Polite))
+            // (as gpui-component draws a message)
+            .text_sm()
+            .line_height(rems(1.25))
+            .child(words.clone())
+            .into_any_element()
+    });
+    window.push_notification(notice, cx);
+}
 
 /// The user's Documents folder (where Save As and printing to a file start).
 pub fn documents_dir() -> Option<PathBuf> {

@@ -25,7 +25,8 @@ use std::time::Duration;
 use futures::channel::oneshot;
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Icon, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::notification::NotificationType;
+use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rp_core::print::{self as layout, Duplex, Margins, Measure, PageSet, Paper, PrintPrefs, Setup, Source, Text};
@@ -35,7 +36,7 @@ use crate::ctx_menu::{self, ContextMenu, Item};
 use crate::document::Document;
 use crate::t;
 use crate::theme::{self, Palette};
-use crate::workspace::{OnPress as _, Workspace, a11y_listener};
+use crate::workspace::{OnPress as _, Workspace, a11y_listener, notice};
 
 /// rustyfiles' dialog veil: how much the window under a dialog is dimmed.
 const VEIL: f32 = 0.35;
@@ -126,7 +127,7 @@ pub fn export_pdf(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Work
             Ok(Some(path)) => {
                 let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 let msg = crate::i18n::tf("Exported to {file}", &[("file", &name)]);
-                window.push_notification(gpui_kit::component::notification::Notification::success(msg), cx);
+                notice(NotificationType::Success, msg, window, cx);
             }
             Ok(None) => {}
             Err(e) => ws.error(&crate::i18n::tf("Couldn't export: {error}", &[("error", &e.to_string())]), window, cx),
@@ -576,7 +577,7 @@ impl PrintDialog {
                 let msg = crate::i18n::tf("Couldn't print: {error}", &[("error", &e.to_string())]);
                 log::warn!("{msg}");
                 let _ = handle.update(cx, |_, window, cx| {
-                    window.push_notification(gpui_kit::component::notification::Notification::error(msg), cx);
+                    notice(NotificationType::Error, msg, window, cx);
                 });
             }
         })

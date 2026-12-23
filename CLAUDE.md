@@ -107,7 +107,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/find_bar.rs     find/replace bar (match case, whole word, regex), match highlights
   src/print_dialog.rs the Print dialog (Ctrl+P), Firefox's layout in rustyfiles' look: preview left,
                       options right, the window dimmed (0.35, as rustyfiles' prompts); printers that save
-                      a file (PDF, XPS, and Linux's "Save to PDF") get the app's own save prompt, then print
+                      a file (PDF, XPS, and Linux's "Save to PDF"; on Windows the file is first tried for writing,
+                      as the driver asks for another one in its own window instead of failing) get the app's own save prompt, then print
                       in the background. File › Export › PDF Document (`export_pdf`, the command `ExportPdf`,
                       no default key) makes the same pages with a `PrintDialog` that is never shown, on
                       `rp_win::print::pdf_printer` (Microsoft Print to PDF on Windows, "Save to PDF" on
@@ -314,7 +315,8 @@ a separate single-instance group.
   `Decrement` / `SetValue` (`workspace::a11y_number`), a disabled one
   through `a11y_synthetic_children(|b| b.parent_node().set_disabled())`. A `Role::Label`'s words are
   its value (`aria_value`), not its label. Text that changes and should be heard (the find bar's
-  count, warnings) is a live region (`set_live(Live::Polite)` the same way). In Settings a control is
+  count, warnings) is a live region (`set_live(Live::Polite)` the same way); a message in the window's
+  corner goes through `workspace::notice`, which is one. In Settings a control is
   named by its card: build cards with `card!` / `card_with_notes!` / `expander!` / `sub_row!`, or
   `named(title, desc, || control)` for a control made earlier.
 
