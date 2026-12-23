@@ -7,6 +7,7 @@
 //! the light theme's colours, as the paper is white. [`build`] and the layout may take a while (a
 //! large text, large pictures) and need no window, so the dialog runs them in the background.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -93,7 +94,7 @@ impl Content {
                 let prepared = rp_core::markdown::prepare(&self.text);
                 let extensions = if prepared.titles.is_empty() { preview::ALERTS.clone() } else { preview::extensions(&prepared.titles) };
                 let nodes = parse_markdown(&prepared.text, Arc::new(extensions)).map_err(|e| e.to_string())?;
-                let blocks = Markdown { content: self, prepared: &prepared }.blocks(&nodes);
+                let blocks = Markdown::new(self, &prepared).blocks(&nodes);
                 if blocks.is_empty() {
                     return Err(t!("Nothing to show.").into());
                 }
@@ -146,6 +147,19 @@ fn on_paper(c: Hsla) -> Color {
 struct Markdown<'a> {
     content: &'a Content,
     prepared: &'a Prepared,
+    /// The pictures read so far, by address, and the alerts' icons: a document may show one many
+    /// times, and each is large.
+    pictures: RefCell<HashMap<String, Option<Shot>>>,
+    icons: RefCell<HashMap<&'static str, Option<Arc<Picture>>>>,
+}
+
+/// A picture and its size in the preview.
+type Shot = (Arc<Picture>, (f32, f32));
+
+impl<'a> Markdown<'a> {
+    fn new(content: &'a Content, prepared: &'a Prepared) -> Self {
+        Self { content, prepared, pictures: RefCell::default(), icons: RefCell::default() }
+    }
 }
 
 impl Markdown<'_> {
@@ -224,7 +238,7 @@ impl Markdown<'_> {
         let &(marker, icon, light, _) = preview::ALERT_KINDS.iter().find(|k| k.0 == kind).unwrap_or(&preview::ALERT_KINDS[0]);
         Kind::Alert {
             color: Color((light >> 16) as u8, (light >> 8) as u8, light as u8),
-            icon: self.icon(icon, light),
+            icon: self.icons.borrow_mut().entry(marker).or_insert_with(|| self.icon(icon, light)).clone(),
             title: own.and_then(|t| t.title.clone()).unwrap_or_else(|| preview::alert_title(marker).to_string()),
             // (an alert of a title only holds an invisible line)
             blocks: if own.is_some_and(|t| !t.body) { Vec::new() } else { self.blocks(children) },
@@ -241,14 +255,21 @@ impl Markdown<'_> {
         let mut out = Vec::new();
         for n in p.children() {
             if let Some(image) = n.as_image() {
-                let (picture, size) = self.picture(image.url.as_ref()).unzip();
+                let url: &str = image.url.as_ref();
+                let known = self.pictures.borrow().get(url).cloned();
+                let picture = known.unwrap_or_else(|| {
+                    let read = self.picture(url).map(|(p, size)| (Arc::new(p), size));
+                    self.pictures.borrow_mut().insert(url.to_string(), read.clone());
+                    read
+                });
+                let (picture, size) = picture.unzip();
                 let length = |l: DefiniteLength| match l {
                     DefiniteLength::Absolute(AbsoluteLength::Pixels(p)) => Length::Px(p.into()),
                     DefiniteLength::Absolute(AbsoluteLength::Rems(r)) => Length::Px(r.0 * 16.),
                     DefiniteLength::Fraction(f) => Length::Part(f),
                 };
                 out.push(Span::Image(rich::Image {
-                    picture: picture.map(Arc::new),
+                    picture,
                     alt: image.alt.as_ref().map(|a| a.to_string()).unwrap_or_default(),
                     size: size.unwrap_or_default(),
                     width: image.width.map(length),
