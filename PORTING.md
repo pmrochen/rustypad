@@ -95,6 +95,15 @@ the settings portal, live switches.
   with gpui-component's buttons in the desktop's button layout and its resize edges and shadow
   (`window_border`, in gpui-component's Root). GPUI falls back to the window manager's title bar on
   X11 without a compositor; then `workspace::title_strip_w` keeps no room for buttons.
+- The window's own menu (`Workspace::show_window_menu`: a press on the app's icon, and Alt+Space) is
+  the window manager's, asked for with GPUI's `Window::show_window_menu`: `_GTK_SHOW_WINDOW_MENU` on
+  X11, `xdg_toplevel.show_window_menu` on Wayland, where the place is counted from the window without
+  its shadow. Desktops that use Alt+Space themselves (XFCE and GNOME for this same menu, KDE often for
+  KRunner) never pass it on; elsewhere rustypad gets it. Checked on x86_64 (December 2026): XFCE's
+  window manager (X11), which has the key itself (rustypad's own command was tried there with other
+  keys and from the command palette), and KWin 5.27 (Wayland), both with the menu bar on and off.
+  labwc 0.7.1 shows no menu for the request, neither for the right click on the title bar that GPUI's
+  title bar has. Not checked on GNOME.
 - The X11 icon is `assets/rustypad.png` (`WindowOptions::icon`). Wayland takes it from the .desktop
   file of app id `rustypad` (phase 2), so a copy that writes no entry (a debug build without
   `RUSTYPAD_DESKTOP_ENTRY=1`) shows a generic icon there.
@@ -106,7 +115,8 @@ the settings portal, live switches.
 - Hidden on Linux until ported: Autocorrect (see "Spell checking", below), window and menu
   materials (Mica, Mica Alt, Acrylic; Linux has no common equivalent), and the Notepad redirect
   (Windows only). Print and spelling were hidden too until they were ported (see "Printing" and
-  "Spell checking"); Print is hidden on macOS (`keymap::NOT_ON_MACOS`, `rp_win::print::AVAILABLE`).
+  "Spell checking"); Print is hidden on macOS (`keymap::NOT_ON_MACOS`, `rp_win::print::AVAILABLE`), and so is Show window
+  menu, as windows have no such menu there.
 - Menus are drawn inside the window (the popup-window menus are Windows only,
   `ctx_menu::popup_menus`), so a long menu in a small window scrolls instead of reaching past the
   window's edge.

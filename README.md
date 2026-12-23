@@ -13,8 +13,9 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
 
 - **Notepad, modernised**: tabs in the title bar, File / Edit / View menus behind a
   menu button or on a menu bar with a toolbar (Settings › Appearance › Menu bar), the system's window
-  menu (Restore, Move, Size…) on the app's icon and Alt+Space, status bar with position, characters, zoom, line ending and encoding; light and dark themes following Windows;
-  Mica, Mica Alt, Acrylic or solid window material; accent colour.
+  menu (Restore, Move, Size…) on the app's icon and with Alt+Space, status bar with position,
+  characters, zoom, line ending and encoding; light and dark themes following Windows; Mica, Mica
+  Alt, Acrylic or solid window material; accent colour.
 - **Never lose text**: the open tabs and their unsaved text come back after a restart or a crash
   (as in Notepad), plus **Auto Save** like VS Code (after a delay, on focus change, on window change).
 - **Syntax highlighting** for 150+ languages (syntect with bat's grammars), detected from the file

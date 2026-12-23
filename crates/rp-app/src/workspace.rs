@@ -1199,8 +1199,14 @@ impl Workspace {
         crate::menus::set_menu(self, None, window, cx);
         let corner = self.corner.get();
         if !cfg!(windows) {
-            // the window manager draws it, at the place asked for
-            window.show_window_menu(corner.bottom_left());
+            // The window manager draws it, at the place asked for. Wayland counts that place from the
+            // window without its shadow, X11 (as GPUI) with it.
+            let mut at = corner.bottom_left();
+            if rp_win::window_menu::is_wayland(window) {
+                let shadow = gpui_kit::component::window_paddings(window);
+                at -= point(shadow.left, shadow.top);
+            }
+            window.show_window_menu(at);
             return;
         }
         // (a full-screen window has none in Windows)
@@ -1217,9 +1223,8 @@ impl Workspace {
             right: screen(corner.right()),
             bottom: screen(corner.bottom()),
         };
-        let rtl = crate::i18n::rtl();
         // In a task: the app's messages run while the menu is open, so nothing may be borrowed then.
-        cx.spawn(async move |_, _| rp_win::window_menu::show_under_icon(hwnd, icon, rtl)).detach();
+        cx.spawn(async move |_, _| rp_win::window_menu::show_under_icon(hwnd, icon)).detach();
     }
 
     /// Shift+F10 or the context-menu key: the editor's right-click menu, at the caret. Only while the
