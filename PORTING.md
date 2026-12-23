@@ -104,6 +104,11 @@ the settings portal, live switches.
   keys and from the command palette), and KWin 5.27 (Wayland), both with the menu bar on and off.
   labwc 0.7.1 shows no menu for the request, neither for the right click on the title bar that GPUI's
   title bar has. Not checked on GNOME.
+  A double-click on the icon closes the window. Once its menu is open the window manager takes every
+  press, so the icon's menu waits 250 ms for the second one (`workspace::ICON_MENU_DELAY`). The title
+  bar's close button goes through `Workspace::close_window` as well (`TitleBar::on_close_window`): up
+  to 0.8.1 it removed the window without asking about unsaved text. The tabs' right-click menu keeps the
+  press from the title bar, which put the window manager's menu over it. Checked with the same two.
 - The X11 icon is `assets/rustypad.png` (`WindowOptions::icon`). Wayland takes it from the .desktop
   file of app id `rustypad` (phase 2), so a copy that writes no entry (a debug build without
   `RUSTYPAD_DESKTOP_ENTRY=1`) shows a generic icon there.

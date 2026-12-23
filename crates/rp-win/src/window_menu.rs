@@ -14,17 +14,28 @@ pub struct IconRect {
     pub bottom: i32,
 }
 
-/// Opens the window's menu (`hwnd`: its Win32 handle) under the app's icon (or the menu button
-/// in its place) and does what is chosen in it. `keyboard`: opened with Alt+Space, so its first item is
-/// highlighted, as Windows does.
+/// What opened a window's menu, which decides its place and what the next press does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenedBy {
+    /// A press on the app's icon: under the icon. A second press there closes the menu, and the window
+    /// too when the two make a double-click, as in Windows' own title bars.
+    Icon,
+    /// Alt+Space: under the icon's place, the first item highlighted, as Windows does.
+    Keys,
+    /// A right-click on the title bar: at the pointer, in the window's client area (screen pixels).
+    Pointer { x: i32, y: i32 },
+}
+
+/// Opens the window's menu (`hwnd`: its Win32 handle; `icon`: the place of the app's icon, or of the
+/// menu button there) and does what is chosen in it.
 ///
 /// It returns once the menu has closed, and Windows runs the app's messages meanwhile: call it with
 /// nothing of the app borrowed (GPUI would panic), from a task and not from an event handler.
-pub fn show_under_icon(hwnd: isize, icon: IconRect, keyboard: bool) {
+pub fn show(hwnd: isize, icon: IconRect, by: OpenedBy) {
     #[cfg(windows)]
-    imp::show_under_icon(hwnd, icon, keyboard);
+    imp::show(hwnd, icon, by);
     #[cfg(not(windows))]
-    let _ = (hwnd, icon, keyboard);
+    let _ = (hwnd, icon, by);
 }
 
 /// Whether a window is a Wayland one, where the place of its menu is counted from the window without
@@ -35,22 +46,24 @@ pub fn is_wayland(window: &impl raw_window_handle::HasWindowHandle) -> bool {
 
 #[cfg(windows)]
 mod imp {
-    use super::IconRect;
+    use super::{IconRect, OpenedBy};
     use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{ClientToScreen, PtInRect};
-    use windows::Win32::UI::Input::KeyboardAndMouse::VK_DOWN;
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, VK_DOWN};
     use windows::Win32::UI::WindowsAndMessaging::{
         EnableMenuItem, GWL_STYLE, GetSystemMenu, GetWindowLongW, HMENU, IsIconic, IsZoomed, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, MSG,
         PM_NOREMOVE, PM_REMOVE, PeekMessageW, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE,
-        SetMenuDefaultItem, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenu, WINDOW_STYLE, WM_KEYDOWN, WM_LBUTTONDBLCLK,
-        WM_LBUTTONDOWN, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_SYSCOMMAND, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME,
+        SetMenuDefaultItem, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TPM_TOPALIGN, TrackPopupMenu, WINDOW_STYLE, WM_KEYDOWN,
+        WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_SYSCOMMAND, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
+        WS_THICKFRAME,
     };
 
     fn window(hwnd: isize) -> HWND {
         HWND(hwnd as *mut core::ffi::c_void)
     }
 
-    pub(super) fn show_under_icon(hwnd: isize, icon: IconRect, keyboard: bool) {
+    pub(super) fn show(hwnd: isize, icon: IconRect, by: OpenedBy) {
         let hwnd = window(hwnd);
         crate::system::allow_dark_menus();
         unsafe {
@@ -62,19 +75,31 @@ mod imp {
             let (mut from, mut to) = (POINT { x: icon.left, y: icon.top }, POINT { x: icon.right, y: icon.bottom });
             let _ = ClientToScreen(hwnd, &mut from);
             let _ = ClientToScreen(hwnd, &mut to);
-            if keyboard {
+            let mut at = POINT { x: from.x, y: to.y };
+            if let OpenedBy::Pointer { x, y } = by {
+                at = POINT { x, y };
+                let _ = ClientToScreen(hwnd, &mut at);
+            }
+            if by == OpenedBy::Keys {
                 // Highlights the first item once the menu is open. (Not `SC_KEYMENU`, which Windows itself
                 // sends for Alt+Space: after it an Escape closes the menu but leaves the window in
                 // Windows' menu mode, and the next key typed is lost.)
                 let _ = PostMessageW(Some(hwnd), WM_KEYDOWN, WPARAM(VK_DOWN.0 as usize), LPARAM(0x0150_0001));
             }
-            let chosen = TrackPopupMenu(menu, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD, from.x, to.y, None, hwnd, None);
+            let opened = GetTickCount();
+            // (the right button chooses in it too, as in Windows' own)
+            let flags = TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD | TPM_RIGHTBUTTON;
+            let chosen = TrackPopupMenu(menu, flags, at.x, at.y, None, hwnd, None);
             if chosen.0 != 0 {
                 let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(chosen.0 as usize), LPARAM(0));
                 return;
             }
+            if matches!(by, OpenedBy::Pointer { .. }) {
+                return;
+            }
             // The press that closes the menu goes on to what is under it. On the icon it would open the
-            // menu again: there it only closes it.
+            // menu again: there it only closes it. As the second press of a double-click it closes the
+            // window; the app cannot see that one itself, since the first press opened the menu.
             let place = RECT { left: from.x, top: from.y, right: to.x, bottom: to.y };
             for (first, last) in [(WM_NCLBUTTONDOWN, WM_NCLBUTTONDBLCLK), (WM_LBUTTONDOWN, WM_LBUTTONDBLCLK)] {
                 let mut msg = MSG::default();
@@ -83,6 +108,11 @@ mod imp {
                     && PtInRect(&place, msg.pt).as_bool()
                 {
                     let _ = PeekMessageW(&mut msg, Some(hwnd), msg.message, msg.message, PM_REMOVE);
+                    let since = msg.time.wrapping_sub(opened) as i32;
+                    if by == OpenedBy::Icon && since <= GetDoubleClickTime() as i32 {
+                        let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
+                    }
+                    return;
                 }
             }
         }

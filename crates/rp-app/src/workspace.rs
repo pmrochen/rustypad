@@ -23,6 +23,17 @@ use crate::document::{self, DocEvent, Document};
 use crate::t;
 use crate::theme::{self, Palette};
 
+/// What opens the window's own menu, which decides where it goes.
+#[derive(Clone, Copy, PartialEq)]
+enum WindowMenuBy {
+    /// A press on the app's icon, or a screen reader's: under the icon.
+    Icon,
+    /// Alt+Space: under the icon's place, whatever is there.
+    Keys,
+    /// A right-click on the title bar, at this place in the window.
+    Pointer(Point<Pixels>),
+}
+
 pub enum TabKind {
     Doc(Entity<Document>),
     Settings,
@@ -99,6 +110,9 @@ const TABS_PAD: f32 = 4.;
 /// How far right of its picture's middle the logo's sheet has to go to be in the middle itself: in
 /// the 1024 px file it spans 72 to 864.
 const APP_ICON_SHIFT: f32 = (512. - (72. + 864.) / 2.) / 1024.;
+/// Elsewhere than on Windows the window's own menu opens this long after a press on the app's icon,
+/// unless a second press makes it a double-click: most come sooner, and the wait is hardly seen.
+const ICON_MENU_DELAY: Duration = Duration::from_millis(250);
 /// Each of the window buttons (minimise, maximise, close) that gpui-component's title bar draws.
 const WINDOW_BUTTON_W: f32 = 45.;
 /// Room for the three on Windows, and beside them some of the bar to drag the window by when the
@@ -178,6 +192,8 @@ pub struct Workspace {
     /// Where the title bar's corner is, with the app's icon or the menu button: the window's own menu
     /// drops from under it.
     corner: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
+    /// The window's own menu on its way, dropped when a double-click on the icon closes the window.
+    window_menu: Option<Task<()>>,
     /// Where the status bar's lists are (indentation, language, line ending, encoding).
     pub status_anchors: std::rc::Rc<std::cell::Cell<[Bounds<Pixels>; 5]>>,
     /// The open menu (`ctx_menu`): the editor's right-click menu or one of the menu bar's.
@@ -295,6 +311,7 @@ impl Workspace {
             menu_gen: 0,
             menu_anchors: Default::default(),
             corner: Default::default(),
+            window_menu: None,
             status_anchors: Default::default(),
             context_menu: None,
             context_menu_dismiss: None,
@@ -935,6 +952,14 @@ impl Workspace {
         self.close_window_now(window, cx);
     }
 
+    /// Closes the window as its close button does: unsaved documents are asked about, or kept for the
+    /// next start.
+    fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.should_close(window, cx) {
+            self.close_window_now(window, cx);
+        }
+    }
+
     /// Closes the window from inside this workspace's own update: the session save and the
     /// removal wait until the update has returned (see `should_close`).
     fn close_window_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1192,35 +1217,65 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Opens the window's own menu (Restore, Move, Size…), the system's: `from_icon`, from a press on
-    /// the app's icon, else from the keyboard (Alt+Space).
-    fn show_window_menu(&mut self, from_icon: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the window's own menu (Restore, Move, Size…), the system's.
+    fn show_window_menu(&mut self, by: WindowMenuBy, window: &mut Window, cx: &mut Context<Self>) {
+        use rp_win::window_menu::{IconRect, OpenedBy};
         // (one menu at a time)
         crate::menus::set_menu(self, None, window, cx);
         let corner = self.corner.get();
         if !cfg!(windows) {
             // The window manager draws it, at the place asked for. Wayland counts that place from the
             // window without its shadow, X11 (as GPUI) with it.
-            let mut at = corner.bottom_left();
+            let mut at = match by {
+                WindowMenuBy::Pointer(at) => at,
+                WindowMenuBy::Icon | WindowMenuBy::Keys => corner.bottom_left(),
+            };
             if rp_win::window_menu::is_wayland(window) {
                 let shadow = gpui_kit::component::window_paddings(window);
                 at -= point(shadow.left, shadow.top);
             }
-            window.show_window_menu(at);
+            if by != WindowMenuBy::Icon {
+                self.window_menu = None;
+                window.show_window_menu(at);
+                return;
+            }
+            // Once its menu is open the window manager takes every press, the second one of a
+            // double-click too (which closes the window), so the menu waits a moment for that one.
+            self.window_menu = Some(cx.spawn_in(window, async move |_, cx| {
+                cx.background_executor().timer(ICON_MENU_DELAY).await;
+                let _ = cx.update(|window, _| window.show_window_menu(at));
+            }));
             return;
         }
         // (a full-screen window has none in Windows)
         let Some(hwnd) = crate::theme::native_hwnd(window).filter(|_| !window.is_fullscreen()) else { return };
         let scale = window.scale_factor();
         let screen = |v: Pixels| (f32::from(v) * scale).round() as i32;
-        let icon = rp_win::window_menu::IconRect {
+        let icon = IconRect {
             left: screen(corner.left()),
             top: screen(corner.top()),
             right: screen(corner.right()),
             bottom: screen(corner.bottom()),
         };
+        let by = match by {
+            WindowMenuBy::Icon => OpenedBy::Icon,
+            WindowMenuBy::Keys => OpenedBy::Keys,
+            WindowMenuBy::Pointer(at) => OpenedBy::Pointer { x: screen(at.x), y: screen(at.y) },
+        };
         // In a task: the app's messages run while the menu is open, so nothing may be borrowed then.
-        cx.spawn(async move |_, _| rp_win::window_menu::show_under_icon(hwnd, icon, !from_icon)).detach();
+        self.window_menu = Some(cx.spawn(async move |_, _| rp_win::window_menu::show(hwnd, icon, by)));
+    }
+
+    /// A press on the app's icon: the window's own menu, and with the second press of a double-click
+    /// the window closes, as with the icon of a title bar that Windows draws. (On Windows the menu gets
+    /// that second press once it is open: `rp_win::window_menu`.)
+    fn press_app_icon(&mut self, clicks: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if clicks == 2 {
+            self.window_menu = None;
+            self.close_window(window, cx);
+        } else {
+            self.show_window_menu(WindowMenuBy::Icon, window, cx);
+        }
     }
 
     /// Shift+F10 or the context-menu key: the editor's right-click menu, at the caret. Only while the
@@ -1435,8 +1490,20 @@ impl Workspace {
             .bg(p.titlebar_bg)
             .border_color(gpui_kit::transparent_black())
             .when(!s.menu_bar, |b| b.border_b_0())
+            // (used on Linux only: without it that button removes the window without a question)
+            .on_close_window(cx.listener(|this, _, window, cx| this.close_window(window, cx)))
             .child(
                 h_flex()
+                    .id("title-strip")
+                    // A right-click opens the window's own menu, at the release as Windows does. (On Linux
+                    // the title bar asks the window manager for it; the tabs have a menu of their own.)
+                    .when(cfg!(windows), |d| {
+                        d.on_aux_click(cx.listener(|this, click: &ClickEvent, window, cx| {
+                            if click.is_right_click() {
+                                this.show_window_menu(WindowMenuBy::Pointer(click.position()), window, cx);
+                            }
+                        }))
+                    })
                     .h_full()
                     .w(px(self.title_w.max(200.)))
                     .min_w_0()
@@ -1463,8 +1530,8 @@ impl Workspace {
             )
     }
 
-    /// The app's icon in the title bar's corner. A press on it opens the window's own menu, as on
-    /// the icon of a window whose title bar the system draws; its place is as big as the menu button.
+    /// The app's icon in the title bar's corner. A press on it opens the window's own menu and a
+    /// double-click closes the window, as on the icon of a window whose title bar the system draws; its place is as big as the menu button.
     fn app_icon(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let scale = window.scale_factor();
         let icon_px = app_icon_pixels(scale);
@@ -1479,14 +1546,17 @@ impl Workspace {
             .role(Role::Button)
             .aria_label(t!("Show window menu"))
             .when_some(crate::ctx_menu::hint("ShowWindowMenu", cx), |d, keys| d.aria_keyshortcuts(keys))
-            .on_a11y_action(AccessibleAction::Click, a11y_listener(cx, |this, window, cx| this.show_window_menu(true, window, cx)))
+            .on_a11y_action(
+                AccessibleAction::Click,
+                a11y_listener(cx, |this, window, cx| this.show_window_menu(WindowMenuBy::Icon, window, cx)),
+            )
             // (on the press, as the system's; also keeps the icon from dragging or maximising the window)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                cx.listener(|this, press: &MouseDownEvent, window, cx| {
                     window.prevent_default();
                     cx.stop_propagation();
-                    this.show_window_menu(true, window, cx);
+                    this.press_app_icon(press.click_count, window, cx);
                 }),
             )
     }
@@ -1643,11 +1713,7 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.close_tab(this.active, window, cx)))
-            .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
-                if this.should_close(window, cx) {
-                    this.close_window_now(window, cx);
-                }
-            }))
+            .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close_window(window, cx)))
             .on_action(cx.listener(|this, _: &OpenContainingFolder, _, cx| {
                 if let Some(p) = this.active_doc().and_then(|d| d.read(cx).path.clone()) {
                     rp_win::system::reveal(&p);
@@ -1752,7 +1818,7 @@ impl Render for Workspace {
                 cx.listener(|_, _: &ToggleWhitespace, _, cx| crate::settings::update(cx, |s| s.show_whitespace = !s.show_whitespace)),
             )
             .on_action(cx.listener(|_, _: &ToggleFullScreen, window, _| window.toggle_fullscreen()))
-            .on_action(cx.listener(|this, _: &ShowWindowMenu, window, cx| this.show_window_menu(false, window, cx)))
+            .on_action(cx.listener(|this, _: &ShowWindowMenu, window, cx| this.show_window_menu(WindowMenuBy::Keys, window, cx)))
             .on_action(cx.listener(|this, _: &FoldAll, window, cx| {
                 this.with_doc(window, cx, |d, _, cx| d.editor.update(cx, |e, cx| e.fold_all(cx)))
             }))
