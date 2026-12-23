@@ -14,7 +14,6 @@ mod imp {
     use parking_lot::Mutex;
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     use windows::Win32::UI::Shell::{
         NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_INFO, NIIF_RESPECT_QUIET_TIME, NIM_ADD, NIM_DELETE, NIM_MODIFY,
         NIM_SETVERSION, NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
@@ -25,7 +24,7 @@ mod imp {
         RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SetForegroundWindow, TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON,
         TrackPopupMenu, TranslateMessage, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
     };
-    use windows::core::{PCSTR, PCWSTR, w};
+    use windows::core::{PCWSTR, w};
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum TrayEvent {
@@ -267,21 +266,6 @@ mod imp {
         }
     }
 
-    /// Lets the menu follow the system's dark mode (uxtheme's undocumented SetPreferredAppMode, ordinal 135,
-    /// the same call File Explorer's menus rely on). Harmless where it is missing.
-    fn allow_dark_menus() {
-        unsafe {
-            let Ok(ux) = LoadLibraryW(w!("uxtheme.dll")) else {
-                return;
-            };
-            if let Some(f) = GetProcAddress(ux, PCSTR(135 as *const u8)) {
-                // 1 = AllowDark: dark when Windows' app mode is dark
-                let set_mode: extern "system" fn(i32) -> i32 = std::mem::transmute(f);
-                set_mode(1);
-            }
-        }
-    }
-
     fn menu(hwnd: HWND) {
         let Some(l) = STATE.with(|s| s.borrow().0.clone()) else {
             return;
@@ -305,7 +289,7 @@ mod imp {
             // required so the menu closes when clicking elsewhere
             let _ = SetForegroundWindow(hwnd);
             // dark or light as Windows is
-            allow_dark_menus();
+            crate::system::allow_dark_menus();
             let id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, Some(0), hwnd, None);
             let _ = DestroyMenu(m);
             match id.0 {

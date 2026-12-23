@@ -111,6 +111,8 @@ pub static COMMANDS: &[Command] = &[
     c("TogglePreview", "Preview", Group::View, "secondary-shift-v"),
     c("ToggleWhitespace", "Show whitespace", Group::View, ""),
     c("ToggleFullScreen", "Full screen", Group::View, "f11"),
+    // (Windows' and most Linux desktops' own keys for it)
+    c("ShowWindowMenu", "Show window menu", Group::View, "alt-space"),
     c("FoldAll", "Fold all", Group::View, "secondary-k secondary-0"),
     c("UnfoldAll", "Unfold all", Group::View, "secondary-k secondary-j"),
     c("OpenSettings", "Settings", Group::View, "secondary-,"),
@@ -130,9 +132,10 @@ pub fn command(action: &str) -> Option<&'static Command> {
     COMMANDS.iter().find(|c| c.action == action)
 }
 
-/// Commands that are not ported to macOS yet (printing works on Windows and Linux): there they
-/// have no keys, and the menus, the command palette and Settings leave them out.
-pub const NOT_ON_MACOS: &[&str] = &["Print"];
+/// Commands that are not on macOS: printing is not ported yet (it works on Windows and Linux), and
+/// windows have no menu of their own there. They have no keys, and the menus, the command palette and
+/// Settings leave them out.
+pub const NOT_ON_MACOS: &[&str] = &["Print", "ShowWindowMenu"];
 
 /// Whether a command works on this platform (see `NOT_ON_MACOS`).
 pub fn available(action: &str) -> bool {

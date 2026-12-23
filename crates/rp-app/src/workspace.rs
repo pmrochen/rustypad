@@ -175,6 +175,9 @@ pub struct Workspace {
     pub menu_gen: u64,
     /// Where the menu bar's buttons are (a menu drops from under its button).
     pub menu_anchors: std::rc::Rc<std::cell::Cell<[Bounds<Pixels>; crate::menus::APP_MENU + 1]>>,
+    /// Where the title bar's corner is, with the app's icon or the menu button: the window's own menu
+    /// drops from under it.
+    corner: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     /// Where the status bar's lists are (indentation, language, line ending, encoding).
     pub status_anchors: std::rc::Rc<std::cell::Cell<[Bounds<Pixels>; 5]>>,
     /// The open menu (`ctx_menu`): the editor's right-click menu or one of the menu bar's.
@@ -291,6 +294,7 @@ impl Workspace {
             menu_open: None,
             menu_gen: 0,
             menu_anchors: Default::default(),
+            corner: Default::default(),
             status_anchors: Default::default(),
             context_menu: None,
             context_menu_dismiss: None,
@@ -1188,6 +1192,37 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Opens the window's own menu (Restore, Move, Size…), the system's: `from_icon`, from a press on
+    /// the app's icon, else from the keyboard (Alt+Space).
+    fn show_window_menu(&mut self, from_icon: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // (one menu at a time)
+        crate::menus::set_menu(self, None, window, cx);
+        let corner = self.corner.get();
+        if !cfg!(windows) {
+            // The window manager draws it, at the place asked for. Wayland counts that place from the
+            // window without its shadow, X11 (as GPUI) with it.
+            let mut at = corner.bottom_left();
+            if rp_win::window_menu::is_wayland(window) {
+                let shadow = gpui_kit::component::window_paddings(window);
+                at -= point(shadow.left, shadow.top);
+            }
+            window.show_window_menu(at);
+            return;
+        }
+        // (a full-screen window has none in Windows)
+        let Some(hwnd) = crate::theme::native_hwnd(window).filter(|_| !window.is_fullscreen()) else { return };
+        let scale = window.scale_factor();
+        let screen = |v: Pixels| (f32::from(v) * scale).round() as i32;
+        let icon = rp_win::window_menu::IconRect {
+            left: screen(corner.left()),
+            top: screen(corner.top()),
+            right: screen(corner.right()),
+            bottom: screen(corner.bottom()),
+        };
+        // In a task: the app's messages run while the menu is open, so nothing may be borrowed then.
+        cx.spawn(async move |_, _| rp_win::window_menu::show_under_icon(hwnd, icon, !from_icon)).detach();
+    }
+
     /// Shift+F10 or the context-menu key: the editor's right-click menu, at the caret. Only while the
     /// editor has the keyboard (the command palette gives it back before it runs a command); in the
     /// find bar, Settings or a question the keys are left to what has the focus.
@@ -1391,9 +1426,7 @@ impl Workspace {
             .child(Icon::new(L::Plus).size(px(14.)))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|this, _, window, cx| this.new_tab(window, cx)));
-        let scale = window.scale_factor();
-        let icon_px = app_icon_pixels(scale);
-        let icon_w = icon_px as f32 / scale;
+        let corner = self.corner.clone();
         // (no padding of the bar's own before the icon's place; macOS has its window buttons there)
         TitleBar::new()
             .when(!cfg!(target_os = "macos"), |b| b.pl_0())
@@ -1413,19 +1446,48 @@ impl Workspace {
                         // the app's own icon in the corner, as Notepad has, or the menu button while the
                         // menu bar is off; level with the tabs
                         h_flex().flex_shrink_0().w(px(TITLEBAR_LEAD)).h(px(TAB_H)).mb(px(tab_gap)).items_center().justify_center().child(
-                            div().relative().flex_shrink_0().left(px(TABS_PAD / 2.)).child(if s.menu_bar {
-                                img(crate::assets::app_icon_path(icon_px))
-                                    .relative()
-                                    .left(px(icon_w * APP_ICON_SHIFT))
-                                    .size(px(icon_w))
-                                    .into_any_element()
-                            } else {
-                                crate::menus::menu_button(p, TAB_H, self, menu_closed, cx)
-                            }),
+                            div()
+                                .relative()
+                                .flex_shrink_0()
+                                .left(px(TABS_PAD / 2.))
+                                .child(canvas(move |bounds, _, _| corner.set(bounds), |_, _, _, _| {}).absolute().size_full())
+                                .child(if s.menu_bar {
+                                    self.app_icon(window, cx).into_any_element()
+                                } else {
+                                    crate::menus::menu_button(p, TAB_H, self, menu_closed, cx)
+                                }),
                         ),
                     )
                     .child(tabs)
                     .child(new_tab),
+            )
+    }
+
+    /// The app's icon in the title bar's corner. A press on it opens the window's own menu, as on
+    /// the icon of a window whose title bar the system draws; its place is as big as the menu button.
+    fn app_icon(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let scale = window.scale_factor();
+        let icon_px = app_icon_pixels(scale);
+        let icon_w = icon_px as f32 / scale;
+        let icon = img(crate::assets::app_icon_path(icon_px)).relative().left(px(icon_w * APP_ICON_SHIFT)).size(px(icon_w));
+        let place = div().id("app-icon").size(px(TAB_H)).flex().items_center().justify_center().child(icon);
+        // (macOS windows have no such menu, and a Wayland compositor may offer none)
+        if cfg!(target_os = "macos") || !window.window_controls().window_menu {
+            return place;
+        }
+        place
+            .role(Role::Button)
+            .aria_label(t!("Show window menu"))
+            .when_some(crate::ctx_menu::hint("ShowWindowMenu", cx), |d, keys| d.aria_keyshortcuts(keys))
+            .on_a11y_action(AccessibleAction::Click, a11y_listener(cx, |this, window, cx| this.show_window_menu(true, window, cx)))
+            // (on the press, as the system's; also keeps the icon from dragging or maximising the window)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    this.show_window_menu(true, window, cx);
+                }),
             )
     }
 
@@ -1690,6 +1752,7 @@ impl Render for Workspace {
                 cx.listener(|_, _: &ToggleWhitespace, _, cx| crate::settings::update(cx, |s| s.show_whitespace = !s.show_whitespace)),
             )
             .on_action(cx.listener(|_, _: &ToggleFullScreen, window, _| window.toggle_fullscreen()))
+            .on_action(cx.listener(|this, _: &ShowWindowMenu, window, cx| this.show_window_menu(false, window, cx)))
             .on_action(cx.listener(|this, _: &FoldAll, window, cx| {
                 this.with_doc(window, cx, |d, _, cx| d.editor.update(cx, |e, cx| e.fold_all(cx)))
             }))
