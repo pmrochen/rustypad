@@ -14,7 +14,8 @@
 //! The pages come from `rp_core::print` (the same layout is drawn here and sent to the printer,
 //! `rp_win::print`), measured with the editor font through GPUI's text system. Printers answer
 //! slowly, so they are asked off the UI thread, and the job runs in the background after the
-//! dialog has closed, with its pages counted in the status bar's ring (`tasks`). The choices are remembered for the next time (Settings' `[print]`).
+//! dialog has closed, with its pages counted in the status bar's ring (`tasks`). The choices are
+//! remembered for the next time (Settings' `[print]`).
 //!
 //! File › Export › PDF Document (`export_pdf`) makes the same pages. It shows this dialog as a small
 //! one: only the choices that a PDF needs, without the pages, and remembered apart from the
