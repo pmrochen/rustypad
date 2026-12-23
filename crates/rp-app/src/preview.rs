@@ -28,11 +28,11 @@ use crate::theme::{self, Palette};
 use crate::workspace::Workspace;
 
 /// Larger documents are not previewed (the preview is redone on every change).
-const MAX_BYTES: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_BYTES: usize = 2 * 1024 * 1024;
 /// Markdown up to this size is previewed as it is typed. A larger text is refreshed when typing
 /// pauses for [`refresh_delay`] and made ready in the background: the view parses a whole text again
 /// after each change, which takes seconds for a large one (timings in CLAUDE.md).
-const LIVE_BYTES: usize = 64 * 1024;
+pub(crate) const LIVE_BYTES: usize = 64 * 1024;
 
 /// How long typing must pause before a large text is shown again in the preview: 300 ms and 1 ms
 /// more for every 2 KB (0.8 s for 1 MB, 1.3 s for 2 MB), so a large text is parsed less often while
@@ -53,6 +53,11 @@ struct TreeState {
     generation: u64,
 }
 impl Global for TreeState {}
+
+/// The JSON nodes opened or closed so far (for printing the tree as it shows).
+pub(crate) fn toggled(cx: &App) -> HashSet<(u64, String)> {
+    cx.try_global::<TreeState>().map(|t| t.toggled.clone()).unwrap_or_default()
+}
 
 /// What a document's preview shows, kept by the document while the preview shows.
 pub enum Preview {
@@ -241,7 +246,7 @@ fn markdown(doc: &Entity<Document>, ws: &WeakEntity<Workspace>, p: &Palette, cx:
 /// rustyfiles rewrites the marker into a bold title in a plain quote (its viewer's toolkit has no
 /// such hook); gpui-base 0.11 draws such quotes in a container of our own (`block_surface`). Built
 /// once: equal registrations keep the parsed document between frames.
-static ALERTS: LazyLock<MarkdownExtensions> = LazyLock::new(|| {
+pub(crate) static ALERTS: LazyLock<MarkdownExtensions> = LazyLock::new(|| {
     ALERT_KINDS
         .iter()
         .fold(MarkdownExtensions::default(), |ext, &kind| ext.block_surface(kind.0, move |window, cx| alert(kind, None, true, window, cx)))
@@ -249,7 +254,7 @@ static ALERTS: LazyLock<MarkdownExtensions> = LazyLock::new(|| {
 
 /// The alerts, and a container for each alert of this text with a marker of its own (`[!tip-t0]`):
 /// a title of its own, or no text under it.
-fn extensions(titles: &[AlertTitle]) -> MarkdownExtensions {
+pub(crate) fn extensions(titles: &[AlertTitle]) -> MarkdownExtensions {
     titles.iter().enumerate().fold(ALERTS.clone(), |ext, (n, t)| {
         let kind = *ALERT_KINDS.iter().find(|k| k.0 == t.kind).unwrap_or(&ALERT_KINDS[0]);
         let (title, body) = (t.title.clone().map(SharedString::from), t.body);
@@ -258,9 +263,9 @@ fn extensions(titles: &[AlertTitle]) -> MarkdownExtensions {
 }
 
 /// (marker, icon, GitHub's colour on light and on dark backgrounds)
-type AlertKind = (&'static str, L, u32, u32);
+pub(crate) type AlertKind = (&'static str, L, u32, u32);
 
-const ALERT_KINDS: [AlertKind; 6] = [
+pub(crate) const ALERT_KINDS: [AlertKind; 6] = [
     ("note", L::Info, 0x0969DA, 0x4493F8),
     ("info", L::Info, 0x0969DA, 0x4493F8),
     ("tip", L::Lightbulb, 0x1A7F37, 0x3FB950),
@@ -269,23 +274,25 @@ const ALERT_KINDS: [AlertKind; 6] = [
     ("caution", L::OctagonAlert, 0xD1242F, 0xF85149),
 ];
 
+/// An alert's title when it has none of its own.
+pub(crate) fn alert_title(marker: &str) -> &'static str {
+    match marker {
+        "note" => t!("Note"),
+        "info" => t!("Info"),
+        "tip" => t!("Tip"),
+        "important" => t!("Important"),
+        "warning" => t!("Warning"),
+        _ => t!("Caution"),
+    }
+}
+
 /// The container of one alert: the text view adds the quote's blocks after the title. `title`
 /// replaces the kind's; `body: false` is an alert of a title only, whose one invisible line (see
 /// `rp_core::markdown::AlertTitle`) the title covers.
 fn alert((marker, icon, light, dark): AlertKind, title: Option<SharedString>, body: bool, window: &mut Window, cx: &mut App) -> Div {
     let p = Palette::for_window(window, cx);
     let color: Hsla = rgb(if p.dark { dark } else { light }).into();
-    let title = title.unwrap_or_else(|| {
-        match marker {
-            "note" => t!("Note"),
-            "info" => t!("Info"),
-            "tip" => t!("Tip"),
-            "important" => t!("Important"),
-            "warning" => t!("Warning"),
-            _ => t!("Caution"),
-        }
-        .into()
-    });
+    let title = title.unwrap_or_else(|| alert_title(marker).into());
     let covered = window.line_height();
     div().border_l_2().border_color(color).pl_3().py_1().child(
         h_flex()
@@ -326,7 +333,7 @@ fn picture(uri: &SharedUri, dir: Option<&Path>) -> ImageSource {
 /// `data:` pictures, decoded once (the view asks on every frame). Failures are kept too.
 static DATA_PICTURES: LazyLock<parking_lot::Mutex<HashMap<u64, Option<Arc<Image>>>>> = LazyLock::new(Default::default);
 
-fn data_picture(url: &str) -> Option<Arc<Image>> {
+pub(crate) fn data_picture(url: &str) -> Option<Arc<Image>> {
     use std::hash::{BuildHasher as _, RandomState};
     static SEED: LazyLock<RandomState> = LazyLock::new(RandomState::new);
     let key = SEED.hash_one(url);
@@ -349,7 +356,7 @@ fn data_picture(url: &str) -> Option<Arc<Image>> {
 }
 
 /// Whether `s` starts with a URL scheme (`https:`, `mailto:`), not a drive letter (`C:`).
-fn has_scheme(s: &str) -> bool {
+pub(crate) fn has_scheme(s: &str) -> bool {
     s.split_once(':').is_some_and(|(scheme, _)| {
         scheme.len() > 1
             && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
@@ -359,7 +366,7 @@ fn has_scheme(s: &str) -> bool {
 
 /// The file a link or picture names: a `file:` URL or a full path as it is, anything else from the
 /// document's folder (an untitled document has none). `%20` and the like are decoded.
-fn local_path(s: &str, dir: Option<&Path>) -> Option<PathBuf> {
+pub(crate) fn local_path(s: &str, dir: Option<&Path>) -> Option<PathBuf> {
     let s = s.trim().trim_start_matches('<').trim_end_matches('>');
     let s = match s.get(..5).filter(|p| p.eq_ignore_ascii_case("file:")) {
         Some(_) => {
@@ -523,9 +530,7 @@ fn data(doc: &Entity<Document>, kind: PreviewKind, p: &Palette, cx: &mut App) ->
                 if view.tree.as_ref().is_none_or(|t| t.0 != generation) {
                     let none = HashSet::new();
                     let toggled = state.map_or(&none, |t| &t.toggled);
-                    let (mut rows, mut budget) = (Vec::new(), MAX_NODES);
-                    flatten(doc_id, None, "", value, 0, toggled, &mut rows, &mut budget);
-                    view.tree = Some((generation, Arc::new(rows)));
+                    view.tree = Some((generation, Arc::new(json_rows(doc_id, value, toggled))));
                 }
                 view.tree.as_ref().map(|t| t.1.clone())
             }
@@ -550,14 +555,15 @@ fn note(p: &Palette, text: &str) -> AnyElement {
     div().p_4().text_sm().text_color(p.text_secondary).child(text.to_string()).into_any_element()
 }
 
-fn parse_table(text: &str, delimiter: u8) -> Table {
+/// A CSV or TSV text's rows as far as they are shown.
+pub(crate) fn records(text: &str, delimiter: u8) -> Vec<csv::StringRecord> {
     let mut rdr = csv::ReaderBuilder::new().delimiter(delimiter).has_headers(false).flexible(true).from_reader(text.as_bytes());
-    let rows: Vec<Vec<SharedString>> = rdr
-        .records()
-        .take(MAX_ROWS)
-        .filter_map(Result::ok)
-        .map(|r| r.iter().map(|c| SharedString::from(c.to_string())).collect())
-        .collect();
+    rdr.records().take(MAX_ROWS).filter_map(Result::ok).collect()
+}
+
+fn parse_table(text: &str, delimiter: u8) -> Table {
+    let rows: Vec<Vec<SharedString>> =
+        records(text, delimiter).iter().map(|r| r.iter().map(|c| SharedString::from(c.to_string())).collect()).collect();
     let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
     // column widths from the longest cell (in characters), within limits
     let widths = (0..cols)
@@ -615,25 +621,43 @@ const OPEN_DEPTH: usize = 2;
 const MAX_VALUE_CHARS: usize = 500;
 
 /// One row of the JSON tree: a value, or a node (an object or an array) that opens and closes.
-struct JsonRow {
-    depth: usize,
-    label: SharedString,
+pub(crate) struct JsonRow {
+    pub depth: usize,
+    pub label: SharedString,
     /// A value's text, or a node's summary (`{3}`, `[10]`).
-    text: SharedString,
-    tone: Tone,
+    pub text: SharedString,
+    pub tone: Tone,
     /// Where it is in the document (`/items/0/name`).
     path: String,
     /// A node: whether it is open.
-    open: Option<bool>,
+    pub open: Option<bool>,
+}
+
+/// The tree's rows with these nodes opened or closed.
+pub(crate) fn json_rows(doc_id: u64, value: &serde_json::Value, toggled: &HashSet<(u64, String)>) -> Vec<JsonRow> {
+    let (mut rows, mut budget) = (Vec::new(), MAX_NODES);
+    flatten(doc_id, None, "", value, 0, toggled, &mut rows, &mut budget);
+    rows
 }
 
 #[derive(Clone, Copy)]
-enum Tone {
+pub(crate) enum Tone {
     Str,
     Num,
     Bool,
     Null,
     Summary,
+}
+
+impl Tone {
+    pub fn color(self, p: &Palette) -> Hsla {
+        match self {
+            Tone::Str => p.added,
+            Tone::Num => p.accent,
+            Tone::Bool => p.modified,
+            Tone::Null | Tone::Summary => p.text_tertiary,
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -697,12 +721,7 @@ fn toggle(doc_id: u64, path: &str, window: &mut Window, cx: &mut App) {
 }
 
 fn tree_row(doc_id: u64, row: &JsonRow, p: &Palette) -> AnyElement {
-    let color = match row.tone {
-        Tone::Str => p.added,
-        Tone::Num => p.accent,
-        Tone::Bool => p.modified,
-        Tone::Null | Tone::Summary => p.text_tertiary,
-    };
+    let color = row.tone.color(p);
     let base = h_flex()
         .id(SharedString::from(format!("json-{doc_id}-{}", row.path)))
         .w_full()

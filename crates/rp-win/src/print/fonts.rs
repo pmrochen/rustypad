@@ -1,5 +1,5 @@
 //! The font files a printed document needs, found through fontconfig (the library GPUI already
-//! uses on Linux): the editor's family at its weight, and for each character that family lacks
+//! uses on Linux): a family at its weight, upright or italic, and for each character that family lacks
 //! (Chinese, Arabic, Hebrew in a Latin monospace font…) the font fontconfig would fall back to,
 //! as the editor and the preview do.
 
@@ -7,7 +7,7 @@ use std::ffi::{CStr, CString};
 use std::path::PathBuf;
 
 use fontconfig_sys as fc;
-use fontconfig_sys::constants::{FC_CHARSET, FC_FAMILY, FC_FILE, FC_INDEX, FC_WEIGHT};
+use fontconfig_sys::constants::{FC_CHARSET, FC_FAMILY, FC_FILE, FC_INDEX, FC_SLANT, FC_WEIGHT};
 
 /// A font file and the face in it (a collection, `.ttc`, holds several).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -34,7 +34,7 @@ fn fc_weight(css: u16) -> i32 {
 
 /// A pattern for `family` at `weight`, optionally asking for a character, completed by the
 /// configuration as fontconfig's own matching does. Freed by the caller.
-unsafe fn pattern(family: &str, weight: u16, ch: Option<char>) -> Option<*mut fc::FcPattern> {
+unsafe fn pattern(family: &str, weight: u16, italic: bool, ch: Option<char>) -> Option<*mut fc::FcPattern> {
     unsafe {
         let pat = fc::FcPatternCreate();
         if pat.is_null() {
@@ -43,6 +43,9 @@ unsafe fn pattern(family: &str, weight: u16, ch: Option<char>) -> Option<*mut fc
         let fam = CString::new(family).unwrap_or_default();
         fc::FcPatternAddString(pat, FC_FAMILY.as_ptr(), fam.as_ptr() as *const fc::FcChar8);
         fc::FcPatternAddInteger(pat, FC_WEIGHT.as_ptr(), fc_weight(weight));
+        if italic {
+            fc::FcPatternAddInteger(pat, FC_SLANT.as_ptr(), 100);
+        }
         if let Some(c) = ch {
             let set = fc::FcCharSetCreate();
             fc::FcCharSetAddChar(set, c as u32);
@@ -72,9 +75,9 @@ unsafe fn file_of(pat: *mut fc::FcPattern) -> Option<FontRef> {
 
 /// The file fontconfig gives for the family at that weight (another family when it is not
 /// installed, as everywhere else on the desktop).
-pub fn find(family: &str, weight: u16) -> Option<FontRef> {
+pub fn find(family: &str, weight: u16, italic: bool) -> Option<FontRef> {
     unsafe {
-        let pat = pattern(family, weight, None)?;
+        let pat = pattern(family, weight, italic, None)?;
         let mut result = fc::FcResultMatch;
         let found = fc::FcFontMatch(std::ptr::null_mut(), pat, &mut result);
         fc::FcPatternDestroy(pat);
@@ -88,9 +91,9 @@ pub fn find(family: &str, weight: u16) -> Option<FontRef> {
 }
 
 /// The first font in fontconfig's fallback order for the family that has `c`.
-pub fn fallback(family: &str, weight: u16, c: char) -> Option<FontRef> {
+pub fn fallback(family: &str, weight: u16, italic: bool, c: char) -> Option<FontRef> {
     unsafe {
-        let pat = pattern(family, weight, Some(c))?;
+        let pat = pattern(family, weight, italic, Some(c))?;
         let mut result = fc::FcResultMatch;
         let set = fc::FcFontSort(std::ptr::null_mut(), pat, 1, std::ptr::null_mut(), &mut result);
         fc::FcPatternDestroy(pat);

@@ -17,6 +17,8 @@ chardetng = "0.1"
 similar = "2"
 # find and replace (already in the tree through GPUI)
 regex = "1"
+# the order of right-to-left text in a printed preview (already in the tree through GPUI)
+unicode-bidi = "0.3"
 
 [dev-dependencies]
 tempfile = "3"

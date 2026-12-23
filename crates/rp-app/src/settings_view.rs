@@ -402,25 +402,31 @@ fn link_row(p: &Palette, id: &'static str, icon: L, title: &str, desc: Option<&s
 
 // ---------------------------------------------------------------- controls
 
-/// A Windows 11 switch with its state word ("On"/"Off") on the left.
-fn switch(id: impl Into<ElementId>, p: &Palette, on: bool, toggle: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+/// A Windows 11 switch as it is drawn (the Print dialog has one too).
+pub fn switch_track(p: &Palette, on: bool) -> Div {
     let knob = if on { p.accent_text } else { p.text_secondary };
-    let toggle = std::rc::Rc::new(toggle);
-    let a11y_toggle = toggle.clone();
-    let track = name_it(h_flex().id(id.into()).role(Role::Switch))
-        .aria_toggled(if on { Toggled::True } else { Toggled::False })
-        .on_a11y_action(AccessibleAction::Click, move |_, window, cx| a11y_toggle(window, cx))
+    h_flex()
         .w(px(40.))
         .h(px(20.))
+        .flex_shrink_0()
         .px(px(3.))
         .items_center()
         .rounded_full()
         .border_1()
-        .tab_index(0)
-        .cursor_pointer()
         .when(on, |d| d.bg(p.accent).border_color(p.accent).justify_end())
         .when(!on, |d| d.border_color(p.text_secondary).hover(|s| s.bg(p.hover)))
         .child(div().size(px(12.)).rounded_full().bg(knob))
+}
+
+/// A Windows 11 switch with its state word ("On"/"Off") on the left.
+fn switch(id: impl Into<ElementId>, p: &Palette, on: bool, toggle: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    let toggle = std::rc::Rc::new(toggle);
+    let a11y_toggle = toggle.clone();
+    let track = name_it(switch_track(p, on).id(id.into()).role(Role::Switch))
+        .aria_toggled(if on { Toggled::True } else { Toggled::False })
+        .on_a11y_action(AccessibleAction::Click, move |_, window, cx| a11y_toggle(window, cx))
+        .tab_index(0)
+        .cursor_pointer()
         .on_click(move |_, window, cx| toggle(window, cx));
     h_flex()
         .gap_3()

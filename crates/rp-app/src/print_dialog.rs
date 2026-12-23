@@ -6,6 +6,11 @@
 //! look (its veil, card, footer and buttons). On Linux the destinations are the CUPS printers and
 //! "Save to PDF" (as Firefox's), which asks for the file with the app's own save prompt.
 //!
+//! A document that has a preview (Markdown, CSV, TSV, JSON) has a switch more, "Print the preview":
+//! the pages then show what the preview shows (`print_preview`, `rp_core::print::rich`) instead of
+//! the text. It starts as the tab's preview is, on or off, and is not remembered. A large document's
+//! preview is made ready in the background, and Print waits for it.
+//!
 //! The pages come from `rp_core::print` (the same layout is drawn here and sent to the printer,
 //! `rp_win::print`), measured with the editor font through GPUI's text system. Printers answer
 //! slowly, so they are asked off the UI thread, and the job runs in the background after the
@@ -18,6 +23,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName as L;
@@ -25,11 +31,12 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Icon, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use rp_core::print::{self as layout, Duplex, Margins, Measure, PageSet, Paper, PrintPrefs, Setup, Source, Text};
+use rp_core::print::{self as layout, Duplex, Margins, Measure, PageSet, Paper, PrintPrefs, Setup, Source};
 use rp_win::print::{Capabilities, Job, Printer};
 
 use crate::ctx_menu::{self, ContextMenu, Item};
 use crate::document::Document;
+use crate::print_preview::{self, Built, Content, Measured};
 use crate::t;
 use crate::theme::{self, Palette};
 use crate::workspace::{OnPress as _, Workspace, a11y_listener};
@@ -48,14 +55,14 @@ pub struct PrintDialog {
     ws: WeakEntity<Workspace>,
     focus: FocusHandle,
     // the document as it was when the dialog opened
-    text: String,
+    text: Arc<str>,
     selection: Option<(std::ops::Range<usize>, usize)>,
     cursor: usize,
     title: String,
     path: String,
     date: String,
-    font: String,
-    font_weight: u16,
+    /// The fonts of the pages, the editor's first (`rich::faces`).
+    faces: Vec<layout::Face>,
     font_size_mm: f32,
     tab_size: usize,
     measure: Measure,
@@ -66,6 +73,12 @@ pub struct PrintDialog {
     printers: Option<Vec<Printer>>,
     caps: Option<Capabilities>,
     min_margins: Option<[f32; 4]>,
+    /// The document's preview, when it has one…
+    content: Option<Arc<Content>>,
+    /// …made ready to be laid out, once it was asked for, or why it cannot be shown.
+    built: Option<Result<Arc<Built>, String>>,
+    /// "Print the preview".
+    print_preview: bool,
     copies: u16,
     pages: PageSet,
     selection_only: bool,
@@ -84,8 +97,12 @@ pub struct PrintDialog {
     /// The background task asking the printer what it can do (a newer one replaces it).
     caps_task: Option<Task<()>>,
     margins_task: Option<Task<()>>,
+    /// The preview being made ready, and its pages being laid out (a newer one replaces it).
+    build_task: Option<Task<()>>,
+    pages_task: Option<Task<()>>,
     anchors: Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>,
     preview: Rc<std::cell::Cell<Bounds<Pixels>>>,
+    pictures: print_preview::Shown,
     options_scroll: ScrollHandle,
     _subs: Vec<Subscription>,
 }
@@ -119,10 +136,14 @@ fn close(ws: &WeakEntity<Workspace>, window: &mut Window, cx: &mut App) {
 impl PrintDialog {
     fn new(ws: WeakEntity<Workspace>, doc: &Entity<Document>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let s = crate::settings::get(cx).clone();
-        let (text, sel, cursor, title, path, tab_size) = {
+        let accent = Palette::for_window(window, cx).accent;
+        let (text, sel, cursor, title, path, tab_size, content, print_preview) = {
             let d = doc.read(cx);
             let e = d.editor.read(cx);
-            (d.text(cx), e.selected_range(), e.cursor(), d.title(), d.path.as_ref().map(|p| p.display().to_string()), d.indent_width)
+            let text: Arc<str> = d.text(cx).into();
+            let content = d.preview_kind().map(|kind| Arc::new(Content::new(d, kind, text.clone(), accent, cx)));
+            let path = d.path.as_ref().map(|p| p.display().to_string());
+            (text, e.selected_range(), e.cursor(), d.title(), path, d.indent_width, content, d.preview_on)
         };
         let selection = (!sel.is_empty() && sel.end <= text.len() && text.is_char_boundary(sel.start) && text.is_char_boundary(sel.end))
             .then(|| (sel.clone(), text[..sel.start].matches('\n').count() + 1));
@@ -161,6 +182,7 @@ impl PrintDialog {
             }));
         }
         let date = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
+        let faces = layout::rich::faces(&font, s.font_weight, &print_preview::ui_family(cx));
         let mut this = Self {
             ws,
             focus: cx.focus_handle(),
@@ -170,8 +192,7 @@ impl PrintDialog {
             title,
             path: path.unwrap_or_default(),
             date,
-            font,
-            font_weight: s.font_weight,
+            faces,
             font_size_mm,
             tab_size: tab_size.max(1) as usize,
             measure,
@@ -181,6 +202,9 @@ impl PrintDialog {
             printers: None,
             caps: None,
             min_margins: None,
+            print_preview: print_preview && content.is_some(),
+            content,
+            built: None,
             copies: 1,
             pages: PageSet::All,
             selection_only: false,
@@ -221,11 +245,15 @@ impl PrintDialog {
             scroll_acc: 0.,
             caps_task: None,
             margins_task: None,
+            build_task: None,
+            pages_task: None,
             anchors: Default::default(),
             preview: Default::default(),
+            pictures: Default::default(),
             options_scroll: ScrollHandle::new(),
             _subs: subs,
         };
+        cx.on_release(|this, cx| this.pictures.clear(cx)).detach();
         this.relayout(cx);
         this.load_printers(cx);
         this
@@ -364,11 +392,98 @@ impl PrintDialog {
             line_numbers: p.line_numbers,
             tab_size: self.tab_size,
         };
-        let (range, first_line, cursor) = self.source_range();
-        let src = Source { text: &self.text[range], first_line, cursor };
-        self.layout = layout::layout(src, &self.setup, &mut self.measure);
+        self.pages_task = None;
+        if self.shows_preview() {
+            self.lay_out_preview(cx);
+        }
+        // (looked at again: there may turn out to be no preview to show)
+        if !self.shows_preview() {
+            let (range, first_line, cursor) = self.source_range();
+            let src = Source { text: &self.text[range], first_line, cursor };
+            self.layout = layout::layout(src, &self.setup, &mut self.measure);
+        }
         self.select_pages(cx);
         cx.notify();
+    }
+
+    /// Whether the pages show the document's preview rather than its text.
+    fn shows_preview(&self) -> bool {
+        self.print_preview && self.content.is_some() && !matches!(self.built, Some(Err(_)))
+    }
+
+    /// Whether the pages are still being made ready.
+    fn busy(&self) -> bool {
+        self.build_task.is_some() && self.shows_preview() || self.pages_task.is_some()
+    }
+
+    /// The preview's pages: at once for a small document, else in the background. What the preview
+    /// holds is read once (its text parsed, its pictures loaded), then only laid out again.
+    fn lay_out_preview(&mut self, cx: &mut Context<Self>) {
+        let Some(content) = self.content.clone() else { return };
+        let Some(built) = self.built.clone() else {
+            let cursor = self.cursor;
+            if !content.slow() {
+                self.set_built(content.build(cursor));
+                return if self.shows_preview() {
+                    self.lay_out_preview(cx)
+                };
+            }
+            self.layout.pages.clear();
+            if self.build_task.is_none() {
+                self.build_task = Some(cx.spawn(async move |this, cx| {
+                    let started = std::time::Instant::now();
+                    let built = cx.background_spawn(async move { content.build(cursor) }).await;
+                    log::info!("print: the preview made ready in {:?}", started.elapsed());
+                    let _ = this.update(cx, |this, cx| {
+                        this.build_task = None;
+                        this.set_built(built);
+                        // (switched off meanwhile: the text's pages stay)
+                        if this.print_preview {
+                            this.relayout(cx);
+                        }
+                        cx.notify();
+                    });
+                }));
+            }
+            return;
+        };
+        let Ok(built) = built else { return };
+        let (setup, faces, ts) = (self.setup.clone(), self.faces.clone(), cx.text_system().clone());
+        let work = move || layout::rich::layout(&built.doc, built.cursor.unwrap_or(0), &setup, &mut Measured::new(ts, &faces));
+        if !content.large() {
+            self.layout = work();
+            return;
+        }
+        self.layout.pages.clear();
+        self.pages_task = Some(cx.spawn(async move |this, cx| {
+            let started = std::time::Instant::now();
+            let laid = cx.background_spawn(async move { work() }).await;
+            log::info!("print: the preview's {} pages laid out in {:?}", laid.pages.len(), started.elapsed());
+            let _ = this.update(cx, |this, cx| {
+                this.pages_task = None;
+                this.layout = laid;
+                this.select_pages(cx);
+                cx.notify();
+            });
+        }));
+    }
+
+    fn set_built(&mut self, built: Result<Built, String>) {
+        self.built = Some(built.map(Arc::new));
+    }
+
+    /// Whether "Current page" can be told.
+    fn has_current_page(&self) -> bool {
+        !self.shows_preview() || self.content.as_ref().is_some_and(|c| c.has_places())
+    }
+
+    fn set_print_preview(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.print_preview = on;
+        if self.pages == PageSet::Current && !self.has_current_page() {
+            self.pages = PageSet::All;
+        }
+        self.sheet_ix = 0;
+        self.relayout(cx);
     }
 
     fn select_pages(&mut self, cx: &App) {
@@ -378,10 +493,14 @@ impl PrintDialog {
             Ok(pages) => layout::sheets(pages, self.setup.per_sheet),
             Err(_) => Vec::new(),
         };
-        self.sheet_ix = self.sheet_ix.min(self.sheets.len().saturating_sub(1));
+        // (pages still being made ready are none yet: the place among them is kept)
+        if !self.busy() {
+            self.sheet_ix = self.sheet_ix.min(self.sheets.len().saturating_sub(1));
+        }
     }
 
-    fn sheet_texts(&mut self, ix: usize) -> Vec<Text> {
+    /// What is drawn on a sheet.
+    fn sheet_items(&mut self, ix: usize) -> Vec<layout::Item> {
         let Some(on) = self.sheets.get(ix).cloned() else { return Vec::new() };
         let label =
             |n: usize, count: usize| crate::i18n::tf("Page {page} of {count}", &[("page", &n.to_string()), ("count", &count.to_string())]);
@@ -417,8 +536,7 @@ impl PrintDialog {
             copies: self.copies.max(1),
             color: self.prefs.color,
             duplex: self.prefs.duplex,
-            font: self.font.clone(),
-            font_weight: self.font_weight,
+            fonts: self.faces.clone(),
             sheet_mm: self.setup.sheet_mm,
             devmode,
             output: None,
@@ -426,7 +544,7 @@ impl PrintDialog {
     }
 
     fn can_print(&self) -> bool {
-        !self.prefs.printer.is_empty() && !self.sheets.is_empty()
+        !self.prefs.printer.is_empty() && !self.sheets.is_empty() && !self.busy()
     }
 
     fn print(&mut self, devmode: Option<Vec<u8>>, window: &mut Window, cx: &mut Context<Self>) {
@@ -464,7 +582,7 @@ impl PrintDialog {
     /// Prints the selected sheets in the background and closes the dialog.
     fn send(&mut self, job: Job, window: &mut Window, cx: &mut Context<Self>) {
         let started = std::time::Instant::now();
-        let sheets: Vec<Vec<Text>> = (0..self.sheets.len()).map(|i| self.sheet_texts(i)).collect();
+        let sheets: Vec<Vec<layout::Item>> = (0..self.sheets.len()).map(|i| self.sheet_items(i)).collect();
         log::info!("print: {} sheets placed in {:?}", sheets.len(), started.elapsed());
         let prefs = self.prefs.clone();
         crate::settings::update_quiet(cx, |s| s.print = prefs);
@@ -740,7 +858,8 @@ fn small_button(p: &Palette, id: impl Into<ElementId>, icon: L, enabled: bool) -
         .child(Icon::new(icon).size(px(14.)))
 }
 
-fn check_box(p: &Palette, id: &'static str, on: bool, text: &str) -> Stateful<Div> {
+/// A check box; one that means nothing now is dimmed and keeps its state.
+fn check_box(p: &Palette, id: &'static str, on: bool, enabled: bool, text: &str) -> Stateful<Div> {
     h_flex()
         .id(id)
         .role(Role::CheckBox)
@@ -749,7 +868,8 @@ fn check_box(p: &Palette, id: &'static str, on: bool, text: &str) -> Stateful<Di
         .gap_2()
         .py(px(5.))
         .items_center()
-        .cursor_pointer()
+        .when(enabled, |d| d.cursor_pointer())
+        .when(!enabled, |d| d.opacity(0.4).a11y_synthetic_children(|b| b.parent_node().set_disabled()))
         .text_sm()
         .child(
             div().size(px(16.)).flex_shrink_0().rounded(px(4.)).border_1().border_color(if on { p.accent } else { p.text_secondary }).when(
@@ -854,39 +974,84 @@ impl Render for PrintDialog {
     }
 }
 
+/// A colour of the paper.
+fn ink(c: layout::Color) -> Rgba {
+    rgb((c.0 as u32) << 16 | (c.1 as u32) << 8 | c.2 as u32)
+}
+
 impl PrintDialog {
+    /// One thing on the sheet, `scale` pixels to a millimetre.
+    fn draw(&mut self, item: layout::Item, scale: f32) -> AnyElement {
+        let color = self.prefs.color;
+        let at = |r: &layout::Rect| div().absolute().left(px(r.x * scale)).top(px(r.y * scale)).w(px(r.w * scale)).h(px(r.h * scale));
+        match item {
+            layout::Item::Text(t) => {
+                let face = &self.faces[t.font];
+                div()
+                    .absolute()
+                    .left(px(t.x * scale))
+                    .top(px(t.top * scale))
+                    .font(print_preview::gpui_font(face))
+                    .text_size(px(t.size * scale))
+                    .line_height(px(t.height * scale))
+                    .whitespace_nowrap()
+                    .text_color(ink(t.color.ink(color)))
+                    .child(t.text)
+                    .into_any_element()
+            }
+            layout::Item::Fill { rect, color: c, radius } => {
+                // (a hairline is at least a pixel, else it comes and goes with its place)
+                let thin = layout::Rect { w: rect.w.max(1. / scale), h: rect.h.max(1. / scale), ..rect };
+                at(&thin).rounded(px(radius * scale)).bg(ink(c.paint(color))).into_any_element()
+            }
+            layout::Item::Frame { rect, width, color: c, radius } => at(&rect)
+                .rounded(px(radius * scale))
+                .border(px((width * scale).max(1.)))
+                .border_color(ink(c.paint(color)))
+                .into_any_element(),
+            layout::Item::Line { points, width, color: c } => {
+                let c = ink(c.paint(color));
+                canvas(
+                    |_, _, _| {},
+                    move |b, _, window, _| {
+                        let to = |p: &(f32, f32)| b.origin + point(px(p.0 * scale), px(p.1 * scale));
+                        let mut path = PathBuilder::stroke(px((width * scale).max(1.)));
+                        for (i, p) in points.iter().enumerate() {
+                            if i == 0 {
+                                path.move_to(to(p));
+                            } else {
+                                path.line_to(to(p));
+                            }
+                        }
+                        if let Ok(path) = path.build() {
+                            window.paint_path(path, c);
+                        }
+                    },
+                )
+                .absolute()
+                .size_full()
+                .into_any_element()
+            }
+            layout::Item::Picture { rect, picture } => {
+                let image = self.pictures.shown(&picture, color, rect.w * scale);
+                at(&rect).child(img(image).size_full().object_fit(ObjectFit::Fill)).into_any_element()
+            }
+        }
+    }
+
     fn render_preview(&mut self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let area = self.preview.get();
         let (aw, ah) = (f32::from(area.size.width) - 48., f32::from(area.size.height) - NAV_H - 32.);
         let (sw, sh) = self.setup.sheet_mm;
         let scale = if aw > 0. && ah > 0. { (aw / sw).min(ah / sh) } else { 0. };
-        let mut sheet = div()
-            .relative()
-            .flex_shrink_0()
-            .w(px(sw * scale))
-            .h(px(sh * scale))
-            .bg(gpui_kit::white())
-            .shadow_md()
-            .overflow_hidden()
-            .font_family(self.font.clone())
-            .font_weight(FontWeight(self.font_weight as f32));
+        let mut sheet =
+            div().relative().flex_shrink_0().w(px(sw * scale)).h(px(sh * scale)).bg(gpui_kit::white()).shadow_md().overflow_hidden();
         if scale > 0. {
-            let grey = hsla(0., 0., 0.38, 1.);
-            for t in self.sheet_texts(self.sheet_ix) {
-                sheet = sheet.child(
-                    div()
-                        .absolute()
-                        .left(px(t.x * scale))
-                        .top(px(t.top * scale))
-                        .text_size(px(t.size * scale))
-                        .line_height(px(t.height * scale))
-                        .whitespace_nowrap()
-                        .text_color(if t.muted && self.prefs.color { grey } else { gpui_kit::black() })
-                        .child(t.text),
-                );
-            }
+            let items = self.sheet_items(self.sheet_ix);
+            sheet = sheet.children(items.into_iter().map(|i| self.draw(i, scale)));
         }
-        let error = self.selected.as_ref().err().cloned();
+        let busy = self.busy();
+        let error = self.selected.as_ref().err().filter(|_| !busy).cloned();
         let count = self.sheets.len();
         let ix = self.sheet_ix;
         let page_text: SharedString =
@@ -979,6 +1144,18 @@ impl PrintDialog {
             }))
             .child(
                 div().flex_1().min_h_0().flex().items_center().justify_center().pt_4().child(match error {
+                    _ if busy => {
+                        let text = t!("Preparing the pages…");
+                        div()
+                            .id("pv-busy")
+                            .role(Role::Label)
+                            .aria_value(text)
+                            .a11y_synthetic_children(|b| b.parent_node().set_live(LIVE))
+                            .text_sm()
+                            .text_color(p.text_secondary)
+                            .child(text)
+                            .into_any_element()
+                    }
                     Some(bad) => div()
                         .max_w(px(360.))
                         .text_center()
@@ -999,7 +1176,10 @@ impl PrintDialog {
 
     fn render_options(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let sheets = self.paper_count();
-        let count_text = if sheets == 1 {
+        let count_text = if self.busy() {
+            // (not known yet)
+            String::new()
+        } else if sheets == 1 {
             t!("1 sheet of paper").to_string()
         } else {
             crate::i18n::tf("{count} sheets of paper", &[("count", &sheets.to_string())])
@@ -1055,6 +1235,35 @@ impl PrintDialog {
                 .child(anchor(&self.anchors, "printer")),
             ),
         );
+
+        // Print the preview: only for a document that has one, off and grayed out when it cannot be shown
+        if self.content.is_some() {
+            let on = self.shows_preview();
+            let problem = self.built.as_ref().and_then(|b| b.as_ref().err()).cloned();
+            let (enabled, name) = (problem.is_none(), t!("Print the preview"));
+            let about = problem.unwrap_or_else(|| t!("Print what the preview shows instead of the text.").to_string());
+            body = body.child(
+                h_flex()
+                    .id("pr-preview")
+                    .role(Role::Switch)
+                    .aria_label(name)
+                    .aria_description(about.clone())
+                    .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                    .when(!enabled, |d| d.a11y_synthetic_children(|b| b.parent_node().set_disabled()))
+                    .gap_3()
+                    .items_center()
+                    .when(enabled, |d| d.cursor_pointer())
+                    .child(
+                        v_flex().flex_1().min_w_0().text_sm().child(name).child(div().text_xs().text_color(p.text_secondary).child(about)),
+                    )
+                    .child(crate::settings_view::switch_track(p, on).when(!enabled, |d| d.opacity(0.4)))
+                    .on_press(cx, move |this, _, cx| {
+                        if enabled {
+                            this.set_print_preview(!on, cx)
+                        }
+                    }),
+            );
+        }
 
         // Copies
         let copies = self.copies;
@@ -1129,7 +1338,7 @@ impl PrintDialog {
             combo(field, t!("Pages"), Self::page_set_label(pages), true, cx, move |this, window, cx| {
                 let opts = [PageSet::All, PageSet::Odd, PageSet::Even, PageSet::Current, PageSet::Custom]
                     .into_iter()
-                    .map(|s| (s, Self::page_set_label(s).to_string(), true))
+                    .map(|s| (s, Self::page_set_label(s).to_string(), s != PageSet::Current || this.has_current_page()))
                     .collect();
                 let items = this.choices(
                     opts,
@@ -1471,24 +1680,31 @@ impl PrintDialog {
             );
         }
 
-        // Options
+        // Options (line numbers and the selection belong to the text)
         let (headers, numbers, sel_only) = (self.prefs.headers, self.prefs.line_numbers, self.selection_only);
+        let of_text = !self.shows_preview();
         let mut options = v_flex()
             .child(label(p, t!("Options")).mb_1())
             .child(
-                check_box(p, "pr-headers", headers, t!("Print headers and footers"))
+                check_box(p, "pr-headers", headers, true, t!("Print headers and footers"))
                     .on_press(cx, |this, _, cx| this.update_prefs(cx, |p| p.headers = !p.headers)),
             )
-            .child(
-                check_box(p, "pr-numbers", numbers, t!("Print line numbers"))
-                    .on_press(cx, |this, _, cx| this.update_prefs(cx, |p| p.line_numbers = !p.line_numbers)),
-            );
-        if self.selection.is_some() {
-            options = options.child(check_box(p, "pr-selection", sel_only, t!("Print selection only")).on_press(cx, |this, _, cx| {
-                this.selection_only = !this.selection_only;
-                this.sheet_ix = 0;
-                this.relayout(cx);
+            .child(check_box(p, "pr-numbers", numbers, of_text, t!("Print line numbers")).on_press(cx, move |this, _, cx| {
+                if of_text {
+                    this.update_prefs(cx, |p| p.line_numbers = !p.line_numbers)
+                }
             }));
+        if self.selection.is_some() {
+            options = options.child(check_box(p, "pr-selection", sel_only, of_text, t!("Print selection only")).on_press(
+                cx,
+                move |this, _, cx| {
+                    if of_text {
+                        this.selection_only = !this.selection_only;
+                        this.sheet_ix = 0;
+                        this.relayout(cx);
+                    }
+                },
+            ));
         }
         body.child(options)
     }
