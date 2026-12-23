@@ -121,10 +121,22 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       colour. It always exports the preview when the document has one, whether the tab
                       shows it or not, and waits for its pages. Nothing is left out: a JSON tree has every
                       node open and its long values whole, and data over the preview's 50,000 rows or
-                      nodes is exported as text
+                      nodes is exported as text. Once the file is chosen everything runs in the background
+                      (layout, drawing, writing) and the ring counts the pages. Microsoft Print to PDF takes
+                      the pages at once and makes the PDF from them inside `EndDoc` (1,100 pages: 5 s, then
+                      199 s, one core busy in Windows' `printfilterpipelinesvc`), so for a job that writes a
+                      file the count is the spooler's `PagesPrinted`, asked for from another thread
+                      (`rp_win::print`, `end_file`)
   src/export.rs       File › Export: what its formats share (the question for the file, the extension, the
                       messages), and HTML (`export_html`, the command `ExportHtml`, no default key, Markdown
                       only: the item is grayed out for other documents). See "Export to HTML", below
+  src/tasks.rs        work in the background and its progress ring in the status bar (before the indentation),
+                      with what it is and how far in the tooltip. For anything that takes a while: `begin`
+                      gives a `Progress` that the worker counts on (`done(n, total)`) or names a stage of
+                      (`stage`: the ring turns); the task ends when the last `Progress` is dropped. The ring
+                      comes after 0.4 s. Used by the PDF and HTML exports and by printing. The app does not
+                      end under a task: with its last window closed, or after Exit, the process stays without a
+                      window until the work is done (`app::quit_when_done`), and Restart and update waits for it
   src/print_preview.rs what the preview shows made ready for printing ("Print the preview", below): the
                       document into `rich::Doc` (Markdown by the preview's own parser, code by its highlighter),
                       its pictures read, the fonts measured, all without a window, so also in the background
@@ -298,6 +310,11 @@ a separate single-instance group.
   last window" and quitting. The workspace is registered in the same update as it leaves `opening`.
   A window that fails to open keeps its tabs in the saved session. Never keep a `WindowHandle` or
   workspace you just asked for: it does not exist yet.
+- **No window, process still there** (Keep running in the background, or work finishing after the last
+  window closed): the session was saved as the window closed. Nothing may save it again until a window is
+  open (a session without windows deletes the recovery copies: `app::session_dirty` checks), and whatever
+  opens a window then brings the saved session back first (`restore_session`, `open_from_tray`), as a
+  start does. Both lost unsaved text until December 2026.
 - **Look**: colours come from `theme::Palette` (rustyfiles' values); radius 8 / 6; cards on
   `p.hover` with `p.border`; Lucide icons via `gpui_kit::assets::IconName` — a new icon must be
   added to `icon_assets!` in `assets.rs` (only listed icons are embedded).

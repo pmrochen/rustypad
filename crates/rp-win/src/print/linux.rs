@@ -105,19 +105,19 @@ impl pdf::Fonts for System {
 }
 
 /// The job's sheets as a PDF.
-fn render(job: &Job, sheets: &[Vec<Item>]) -> anyhow::Result<Vec<u8>> {
+fn render(job: &Job, sheets: &[Vec<Item>], done: &(dyn Fn(usize) + Sync)) -> anyhow::Result<Vec<u8>> {
     let doc = Doc { title: &job.title, sheet_mm: job.sheet_mm, color: job.color, faces: &job.fonts };
-    pdf::write(&doc, sheets, &mut System::default())
+    pdf::write(&doc, sheets, &mut System::default(), done)
 }
 
-pub fn print(job: &Job, sheets: &[Vec<Item>]) -> anyhow::Result<bool> {
+pub fn print(job: &Job, sheets: &[Vec<Item>], done: &(dyn Fn(usize) + Sync)) -> anyhow::Result<bool> {
     // (Save to PDF without a file chosen: nothing to do)
     if job.printer == SAVE_TO_PDF && job.output.is_none() {
         return Ok(false);
     }
     let started = std::time::Instant::now();
     // (copies of a file are the same file: one is written)
-    let data = render(job, sheets)?;
+    let data = render(job, sheets, done)?;
     log::info!("print: {} sheets as a PDF of {} KB in {:?}", sheets.len(), data.len() / 1024, started.elapsed());
     if let Some(path) = &job.output {
         std::fs::write(path, data).map_err(|e| anyhow::anyhow!("{path}: {e}"))?;

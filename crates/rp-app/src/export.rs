@@ -40,6 +40,12 @@ pub fn export_html(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Wor
             let asked = cx.update(|_, cx| ask_file(&title, path.as_deref(), "html", cx))?;
             let Some(to) = asked.await?? else { return Ok(None) };
             let Some(to) = with_extension(to, &["html", "htm"], cx).await? else { return Ok(None) };
+            let name = to.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            // (held to the end; its steps cannot be counted, so the ring turns)
+            let _progress = cx.update(|_, cx| {
+                let title = crate::i18n::tf("Exporting {file}", &[("file", &name)]);
+                crate::tasks::begin(title, t!("Making the web page…"), |_, _| String::new(), cx)
+            })?;
             cx.background_spawn(async move {
                 let page = markdown_page(&text, &stem(&title), path.as_deref().and_then(Path::parent), &*assets);
                 rp_core::paths::write_atomic(&to, page.as_bytes()).map_err(|e| anyhow::anyhow!("{}: {e}", to.display()))?;

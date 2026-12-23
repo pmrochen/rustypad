@@ -27,6 +27,8 @@ pub struct AppState {
     /// The palette of the last drawn window (used by code that has no window at hand).
     pub palette: Option<Palette>,
     pub quitting: bool,
+    /// The app is closed, but for the work it still does in the background (`quit_when_done`).
+    pub leaving: bool,
     /// Windows asked for and not made yet.
     pub opening: Opening,
 }
@@ -151,8 +153,11 @@ pub fn session_dirty(cx: &mut App) {
         cx.background_executor().timer(Duration::from_millis(800)).await;
         let session = cx.update(|cx| {
             state(cx).session_save_pending = false;
-            collect_session(cx)
+            // (the last window has closed meanwhile, and the process stays: its tabs were saved as it
+            // closed, and a session without windows would delete their unsaved text)
+            (window_count(cx) > 0).then(|| collect_session(cx))
         });
+        let Some(session) = session else { return };
         cx.background_executor()
             .spawn(async move {
                 if let Err(e) = session.save() {
@@ -199,7 +204,7 @@ pub fn window_closing(id: WindowId, cx: &mut App) {
         save_session_now(cx);
     }
     state(cx).windows.retain(|w| w.window_id() != id);
-    if last && !stays_in_background(cx) {
+    if last && !stays_in_background(cx) && !crate::tasks::running(cx) {
         crate::single_instance::quitting();
     }
 }
@@ -285,11 +290,37 @@ pub fn last_window_closed(cx: &mut App) {
     if state(cx).quitting || !state(cx).opening.is_empty() {
         return;
     }
-    if stays_in_background(cx) {
+    if stays_in_background(cx) && !state(cx).leaving {
         crate::background::went_background(cx);
     } else {
-        quit(cx);
+        quit_when_done(cx);
     }
+}
+
+/// Quits, but not under a running task (a PDF being written): the windows close at once, and the
+/// process goes when the work is done, unless a window has been opened again by then. Launches are
+/// answered meanwhile. The session has been saved.
+pub fn quit_when_done(cx: &mut App) {
+    if !crate::tasks::running(cx) {
+        quit(cx);
+        return;
+    }
+    if std::mem::replace(&mut state(cx).leaving, true) {
+        return;
+    }
+    log::info!("the process stays until its background work is done");
+    rp_win::tray::hide();
+    // (deferred: Exit comes from inside a window, which cannot be updated again from there)
+    cx.defer(|cx| {
+        for w in state(cx).windows.clone() {
+            let _ = w.update(cx, |_, window, _| window.remove_window());
+        }
+    });
+    crate::tasks::when_idle(cx, |cx| {
+        if std::mem::take(&mut state(cx).leaving) && window_count(cx) == 0 {
+            quit(cx);
+        }
+    });
 }
 
 pub fn quit(cx: &mut App) {

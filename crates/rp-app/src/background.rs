@@ -30,8 +30,8 @@ pub fn init(cx: &mut App) {
                 use crate::workspace::WindowInit;
                 let target = match e {
                     rp_win::tray::TrayEvent::Open => crate::open_or_focus(cx),
-                    rp_win::tray::TrayEvent::NewWindow => Some(crate::Target::Opening(crate::open_window(WindowInit::Empty, cx))),
-                    rp_win::tray::TrayEvent::Settings => Some(crate::Target::Opening(crate::open_window(WindowInit::Settings, cx))),
+                    rp_win::tray::TrayEvent::NewWindow => Some(crate::open_from_tray(WindowInit::Empty, cx)),
+                    rp_win::tray::TrayEvent::Settings => Some(crate::open_from_tray(WindowInit::Settings, cx)),
                     rp_win::tray::TrayEvent::Quit => return crate::quit_all(cx),
                 };
                 // on Wayland the window comes to the front only with the panel's token

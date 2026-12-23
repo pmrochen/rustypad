@@ -2,7 +2,8 @@
 //! encoding, plus the language and, at the far right, the spelling dictionary's tag ("en-US", with a red
 //! wavy underline while spell checking is on). Each part is a button: position opens Go to line, zoom
 //! shows a slider, the others open their lists, drawn like the app's other menus (`ctx_menu`) and
-//! rising from the part; the spelling part opens the right-click menu's Spelling submenu.
+//! rising from the part; the spelling part opens the right-click menu's Spelling submenu. While work
+//! goes on in the background, its progress ring is before the indentation (`tasks`).
 
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -114,6 +115,8 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
         })
         .child(div().id("st-count").role(Role::Label).aria_value(count.clone()).px_2().child(count))
         .child(div().flex_1())
+        // (beside the free space, so that nothing moves when it comes and goes)
+        .children(crate::tasks::ring(p, ws.open_menu().is_none(), cx))
         .child(list(0, "st-indent", indent, cx))
         .child(sep())
         .child(list(1, "st-lang", language_label(&lang), cx))

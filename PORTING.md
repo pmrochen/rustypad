@@ -458,8 +458,10 @@ has one (on Windows through Microsoft Print to PDF). "Print using the system dia
   Unit tests: the CUPS parsers on real `lpstat`, `lpoptions` and PPD output
   (`print/fixtures`) and the PDF writer (pages, fonts, ToUnicode, fallbacks, right-to-left order).
 - **Timings** (sandbox, `--profile fast`): a 1 MB text (240 pages): the dialog opens in about 0.2 s;
-  Print places the sheets on the UI thread in 28 ms, then makes the PDF (611 KB) in the background in
-  0.4 s; typing in the editor right after Print went on without a pause. A page of mixed scripts takes
+  Print places the sheets in 28 ms and makes the PDF (611 KB) in 0.4 s, both in the background; typing
+  in the editor right after Print went on without a pause. Export to PDF of 4.7 MB of text (1,035 pages)
+  takes about 2 s, of 23.6 MB (3,449 pages) about 13 s, with the pages counted in the status bar's ring
+  (CLAUDE.md, `tasks.rs`). A page of mixed scripts takes
   about 25 ms.
 - **What differs from Windows**: copies are CUPS' (`-n`, collated); Save to PDF writes one copy;
   Hebrew next to DejaVu Sans Mono comes out in FreeMono (fontconfig's monospace fallback), where

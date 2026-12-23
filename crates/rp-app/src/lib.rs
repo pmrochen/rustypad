@@ -29,6 +29,7 @@ pub mod settings_view;
 pub mod single_instance;
 pub mod spelling;
 pub mod status_bar;
+pub mod tasks;
 pub mod theme;
 pub mod update_splash;
 pub mod workspace;
@@ -270,7 +271,12 @@ fn activate_new(handle: WindowHandle<gpui_kit::base::Root>, token: String, cx: &
 
 fn open_args(args: Args, cx: &mut App) -> Option<Target> {
     let enc = args.encoding.as_deref().and_then(rp_core::encoding::TextEncoding::from_label);
-    let target = front_target(cx);
+    if args.files.is_empty() && !args.settings && front_target(cx).is_none() {
+        return open_or_focus(cx);
+    }
+    // (no window: the process waited in the background. The saved session comes back with the files,
+    // as at a start: the next save would otherwise replace it, and delete its unsaved text)
+    let target = front_target(cx).or_else(|| restore_session(cx).map(Target::Opening));
     if args.files.is_empty() {
         if args.settings {
             return Some(match target {
@@ -289,9 +295,6 @@ fn open_args(args: Args, cx: &mut App) -> Option<Target> {
                 }
                 None => Target::Opening(open_window(WindowInit::Settings, cx)),
             });
-        }
-        if target.is_none() {
-            return open_or_focus(cx);
         }
         // Notepad: starting it again opens another window
         return Some(Target::Opening(open_window(WindowInit::Empty, cx)));
@@ -351,16 +354,33 @@ pub fn open_or_focus(cx: &mut App) -> Option<Target> {
         OpenOrFocus::Wait(id) => return Some(Target::Opening(id)),
         OpenOrFocus::Restore => {}
     }
-    let s = settings::get(cx).clone();
-    let session = if s.startup == StartupPref::Continue { Session::load() } else { Session::default() };
+    let id = restore_session(cx).unwrap_or_else(|| open_window(WindowInit::Empty, cx));
+    Some(Target::Opening(id))
+}
+
+/// Asks for the windows of the saved session, when none is open (the process stayed without one):
+/// the last of them.
+fn restore_session(cx: &mut App) -> Option<u64> {
+    if settings::get(cx).startup != StartupPref::Continue {
+        return None;
+    }
+    let session = Session::load();
     // windows that failed to open are in the saved session: they are tried again now, not kept twice
     app::state(cx).opening.failed.clear();
     let mut last = None;
     for ws in session.windows.into_iter().filter(|w| !w.tabs.is_empty()) {
         last = Some(open_window(WindowInit::Session(ws), cx));
     }
-    let id = last.unwrap_or_else(|| open_window(WindowInit::Empty, cx));
-    Some(Target::Opening(id))
+    last
+}
+
+/// The tray's "New window" and "Settings": a window of their own, and the saved session's when none
+/// is open.
+pub fn open_from_tray(init: WindowInit, cx: &mut App) -> Target {
+    if front_target(cx).is_none() {
+        restore_session(cx);
+    }
+    Target::Opening(open_window(init, cx))
 }
 
 /// What the tray's "Open" (or a plain launch with no window) does.
@@ -524,6 +544,8 @@ pub fn open_window(init: WindowInit, cx: &mut App) -> u64 {
 /// A window is made: the tray icon goes, and what was sent to it meanwhile is delivered.
 fn window_ready(handle: WindowHandle<gpui_kit::base::Root>, ws: Entity<Workspace>, waiting: Option<app::OpeningWindow>, cx: &mut App) {
     rp_win::tray::hide();
+    // (it was only finishing its work, and is in use again)
+    app::state(cx).leaving = false;
     if settings::get(cx).run_in_background {
         background::sync(cx);
     }
@@ -562,7 +584,7 @@ fn window_failed(id: u64, cx: &mut App) {
 pub fn quit_all(cx: &mut App) {
     if settings::get(cx).recover_unsaved {
         app::save_session_now(cx);
-        app::quit(cx);
+        app::quit_when_done(cx);
         return;
     }
     // (windows still on their way have no unsaved text to ask about: the session keeps their tabs)
@@ -583,7 +605,7 @@ pub fn quit_all(cx: &mut App) {
         if opening {
             app::save_session_now(cx);
         }
-        app::quit(cx);
+        app::quit_when_done(cx);
     }
 }
 

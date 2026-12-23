@@ -157,19 +157,20 @@ pub fn min_margins(printer: &str, paper: u16, landscape: bool) -> Option<[f32; 4
 }
 
 /// Prints the sheets (each a list of what is drawn, in mm on the sheet). `Ok(false)`: the user cancelled
-/// (Microsoft Print to PDF's file dialog, for one).
-pub fn print(job: &Job, sheets: &[Vec<Item>]) -> anyhow::Result<bool> {
+/// (Microsoft Print to PDF's file dialog, for one). `done` is told how many sheets are finished, as
+/// they are, on any thread.
+pub fn print(job: &Job, sheets: &[Vec<Item>], done: &(dyn Fn(usize) + Sync)) -> anyhow::Result<bool> {
     #[cfg(windows)]
     {
-        imp::print(job, sheets)
+        imp::print(job, sheets, done)
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        linux::print(job, sheets)
+        linux::print(job, sheets, done)
     }
     #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     {
-        let _ = (job, sheets);
+        let _ = (job, sheets, done);
         anyhow::bail!("printing is not available on this system")
     }
 }
@@ -462,7 +463,7 @@ mod imp {
         result.map_err(|e| anyhow::anyhow!("{path}: {e}"))
     }
 
-    pub fn print(job: &Job, sheets: &[Vec<Item>]) -> anyhow::Result<bool> {
+    pub fn print(job: &Job, sheets: &[Vec<Item>], done: &(dyn Fn(usize) + Sync)) -> anyhow::Result<bool> {
         if let Some(path) = &job.output {
             check_writable(path)?;
         }
@@ -475,12 +476,12 @@ mod imp {
         if dc.is_invalid() {
             anyhow::bail!("couldn't open the printer {}", job.printer);
         }
-        let result = draw(dc, job, sheets, rounds);
+        let result = draw(dc, job, sheets, rounds, done);
         let _ = unsafe { DeleteDC(dc) };
         result
     }
 
-    fn draw(dc: HDC, job: &Job, sheets: &[Vec<Item>], rounds: u16) -> anyhow::Result<bool> {
+    fn draw(dc: HDC, job: &Job, sheets: &[Vec<Item>], rounds: u16, done: &(dyn Fn(usize) + Sync)) -> anyhow::Result<bool> {
         let g = |i| unsafe { GetDeviceCaps(Some(dc), i) } as f32;
         let (dpi_x, dpi_y) = (g(LOGPIXELSX).max(1.0), g(LOGPIXELSY).max(1.0));
         let (off_x, off_y) = (g(PHYSICALOFFSETX), g(PHYSICALOFFSETY));
@@ -492,7 +493,8 @@ mod imp {
             lpszOutput: output.as_ref().map_or(PCWSTR::null(), |o| PCWSTR(o.as_ptr())),
             ..Default::default()
         };
-        if unsafe { StartDocW(dc, &info) } <= 0 {
+        let id = unsafe { StartDocW(dc, &info) };
+        if id <= 0 {
             let err = unsafe { GetLastError() };
             if err.0 == ERROR_CANCELLED {
                 return Ok(false);
@@ -514,8 +516,8 @@ mod imp {
                 let _ = SetBrushOrgEx(dc, 0, 0, None);
             }
             let page = PageDc { dc, dpi: (dpi_x, dpi_y), off: (off_x, off_y), color: job.color };
-            for _ in 0..rounds {
-                for sheet in sheets {
+            for round in 0..rounds as usize {
+                for (n, sheet) in sheets.iter().enumerate() {
                     if unsafe { StartPage(dc) } <= 0 {
                         anyhow::bail!("the printer did not take the page");
                     }
@@ -531,6 +533,10 @@ mod imp {
                     if unsafe { EndPage(dc) } <= 0 {
                         anyhow::bail!("the printer did not take the page");
                     }
+                    // (all the copies together are the job's sheets once)
+                    if job.output.is_none() {
+                        done((round * sheets.len() + n + 1) / rounds as usize);
+                    }
                 }
             }
             Ok(true)
@@ -541,12 +547,53 @@ mod imp {
                 let _ = DeleteObject(f.into());
             }
             if result.is_ok() {
-                EndDoc(dc);
+                if job.output.is_some() {
+                    end_file(dc, id as u32, &job.printer, |printed| done((printed / rounds as usize).min(sheets.len())));
+                } else {
+                    EndDoc(dc);
+                }
             } else {
                 AbortDoc(dc);
             }
         }
         result
+    }
+
+    /// `EndDoc` for a job that writes a file: it returns once the file is there. That takes most of the
+    /// time (Microsoft Print to PDF took 199 s for 1,100 pages that were sent in 5 s), so meanwhile the
+    /// spooler is asked how many pages it has finished.
+    fn end_file(dc: HDC, id: u32, printer: &str, printed: impl Fn(usize) + Sync) {
+        let (ended, end) = std::sync::mpsc::channel::<()>();
+        let printed = &printed;
+        std::thread::scope(|s| {
+            s.spawn(move || {
+                let Some(h) = Handle::open(&wide(printer)) else { return };
+                while end.recv_timeout(std::time::Duration::from_millis(250)) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                    // (none once the job has left the queue)
+                    match pages_printed(&h, id) {
+                        // (still 0 while the driver starts)
+                        Some(0) => {}
+                        Some(n) => printed(n as usize),
+                        None => break,
+                    }
+                }
+            });
+            unsafe { EndDoc(dc) };
+            drop(ended);
+        });
+    }
+
+    fn pages_printed(printer: &Handle, id: u32) -> Option<u32> {
+        let mut size = 0u32;
+        let _ = unsafe { GetJobW(printer.0, id, 1, None, &mut size) };
+        if size == 0 {
+            return None;
+        }
+        // (aligned for the structure at its start)
+        let mut buf = vec![0u64; (size as usize).div_ceil(8)];
+        let bytes = unsafe { std::slice::from_raw_parts_mut(buf.as_mut_ptr() as *mut u8, size as usize) };
+        unsafe { GetJobW(printer.0, id, 1, Some(bytes), &mut size) }.ok().ok()?;
+        Some(unsafe { (*(buf.as_ptr() as *const JOB_INFO_1W)).PagesPrinted })
     }
 
     /// The fonts made so far, by the document's font and the height.
