@@ -2,7 +2,7 @@
 //! draws its title bar itself, so Windows does not know the app's icon in it as the place that opens
 //! this menu; GPUI has a call for it on Linux (`Window::show_window_menu`) and none on Windows.
 //!
-//! Outside Windows the two that open it do nothing.
+//! Outside Windows the one that opens it does nothing.
 
 /// Where a menu opened from the app's icon goes, in the window's client area (screen pixels): the
 /// icon's place, under which the menu drops.
@@ -14,25 +14,17 @@ pub struct IconRect {
     pub bottom: i32,
 }
 
-/// Opens the window's menu (`hwnd`: its Win32 handle) under the app's icon and does what is chosen in
-/// it.
+/// Opens the window's menu (`hwnd`: its Win32 handle) under the app's icon (or the menu button
+/// in its place) and does what is chosen in it. `keyboard`: opened with Alt+Space, so its first item is
+/// highlighted, as Windows does.
 ///
 /// It returns once the menu has closed, and Windows runs the app's messages meanwhile: call it with
 /// nothing of the app borrowed (GPUI would panic), from a task and not from an event handler.
-pub fn show_under_icon(hwnd: isize, icon: IconRect) {
+pub fn show_under_icon(hwnd: isize, icon: IconRect, keyboard: bool) {
     #[cfg(windows)]
-    imp::show_under_icon(hwnd, icon);
+    imp::show_under_icon(hwnd, icon, keyboard);
     #[cfg(not(windows))]
-    let _ = (hwnd, icon);
-}
-
-/// Opens the window's menu as Alt+Space does: where Windows puts it, its first item highlighted. The
-/// menu opens after this returns.
-pub fn show_from_keyboard(hwnd: isize) {
-    #[cfg(windows)]
-    imp::show_from_keyboard(hwnd);
-    #[cfg(not(windows))]
-    let _ = hwnd;
+    let _ = (hwnd, icon, keyboard);
 }
 
 /// Whether a window is a Wayland one, where the place of its menu is counted from the window without
@@ -46,24 +38,19 @@ mod imp {
     use super::IconRect;
     use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{ClientToScreen, PtInRect};
+    use windows::Win32::UI::Input::KeyboardAndMouse::VK_DOWN;
     use windows::Win32::UI::WindowsAndMessaging::{
         EnableMenuItem, GWL_STYLE, GetSystemMenu, GetWindowLongW, HMENU, IsIconic, IsZoomed, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, MSG,
-        PM_NOREMOVE, PM_REMOVE, PeekMessageW, PostMessageW, SC_CLOSE, SC_KEYMENU, SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE,
-        SetMenuDefaultItem, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenu, WINDOW_STYLE, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-        WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_SYSCOMMAND, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME,
+        PM_NOREMOVE, PM_REMOVE, PeekMessageW, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE,
+        SetMenuDefaultItem, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenu, WINDOW_STYLE, WM_KEYDOWN, WM_LBUTTONDBLCLK,
+        WM_LBUTTONDOWN, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_SYSCOMMAND, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME,
     };
 
     fn window(hwnd: isize) -> HWND {
         HWND(hwnd as *mut core::ffi::c_void)
     }
 
-    pub(super) fn show_from_keyboard(hwnd: isize) {
-        crate::system::allow_dark_menus();
-        // (what Windows itself sends for Alt+Space)
-        let _ = unsafe { PostMessageW(Some(window(hwnd)), WM_SYSCOMMAND, WPARAM(SC_KEYMENU as usize), LPARAM(' ' as isize)) };
-    }
-
-    pub(super) fn show_under_icon(hwnd: isize, icon: IconRect) {
+    pub(super) fn show_under_icon(hwnd: isize, icon: IconRect, keyboard: bool) {
         let hwnd = window(hwnd);
         crate::system::allow_dark_menus();
         unsafe {
@@ -75,6 +62,12 @@ mod imp {
             let (mut from, mut to) = (POINT { x: icon.left, y: icon.top }, POINT { x: icon.right, y: icon.bottom });
             let _ = ClientToScreen(hwnd, &mut from);
             let _ = ClientToScreen(hwnd, &mut to);
+            if keyboard {
+                // Highlights the first item once the menu is open. (Not `SC_KEYMENU`, which Windows itself
+                // sends for Alt+Space: after it an Escape closes the menu but leaves the window in
+                // Windows' menu mode, and the next key typed is lost.)
+                let _ = PostMessageW(Some(hwnd), WM_KEYDOWN, WPARAM(VK_DOWN.0 as usize), LPARAM(0x0150_0001));
+            }
             let chosen = TrackPopupMenu(menu, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD, from.x, to.y, None, hwnd, None);
             if chosen.0 != 0 {
                 let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(chosen.0 as usize), LPARAM(0));

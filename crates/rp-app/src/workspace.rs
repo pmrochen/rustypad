@@ -1211,10 +1211,6 @@ impl Workspace {
         }
         // (a full-screen window has none in Windows)
         let Some(hwnd) = crate::theme::native_hwnd(window).filter(|_| !window.is_fullscreen()) else { return };
-        if !from_icon {
-            rp_win::window_menu::show_from_keyboard(hwnd);
-            return;
-        }
         let scale = window.scale_factor();
         let screen = |v: Pixels| (f32::from(v) * scale).round() as i32;
         let icon = rp_win::window_menu::IconRect {
@@ -1224,7 +1220,7 @@ impl Workspace {
             bottom: screen(corner.bottom()),
         };
         // In a task: the app's messages run while the menu is open, so nothing may be borrowed then.
-        cx.spawn(async move |_, _| rp_win::window_menu::show_under_icon(hwnd, icon)).detach();
+        cx.spawn(async move |_, _| rp_win::window_menu::show_under_icon(hwnd, icon, !from_icon)).detach();
     }
 
     /// Shift+F10 or the context-menu key: the editor's right-click menu, at the caret. Only while the

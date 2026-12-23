@@ -711,6 +711,15 @@ release build and a start-up check (PORTING.md).
   find bar opens nothing; "Show context menu" from the command palette opens it at the caret; the
   right click still opens it at the pointer. Not run on Linux (the key names were read from GPUI's
   Linux code, not tried).
+- The window's own menu (December 2026, PR 72): a press on the app's icon (there while the menu bar is
+  on) and Alt+Space (the command `ShowWindowMenu`, with the menu bar on or off) open the system's
+  (`Workspace::show_window_menu`; on Windows `rp_win::window_menu`, on Linux the window manager's:
+  PORTING.md). Checked on Windows 11 (build 26300, x64, 150 %, real keys and clicks, posted messages
+  and a UIA client): its place under the icon, also in Arabic, which items are grayed out, each item,
+  closing it, Alt+Space in the editor, the find bar, Settings and over rustypad's menus, typing after
+  it. Its colours follow Windows' app mode, not rustypad's theme. Not checked: dark Windows, a second
+  monitor, full screen (it is not opened there), Narrator and NVDA. A right click on the title bar
+  opens nothing on Windows (as before; the cause is not looked into).
 - **Known issue: a long right-to-left paragraph in the Markdown preview shows its lines out of
   order** (Windows and Linux). Checked on Windows 11 with gpui-kit 1.0 (December 2026): headings,
   list items, alerts' titles and other short Arabic and Hebrew lines are right (letters joined, words
