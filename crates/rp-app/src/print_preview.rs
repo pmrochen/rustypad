@@ -37,7 +37,8 @@ pub struct Content {
     text: Arc<str>,
     dir: Option<PathBuf>,
     doc_id: u64,
-    toggled: HashSet<(u64, String)>,
+    /// The nodes of a JSON tree opened or closed in the preview; `None` to show all of it (an export).
+    toggled: Option<HashSet<(u64, String)>>,
     palette: Palette,
     svg: SvgRenderer,
     assets: Arc<dyn AssetSource>,
@@ -53,13 +54,14 @@ pub struct Built {
 }
 
 impl Content {
-    pub fn new(doc: &Document, kind: PreviewKind, text: Arc<str>, accent: Hsla, cx: &App) -> Self {
+    /// `whole`: for an export, which leaves nothing out that the preview hides or cuts.
+    pub fn new(doc: &Document, kind: PreviewKind, text: Arc<str>, accent: Hsla, whole: bool, cx: &App) -> Self {
         Self {
             kind,
             text,
             dir: doc.path.as_deref().and_then(|p| p.parent()).map(PathBuf::from),
             doc_id: doc.id,
-            toggled: if kind == PreviewKind::Json { preview::toggled(cx) } else { HashSet::new() },
+            toggled: (!whole).then(|| if kind == PreviewKind::Json { preview::toggled(cx) } else { HashSet::new() }),
             palette: Palette::light(accent),
             svg: cx.svg_renderer(),
             assets: cx.asset_source().clone(),
@@ -94,6 +96,8 @@ impl Content {
         if self.text.len() > preview::MAX_BYTES {
             return Err(t!("The document is too large to preview.").into());
         }
+        // the preview shows no more rows than this; an export then takes the text, which has them all
+        let cut = |rows: usize, max: usize| self.toggled.is_none() && rows >= max;
         let look = look(&self.palette);
         let block = |kind| rich::Doc { blocks: vec![Block { at: None, kind }], look };
         match self.kind {
@@ -116,12 +120,19 @@ impl Content {
                 if rows.is_empty() {
                     return Err(t!("Nothing to show.").into());
                 }
+                if cut(rows.len(), preview::MAX_ROWS) {
+                    return Err(t!("The document is too large to preview.").into());
+                }
                 Ok(Built { doc: block(Kind::Grid(rows)), cursor: Some(cursor) })
             }
             PreviewKind::Json => {
                 let value: serde_json::Value = serde_json::from_str(&self.text)
                     .map_err(|e| crate::i18n::tf("Not valid JSON: {error}", &[("error", &e.to_string())]))?;
-                let rows = preview::json_rows(self.doc_id, &value, &self.toggled)
+                let rows = preview::json_rows(self.doc_id, &value, self.toggled.as_ref());
+                if cut(rows.len(), preview::MAX_NODES) {
+                    return Err(t!("The document is too large to preview.").into());
+                }
+                let rows = rows
                     .into_iter()
                     .map(|r| TreeRow {
                         depth: r.depth,
@@ -617,7 +628,7 @@ mod tests {
             text: text.into(),
             dir: None,
             doc_id: 1,
-            toggled: HashSet::new(),
+            toggled: Some(HashSet::new()),
             palette: Palette::light(gpui_kit::blue()),
             svg: SvgRenderer::new(assets.clone()),
             assets,
@@ -654,6 +665,14 @@ mod tests {
         // (nodes more than two levels deep start closed, as in the preview)
         assert!(matches!(&built.doc.blocks[0].kind, Kind::Tree(rows) if rows.len() == 4 && rows[3].open == Some(false)));
         assert!(content(PreviewKind::Json, "{").build(0).is_err());
+        // an export shows all of it, or none, so that the text is taken
+        let whole = |kind, text: &str| Content { toggled: None, ..content(kind, text) }.build(0);
+        let long = "x".repeat(600);
+        let built = whole(PreviewKind::Json, &format!(r#"{{"a": [1, {{"b": "{long}"}}]}}"#)).unwrap();
+        let Kind::Tree(rows) = &built.doc.blocks[0].kind else { panic!() };
+        assert_eq!((rows.len(), rows[3].open, rows[4].text.len()), (5, Some(true), 602));
+        assert!(whole(PreviewKind::Json, &format!("[{}0]", "0,".repeat(50_000))).is_err());
+        assert!(whole(PreviewKind::Csv, &"a,b\n".repeat(50_001)).is_err());
         assert!(content(PreviewKind::Csv, "").build(0).is_err());
         assert!(content(PreviewKind::Markdown, "\n").build(0).is_err());
     }

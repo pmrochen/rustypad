@@ -196,7 +196,7 @@ impl PrintDialog {
             let d = doc.read(cx);
             let e = d.editor.read(cx);
             let text: Arc<str> = d.text(cx).into();
-            let content = d.preview_kind().map(|kind| Arc::new(Content::new(d, kind, text.clone(), accent, cx)));
+            let content = d.preview_kind().map(|kind| Arc::new(Content::new(d, kind, text.clone(), accent, export, cx)));
             let path = d.path.as_ref().map(|p| p.display().to_string());
             (text, e.selected_range(), e.cursor(), d.title(), path, d.indent_width, content, d.preview_on || export)
         };

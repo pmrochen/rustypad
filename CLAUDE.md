@@ -118,7 +118,9 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       Linux). Its choices are its own (`Settings::export_pdf`, saved at OK; never the Print
                       dialog's, the owner's choice, December 2026); not asked: every page, one to a sheet, in
                       colour. It always exports the preview when the document has one, whether the tab
-                      shows it or not, and waits for its pages
+                      shows it or not, and waits for its pages. Nothing is left out: a JSON tree has every
+                      node open and its long values whole, and data over the preview's 50,000 rows or
+                      nodes is exported as text
   src/export.rs       File › Export: what its formats share (the question for the file, the extension, the
                       messages), and HTML (`export_html`, the command `ExportHtml`, no default key, Markdown
                       only: the item is grayed out for other documents). See "Export to HTML", below
