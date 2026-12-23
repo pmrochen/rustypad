@@ -116,7 +116,7 @@ fn app_icon_pixels(scale: f32) -> u32 {
 }
 
 /// The title bar's height and the gap under its tabs. With the menu bar under them the tabs hang near
-/// the bar's bottom, 10 px from the window's edge, or 3 px in the compact window. Without it the editor
+/// the bar's bottom, 10 px from the window's edge, or 3 px in the compact tab strip. Without it the editor
 /// starts there, with the divider's 1 px on top, so the gap under the tabs is made 1 px less than the
 /// one above them (with the divider they are even), and the tabs stay in place. In whole screen pixels,
 /// so that this looks the same at any scale.

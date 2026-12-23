@@ -12,7 +12,7 @@ pub struct MenuMetrics {
     // ------------------------------------------------------------ the menu bar
     /// The bar under the tabs (File, Edit, View and the buttons after them).
     pub bar_h: f32,
-    /// The bar with Appearance › Compact window on.
+    /// The bar with Appearance › Compact tab strip on.
     pub bar_h_compact_window: f32,
     /// A toolbar button (Cut, Copy, Paste, Undo, Redo, Settings).
     pub tool_w: f32,
@@ -160,7 +160,7 @@ impl MenuMetrics {
         if compact { Self::COMPACT } else { Self::LARGE }
     }
 
-    /// The menu bar's height, with or without Compact window.
+    /// The menu bar's height, with or without Compact tab strip.
     pub fn bar_h(&self, compact_window: bool) -> f32 {
         if compact_window { self.bar_h_compact_window } else { self.bar_h }
     }
