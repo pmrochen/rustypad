@@ -483,24 +483,33 @@ mod imp {
         // written beside the file, under another name, and put in its place at the end: the driver
         // empties its file at the start and needs minutes for a long document, which may be cancelled
         let (path, part) = (Path::new(path), part_file(Path::new(path)));
-        let result = send(job, Some(part.as_deref().unwrap_or(path)), sheets, done, cancelled);
-        match (&result, &part) {
-            (Ok(true), None) => {}
-            (Ok(true), Some(part)) => {
-                if let Err(e) = patiently(|| std::fs::rename(part, path)) {
-                    let _ = std::fs::remove_file(part);
-                    anyhow::bail!("{}: {e}", path.display());
-                }
+        let mut result = send(job, Some(part.as_deref().unwrap_or(path)), sheets, done, cancelled);
+        let Some(part) = part else { return result };
+        if matches!(result, Ok(true)) {
+            // (cancelled as the spooler finished: still nothing the user would have to undo)
+            if cancelled() {
+                result = Ok(false);
+            } else if let Err(e) = put_in_place(&part, path) {
+                result = Err(anyhow::anyhow!("{}: {e}", path.display()));
+            } else {
+                return result;
             }
-            (_, Some(part)) => {
-                if let Err(e) = patiently(|| std::fs::remove_file(part)) {
-                    log::warn!("print: the unfinished file stays: {e}");
-                }
-            }
-            // (it was there before: not ours to delete, also when the job did not even begin)
-            (_, None) => {}
+        }
+        if let Err(e) = patiently(|| std::fs::remove_file(&part)) {
+            log::warn!("print: the unfinished file stays: {e}");
         }
         result
+    }
+
+    /// The finished `part` becomes the file `path`. Where another program holds the old file open so that
+    /// it can be written but not replaced, the PDF is written into it.
+    fn put_in_place(part: &Path, path: &Path) -> std::io::Result<()> {
+        if patiently(|| std::fs::rename(part, path)).is_ok() {
+            return Ok(());
+        }
+        std::fs::write(path, std::fs::read(part)?)?;
+        let _ = std::fs::remove_file(part);
+        Ok(())
     }
 
     /// An empty file beside `path` for the driver to write. `None` where the folder takes no new files:
