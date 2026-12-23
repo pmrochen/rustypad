@@ -12,6 +12,7 @@ gpui_kit::actions!(
         Save,
         SaveAs,
         SaveAll,
+        ExportHtml,
         ExportPdf,
         Print,
         Revert,

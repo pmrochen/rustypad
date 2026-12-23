@@ -141,15 +141,7 @@ pub fn export_pdf(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Work
     // (the task keeps the dialog until the file is written)
     cx.spawn_in(window, async move |ws, cx| {
         let result = export(&view, cx).await;
-        let _ = ws.update_in(cx, |ws, window, cx| match result {
-            Ok(Some(path)) => {
-                let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                let msg = crate::i18n::tf("Exported to {file}", &[("file", &name)]);
-                notice(NotificationType::Success, msg, window, cx);
-            }
-            Ok(None) => {}
-            Err(e) => ws.error(&crate::i18n::tf("Couldn't export: {error}", &[("error", &e.to_string())]), window, cx),
-        });
+        let _ = ws.update_in(cx, |ws, window, cx| crate::export::tell(result, ws, window, cx));
     })
     .detach();
 }
@@ -180,7 +172,7 @@ async fn export(view: &Entity<PrintDialog>, cx: &mut AsyncWindowContext) -> anyh
     }
     let asked = view.update(cx, |this, cx| this.ask_file("pdf", cx));
     let Some(path) = asked.await?? else { return Ok(None) };
-    let Some(path) = with_pdf_extension(path, cx).await? else { return Ok(None) };
+    let Some(path) = crate::export::with_extension(path, &["pdf"], cx).await? else { return Ok(None) };
     // (a large document or pictures: the pages may still be being made ready)
     while let Some(task) = view.update(cx, |this, _| this.build_task.take().or_else(|| this.pages_task.take())) {
         task.await;
@@ -188,34 +180,6 @@ async fn export(view: &Entity<PrintDialog>, cx: &mut AsyncWindowContext) -> anyh
     let output = path.display().to_string();
     let task = view.update(cx, |this, cx| this.start(Job { output: Some(output), ..this.job(None) }, cx));
     Ok(task.await?.then_some(path))
-}
-
-/// The file with ".pdf" at its end (the system's dialog adds none to a name typed without it). It
-/// asked only about replacing the name as typed, so a file that has the longer one is asked about here.
-async fn with_pdf_extension(path: std::path::PathBuf, cx: &mut AsyncWindowContext) -> anyhow::Result<Option<std::path::PathBuf>> {
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
-        return Ok(Some(path));
-    }
-    let mut longer = path.into_os_string();
-    longer.push(".pdf");
-    let path = std::path::PathBuf::from(longer);
-    let file = path.clone();
-    if !cx.background_spawn(async move { file.exists() }).await {
-        return Ok(Some(path));
-    }
-    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let answer = cx.update(|window, cx| {
-        use crate::prompt::Kind;
-        crate::prompt::ask(
-            crate::i18n::tf("{name} already exists. Do you want to replace it?", &[("name", &name)]),
-            None,
-            // (Enter must not write over a file)
-            vec![(t!("Replace").into(), Kind::Normal), (t!("Cancel").into(), Kind::Primary)],
-            window,
-            cx,
-        )
-    })?;
-    Ok((answer.await == Ok(0)).then_some(path))
 }
 
 fn close(ws: &WeakEntity<Workspace>, window: &mut Window, cx: &mut App) {
@@ -672,15 +636,7 @@ impl PrintDialog {
 
     /// Asks for the file to write: named after the document, in its folder (else in Documents).
     fn ask_file(&self, ext: &str, cx: &mut Context<Self>) -> oneshot::Receiver<anyhow::Result<Option<std::path::PathBuf>>> {
-        let stem =
-            std::path::Path::new(&self.title).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| self.title.clone());
-        let dir = std::path::Path::new(&self.path)
-            .parent()
-            .filter(|d| !d.as_os_str().is_empty())
-            .map(std::path::PathBuf::from)
-            .or_else(crate::workspace::documents_dir)
-            .unwrap_or_else(|| std::path::PathBuf::from("."));
-        cx.prompt_for_new_path(&dir, Some(&format!("{stem}.{ext}")))
+        crate::export::ask_file(&self.title, Some(std::path::Path::new(&self.path)), ext, cx)
     }
 
     /// Prints the selected sheets in the background.

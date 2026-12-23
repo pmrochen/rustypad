@@ -12,6 +12,7 @@ pub mod background;
 pub mod ctx_menu;
 pub mod document;
 pub mod editor_view;
+pub mod export;
 pub mod find_bar;
 pub mod i18n;
 pub mod installer;

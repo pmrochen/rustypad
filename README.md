@@ -47,6 +47,9 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
   the file's name and uses the Print dialog's last paper, orientation, margins, scale, header and
   footer, always with every page, one to a sheet, in colour. While the tab's preview is on, the PDF
   shows the preview, else the text.
+- **Export Markdown to HTML** (File › Export › HTML Document): one web page that holds everything it
+  needs, formatted as the preview, with its alerts, footnotes, tables, coloured code and the pictures
+  from your disk. It follows the browser's light or dark theme and runs no scripts.
 - **Fully customisable keyboard shortcuts** (Settings › Actions).
 - **Screen-reader ready**: every part of the window is exposed to UI Automation. This covers the
   tabs, menus, toolbar, editor, find bar, command palette, status bar, dialogs, the Print dialog and

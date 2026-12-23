@@ -12,6 +12,10 @@
 //!
 //! Nothing inside fenced code blocks changes. The preview reads the result only; the document
 //! itself is never touched.
+//!
+//! [`html`] makes a web page of it (File › Export › HTML Document).
+
+pub mod html;
 
 /// The alerts, as their markers are written (any letter case): GitHub's five and Obsidian's `info`.
 pub const ALERT_KINDS: [&str; 6] = ["note", "info", "tip", "important", "warning", "caution"];

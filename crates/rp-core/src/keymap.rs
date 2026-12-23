@@ -58,6 +58,7 @@ pub static COMMANDS: &[Command] = &[
     c("SaveAs", "Save as…", Group::File, "secondary-shift-s"),
     c("SaveAll", "Save all", Group::File, "secondary-alt-s"),
     c("ExportPdf", "Export as PDF", Group::File, ""),
+    c("ExportHtml", "Export as HTML", Group::File, ""),
     c("Print", "Print…", Group::File, "secondary-p"),
     c("Revert", "Revert to saved", Group::File, ""),
     c("CloseTab", "Close tab", Group::File, "secondary-w|secondary-f4"),

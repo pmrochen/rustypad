@@ -6062,6 +6062,7 @@ dependencies = [
  "dirs 6.0.0",
  "encoding_rs",
  "log",
+ "markdown",
  "regex",
  "serde",
  "serde_json",

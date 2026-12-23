@@ -120,7 +120,7 @@ the settings portal, live switches.
 - Hidden on Linux until ported: Autocorrect (see "Spell checking", below), window and menu
   materials (Mica, Mica Alt, Acrylic; Linux has no common equivalent), and the Notepad redirect
   (Windows only). Print and spelling were hidden too until they were ported (see "Printing" and
-  "Spell checking"); Print and Export are hidden on macOS (`keymap::NOT_ON_MACOS`,
+  "Spell checking"); Print and Export › PDF Document are hidden on macOS (`keymap::NOT_ON_MACOS`,
   `rp_win::print::AVAILABLE`), and so is Show window menu, as windows have no such menu there.
 - Menus are drawn inside the window (the popup-window menus are Windows only,
   `ctx_menu::popup_menus`), so a long menu in a small window scrolls instead of reaching past the

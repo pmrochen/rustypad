@@ -19,6 +19,8 @@ similar = "2"
 regex = "1"
 # the order of right-to-left text in a printed preview (already in the tree through GPUI)
 unicode-bidi = "0.3"
+# a Markdown document as a web page (already in the tree through GPUI; the vendored copy)
+markdown = "1.0"
 
 [dev-dependencies]
 tempfile = "3"

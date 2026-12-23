@@ -426,6 +426,8 @@ pub struct DocState {
     /// The document can have a preview, and whether it is shown.
     pub preview: bool,
     pub preview_shown: bool,
+    /// It is Markdown, which can be exported to HTML.
+    pub markdown: bool,
     pub folds: bool,
     pub paste: bool,
     pub zoom: u16,
@@ -483,6 +485,7 @@ impl DocState {
         st.comment = lang.is_some_and(|l| !l.line_comment.is_empty() || !l.block_comment.0.is_empty());
         st.json = d.language == "json" || rope.chars().find(|c| !c.is_whitespace()).is_some_and(|c| c == '{' || c == '[');
         st.preview = d.preview_kind().is_some();
+        st.markdown = d.preview_kind() == Some(rp_core::language::PreviewKind::Markdown);
         st.preview_shown = d.shown_preview().is_some();
         st.folds = s.folding && !e.fold_candidates().is_empty();
         st
@@ -547,10 +550,13 @@ fn file_items(b: &Build, ws: &WeakEntity<Workspace>, st: &DocState) -> Vec<Item>
         Item::Separator,
     ];
     // printing, and the PDF export with it, is not ported to macOS yet (rp_win::print has stubs there)
+    let mut formats = Vec::new();
     if rp_win::print::AVAILABLE {
-        // (a submenu, as other formats may join it)
-        let formats = vec![b.cmd_if(t!("PDF Document (*.pdf)"), L::FileText, a(ExportPdf), st.doc)];
-        items.push(list_sub_if(t!("Export"), L::Upload, formats, st.doc));
+        formats.push(b.cmd_if(t!("PDF Document (*.pdf)"), L::FileText, a(ExportPdf), st.doc));
+    }
+    formats.push(b.cmd_if(t!("HTML Document (*.html)"), L::FileCode, a(ExportHtml), st.markdown));
+    items.push(list_sub_if(t!("Export"), L::Upload, formats, st.doc));
+    if rp_win::print::AVAILABLE {
         items.push(b.cmd_if(t!("Print…"), L::Printer, a(Print), st.doc));
     }
     items.extend([

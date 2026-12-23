@@ -63,7 +63,8 @@ crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings
                  by the preview and the printer: wrapping, header/footer, pages per sheet, ranges; in
                  print/rich.rs a printed preview: Markdown blocks, a CSV table, a JSON tree, given as `Doc`),
                  Markdown made ready for the preview (`markdown::prepare`: front matter as a table,
-                 alerts with Obsidian titles, footnotes, heading anchors), freedesktop entries
+                 alerts with Obsidian titles, footnotes, heading anchors), the same as a web page
+                 (`markdown::html`, with page.css), freedesktop entries
                  (desktop_entry: the menu entry with its MIME types, autostart)
 crates/rp-win    Windows integration with the same API everywhere (stubs where not ported): tray,
                  file associations, Notepad (IFEO) redirect, start with Windows, accent/version (on
@@ -115,7 +116,10 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       `rp_win::print::pdf_printer` (Microsoft Print to PDF on Windows, "Save to PDF" on
                       Linux): the remembered choices, but every page, one to a sheet, in colour, and
                       nothing is remembered from it; it prints
-                      the preview when the tab shows it (as the dialog's switch starts), and waits for its pages. Export is a submenu so that other formats can join it
+                      the preview when the tab shows it (as the dialog's switch starts), and waits for its pages
+  src/export.rs       File › Export: what its formats share (the question for the file, the extension, the
+                      messages), and HTML (`export_html`, the command `ExportHtml`, no default key, Markdown
+                      only: the item is grayed out for other documents). See "Export to HTML", below
   src/print_preview.rs what the preview shows made ready for printing ("Print the preview", below): the
                       document into `rich::Doc` (Markdown by the preview's own parser, code by its highlighter),
                       its pictures read, the fonts measured, all without a window, so also in the background
@@ -477,7 +481,7 @@ release build and a start-up check (PORTING.md).
     for a baseline. The copy goes once markdown-rs releases a fix (issue 113; PR 197 is the same
     change, PR 233 another) and gpui-base uses that release.
   - `vendor/gpui-component` (1.1.0, through gpui-kit, the editor; the 0.11.0 change carried over; its
-    `highlight_code` made public for the printed preview's code blocks, without which they print in one
+    `highlight_code` made public for the code blocks of the printed preview and of the HTML export, without which they are in one
     colour): its syntect highlighter
     (`src/highlighter/syntect_backend.rs`) runs one background parse of a large text at a time, the
     newest text after it, instead of one per pause in typing, which piled up on the background
@@ -630,6 +634,16 @@ release build and a start-up check (PORTING.md).
     grayed out with the reason, and the text prints.
   - In black and white the dialog's pages still show emoji in colour (GPUI draws them); paper does not.
   - *Not done*: links are not clickable in the PDF; web pictures show their description, as in the preview.
+- **Export to HTML** (December 2026; Markdown only, the owner's choice of what to start with). `rp_core::markdown::html`
+  parses `prepare`'s text with the preview's own `markdown` crate and writes the page itself from the syntax
+  tree, because the crate's `to_html` has no heading ids, alerts or coloured code. The page is one file: its CSS inside
+  (`page.css`: GitHub's colours, light and dark by the browser's setting, a print style), code as classes
+  with the colours of both themes, pictures from the disk as `data:` URLs (only files that are pictures by
+  their content, up to 32 MB each; `<img>` and `<source>` in the document's HTML too), web pictures by
+  their address. Links to other files stay as written, so they work from the document's folder.
+  - *Safety*: the document's HTML is kept, but the page's Content-Security-Policy forbids scripts (tags,
+    `onclick`, `javascript:`), and GFM's filtered tags and `<base>`, `<meta>`, `<link>`, `<object>`… are shown as text.
+  - *Not done*: code files, CSV and JSON as HTML (ask the owner).
 - **Possible future enhancements** (not done; ask the owner first):
   - Task-list checkboxes in the Markdown preview that tick `[ ]` / `[x]` in the source (gpui-base's
     `on_task_toggle`), as an edit of the document that Undo can take back.
