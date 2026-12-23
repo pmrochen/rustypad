@@ -112,11 +112,13 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       a file (PDF, XPS, and Linux's "Save to PDF"; on Windows the file is first tried for writing,
                       as the driver asks for another one in its own window instead of failing) get the app's own save prompt, then print
                       in the background. File › Export › PDF Document (`export_pdf`, the command `ExportPdf`,
-                      no default key) makes the same pages with a `PrintDialog` that is never shown, on
+                      no default key) opens the same `PrintDialog` as a small options dialog (`export`,
+                      `render_export`: no preview, the window dimmed), and OK makes the pages on
                       `rp_win::print::pdf_printer` (Microsoft Print to PDF on Windows, "Save to PDF" on
-                      Linux): the remembered choices, but every page, one to a sheet, in colour, and
-                      nothing is remembered from it; it prints
-                      the preview when the tab shows it (as the dialog's switch starts), and waits for its pages
+                      Linux). Its choices are its own (`Settings::export_pdf`, saved at OK; never the Print
+                      dialog's, the owner's choice, December 2026); not asked: every page, one to a sheet, in
+                      colour. It always exports the preview when the document has one, whether the tab
+                      shows it or not, and waits for its pages
   src/export.rs       File › Export: what its formats share (the question for the file, the extension, the
                       messages), and HTML (`export_html`, the command `ExportHtml`, no default key, Markdown
                       only: the item is grayed out for other documents). See "Export to HTML", below

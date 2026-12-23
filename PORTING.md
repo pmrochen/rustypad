@@ -332,8 +332,8 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
 File › Print… (Ctrl+P) on Linux is the same Print dialog as on Windows (`print_dialog.rs`, Firefox's
 layout): the owner chose it over GTK's dialog. Its destinations are the CUPS printers, the default
 one first, and "Save to PDF" (as Firefox's on Linux), which works without CUPS. File › Export › PDF
-Document writes the same PDF without the dialog, of the preview when the tab shows it (on Windows
-through Microsoft Print to PDF). "Print using the system dialog…" stays Windows only.
+Document writes the same PDF from a small dialog of its own, always of the preview when the document
+has one (on Windows through Microsoft Print to PDF). "Print using the system dialog…" stays Windows only.
 
 - **The pages as a PDF** (`rp_win::print::pdf`, with `pdf-writer` and `subsetter`, both new, approved
   by the owner). One PDF page per sheet, of the paper's size as it lies (a landscape sheet is a

@@ -135,6 +135,63 @@ impl Default for PrintPrefs {
     }
 }
 
+/// The choices of the PDF export's dialog, remembered apart from the print dialog's (Settings'
+/// `[export_pdf]` table). The rest is not asked: every page, one to a sheet, in colour.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PdfPrefs {
+    /// `Paper::id` (0 = the usual one of the system's region).
+    pub paper: u16,
+    pub landscape: bool,
+    pub margins: Margins,
+    /// Top, right, bottom, left, for `Margins::Custom`.
+    pub custom_margins_mm: [f32; 4],
+    pub fit_width: bool,
+    pub scale: u16,
+    pub headers: bool,
+    pub line_numbers: bool,
+}
+
+impl Default for PdfPrefs {
+    fn default() -> Self {
+        (&PrintPrefs::default()).into()
+    }
+}
+
+impl From<&PrintPrefs> for PdfPrefs {
+    fn from(p: &PrintPrefs) -> Self {
+        Self {
+            paper: p.paper,
+            landscape: p.landscape,
+            margins: p.margins,
+            custom_margins_mm: p.custom_margins_mm,
+            fit_width: p.fit_width,
+            scale: p.scale,
+            headers: p.headers,
+            line_numbers: p.line_numbers,
+        }
+    }
+}
+
+impl From<&PdfPrefs> for PrintPrefs {
+    fn from(p: &PdfPrefs) -> Self {
+        Self {
+            paper: p.paper,
+            landscape: p.landscape,
+            margins: p.margins,
+            custom_margins_mm: p.custom_margins_mm,
+            fit_width: p.fit_width,
+            scale: p.scale,
+            headers: p.headers,
+            line_numbers: p.line_numbers,
+            printer: String::new(),
+            color: true,
+            per_sheet: 1,
+            duplex: Duplex::Off,
+        }
+    }
+}
+
 /// The choices of "Pages per sheet".
 pub const PAGES_PER_SHEET: [u8; 6] = [1, 2, 4, 6, 9, 16];
 pub const SCALE_MIN: u16 = 10;
