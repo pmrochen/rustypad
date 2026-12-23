@@ -216,7 +216,10 @@ impl PrintDialog {
         let reference = px(100.);
         let ascent = f32::from(ts.ascent(id, reference)) / 100.;
         let descent = f32::from(ts.descent(id, reference)).abs() / 100.;
-        let measure = Measure::new(move |c| f32::from(ts.layout_width(id, reference, c)) / 100.);
+        let faces = layout::rich::faces(&font, s.font_weight, &print_preview::ui_family(cx));
+        let mut groups = Measured::new(cx.text_system().clone(), &faces[..1]);
+        let measure = Measure::new(move |c| f32::from(ts.layout_width(id, reference, c)) / 100.)
+            .with_groups(move |text| layout::rich::Shaper::advances(&mut groups, 0, text));
         // the editor's line spacing (Settings › Editor, in ems of the font) unless the font's own lines
         // are taller; the extra room is shared above and below the text
         let line_height = (ascent + descent).max(s.line_spacing);
@@ -243,7 +246,6 @@ impl PrintDialog {
             }));
         }
         let date = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
-        let faces = layout::rich::faces(&font, s.font_weight, &print_preview::ui_family(cx));
         let mut this = Self {
             ws,
             focus: cx.focus_handle(),

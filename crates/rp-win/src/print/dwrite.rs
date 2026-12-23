@@ -29,6 +29,8 @@ pub enum Origin {
 pub struct Writer {
     factory: IDWriteFactory,
     fallback: IDWriteFontFallback,
+    /// The installed fonts: without them `MapCharacters` does not find the font asked for.
+    installed: IDWriteFontCollection,
     interop: IDWriteGdiInterop,
     d2d: ID2D1Factory,
     locale: Vec<u16>,
@@ -40,13 +42,16 @@ impl Writer {
         unsafe {
             let factory: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?;
             let fallback = factory.cast::<IDWriteFactory2>().ok()?.GetSystemFontFallback().ok()?;
+            let mut installed = None;
+            factory.GetSystemFontCollection(&mut installed, false).ok()?;
+            let installed = installed?;
             let interop = factory.GetGdiInterop().ok()?;
             let d2d = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?;
             let mut locale = vec![0u16; 85];
             if windows::Win32::Globalization::GetUserDefaultLocaleName(&mut locale) == 0 {
                 locale = crate::wide("en-US");
             }
-            Some(Self { factory, fallback, interop, d2d, locale })
+            Some(Self { factory, fallback, installed, interop, d2d, locale })
         }
     }
 
@@ -63,7 +68,7 @@ impl Writer {
                     &source,
                     at as u32,
                     (units.len() - at) as u32,
-                    None,
+                    &self.installed,
                     PCWSTR(family.as_ptr()),
                     DWRITE_FONT_WEIGHT(face.weight as i32),
                     style(face),
@@ -307,26 +312,30 @@ mod tests {
         Face { family: "Segoe UI".into(), weight: 400, italic: false }
     }
 
-    #[test]
-    fn missing_letters_come_from_the_system_s_choice() {
-        let w = Writer::new().unwrap();
-        let units: Vec<u16> = "Zażółć 😀 abc".encode_utf16().collect();
-        let fonts = w.fonts(&units, &face());
-        assert!(matches!(fonts.first(), Some((r, Origin::Own)) if r.start == 0));
-        assert!(fonts.iter().any(|(r, f)| matches!(f, Origin::Emoji) && r.contains(&7)));
+    fn names(text: &str, face: &Face) -> Vec<(usize, String)> {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let fonts = Writer::new().unwrap().fonts(&units, face);
         assert_eq!(fonts.last().unwrap().0.end, units.len());
-        // one font for the whole of a Chinese sentence
-        let units: Vec<u16> = "这样检查汉字标点们换显".encode_utf16().collect();
-        let fonts: Vec<String> = w
-            .fonts(&units, &face())
-            .iter()
-            .map(|(r, f)| match f {
-                Origin::Own => format!("{r:?} own"),
-                Origin::Emoji => format!("{r:?} emoji"),
-                Origin::Other(lf) => format!("{r:?} {} {}", String::from_utf16_lossy(&lf.lfFaceName), lf.lfWeight).replace('\0', ""),
-            })
-            .collect();
-        assert_eq!(fonts.len(), 1, "{fonts:?}");
+        let name = |f: Origin| match f {
+            Origin::Own => "own".into(),
+            Origin::Emoji => "emoji".into(),
+            Origin::Other(lf) => String::from_utf16_lossy(&lf.lfFaceName).trim_end_matches('\0').to_string(),
+        };
+        fonts.into_iter().map(|(r, f)| (r.start, name(f))).collect()
+    }
+
+    #[test]
+    fn only_missing_letters_come_from_another_font() {
+        assert_eq!(names("Zażółć 😀", &face()), [(0, "own".to_string()), (7, "emoji".to_string())]);
+        // (which fonts have Chinese, and in how many pieces, depends on the system)
+        assert!(names("检查汉字", &face()).iter().all(|n| n.1 != "own"));
+        // a font with a pitch of its own stays where it has the letters
+        for family in ["Consolas", "Courier New"] {
+            let face = Face { family: family.into(), ..face() };
+            let found = names("fn main() → … 检", &face);
+            assert_eq!(found[0], (0, "own".to_string()), "{family}: {found:?}");
+            assert!(found.len() > 1 && found[1].0 >= 10, "{family}: {found:?}");
+        }
     }
 
     #[test]

@@ -160,11 +160,21 @@ pub fn grid(per_sheet: u8, landscape_sheet: bool) -> (usize, usize) {
 pub struct Measure {
     f: Box<dyn FnMut(char) -> f32>,
     cache: HashMap<char, f32>,
+    /// The widths of letters that are drawn in groups (`rich::stretches`), asked for together.
+    groups: Option<Box<Groups>>,
 }
+
+type Groups = dyn FnMut(&str) -> Vec<f32>;
 
 impl Measure {
     pub fn new(f: impl FnMut(char) -> f32 + 'static) -> Self {
-        Self { f: Box::new(f), cache: HashMap::new() }
+        Self { f: Box::new(f), cache: HashMap::new(), groups: None }
+    }
+
+    /// With `f` giving each character's width in a text whose letters are drawn in groups.
+    pub fn with_groups(mut self, f: impl FnMut(&str) -> Vec<f32> + 'static) -> Self {
+        self.groups = Some(Box::new(f));
+        self
     }
 
     /// Every character `em` wide (tests, and a fallback without a text system).
@@ -182,7 +192,27 @@ impl Measure {
     }
 
     pub fn str(&mut self, s: &str) -> f32 {
-        s.chars().map(|c| self.char(c)).sum()
+        self.advances(s).iter().sum()
+    }
+
+    /// Each character's width in `s`; one drawn with the character before it has none.
+    pub fn advances(&mut self, s: &str) -> Vec<f32> {
+        if s.is_ascii() {
+            return s.chars().map(|c| self.char(c)).collect();
+        }
+        let mut out = Vec::with_capacity(s.len());
+        for (range, grouped) in rich::stretches(s) {
+            let part = &s[range];
+            if grouped && let Some(f) = &mut self.groups {
+                let mut widths = f(part);
+                widths.resize(part.chars().count(), 0.0);
+                out.extend(widths);
+                continue;
+            }
+            let mut before = None;
+            out.extend(part.chars().map(|c| if rich::joins(before.replace(c), c) { 0.0 } else { self.char(c) }));
+        }
+        out
     }
 }
 
@@ -447,6 +477,7 @@ pub fn wrap(line: &str, width: f32, m: &mut Measure) -> Vec<String> {
     if chars.is_empty() {
         return vec![String::new()];
     }
+    let widths = m.advances(line);
     let mut parts = Vec::new();
     let mut start = 0;
     let mut w = 0.0;
@@ -454,14 +485,14 @@ pub fn wrap(line: &str, width: f32, m: &mut Measure) -> Vec<String> {
     let mut brk = None;
     let mut i = 0;
     while i < chars.len() {
-        let cw = m.char(chars[i]);
+        let cw = widths[i];
         // (spaces may hang over the edge: they are not seen)
         if w + cw > width + 1e-4 && i > start && chars[i] != ' ' {
             let end = brk.filter(|&b| b > start).unwrap_or(i);
             parts.push(chars[start..end].iter().collect::<String>().trim_end().to_string());
             start = end;
             brk = None;
-            w = chars[start..i].iter().map(|&c| m.char(c)).sum();
+            w = widths[start..i].iter().sum();
             continue;
         }
         w += cw;
@@ -640,8 +671,7 @@ fn fit(s: &str, width: f32, m: &mut Measure) -> String {
     let ell = m.char('…');
     let mut w = 0.0;
     let mut out = String::new();
-    for c in s.chars() {
-        let cw = m.char(c);
+    for (c, cw) in s.chars().zip(m.advances(s)) {
         if w + cw + ell > width {
             break;
         }
@@ -670,7 +700,7 @@ pub fn sheet(layout: &Layout, setup: &Setup, on_sheet: &[usize], furniture: &Fur
                 return;
             }
             let s = size * k;
-            let advances: Vec<f32> = text.chars().map(|c| m.char(c) * s).collect();
+            let advances: Vec<f32> = m.advances(&text).iter().map(|w| w * s).collect();
             out.push(Item::Text(Text {
                 x: ox + x * k,
                 top: oy + top * k,
@@ -757,6 +787,22 @@ mod tests {
         assert_eq!(wrap("abcdefgh", 3.0, &mut m), vec!["abc", "def", "gh"]);
         assert_eq!(wrap("", 3.0, &mut m), vec![""]);
         assert_eq!(wrap("ab", 0.1, &mut m), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn letters_drawn_in_groups_are_measured_together() {
+        // a syllable of three characters, 0.9 em wide, among letters of 0.5
+        let mut m = Measure::new(|_| 0.5).with_groups(|s| {
+            assert_eq!(s, "क्षे");
+            vec![0.9, 0.0, 0.0, 0.0]
+        });
+        assert_eq!(m.advances("aक्षेb"), vec![0.5, 0.9, 0.0, 0.0, 0.0, 0.5]);
+        assert!((m.str("aक्षेb") - 1.9).abs() < 1e-6);
+        // an accent takes no room, a family of emoji is one stretch
+        assert_eq!(m.advances("e\u{301}x"), vec![0.5, 0.0, 0.5]);
+        let family = "i\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}j";
+        let grouped: Vec<_> = rich::stretches(family).into_iter().map(|(r, g)| (r.len(), g)).collect();
+        assert_eq!(grouped, vec![(1, false), (18, true), (1, false)]);
     }
 
     #[test]

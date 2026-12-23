@@ -171,12 +171,18 @@ impl<'a> Markdown<'a> {
 
 impl Markdown<'_> {
     fn blocks(&self, nodes: &[BlockNode]) -> Vec<Block> {
+        self.blocks_after(nodes, None)
+    }
+
+    /// `after` is where the block before ended: HTML (a centred picture) does not know its own place.
+    fn blocks_after(&self, nodes: &[BlockNode], mut after: Option<usize>) -> Vec<Block> {
         let mut out = Vec::new();
         for n in nodes {
-            let at = n.span().map(|s| s.start);
+            let at = n.span().map(|s| s.start).or(after);
+            after = n.span().map(|s| s.end + 1).or(after);
             let kind = match n {
                 BlockNode::Root { children, align, indent, .. } => {
-                    let blocks = self.blocks(children);
+                    let blocks = self.blocks_after(children, at);
                     let align = align.map(|a| match a {
                         TextAlign::Left => Align::Left,
                         TextAlign::Center => Align::Center,
@@ -474,53 +480,78 @@ impl Measured {
     }
 }
 
-/// Marks drawn over the letter before them, and joiners: they have no width of their own.
-fn clings(c: char) -> bool {
-    matches!(c as u32,
-        0x300..=0x36F | 0x483..=0x489 | 0x591..=0x5BD | 0x5BF..=0x5C7 | 0x610..=0x61A | 0x64B..=0x65F | 0x670
-        | 0x6D6..=0x6ED | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x200B..=0x200F | 0x20D0..=0x20FF | 0xFE00..=0xFE0F | 0xFE20..=0xFE2F)
-}
+impl Measured {
+    const EM: f32 = 100.;
 
-impl Shaper for Measured {
-    fn advances(&mut self, font: usize, word: &str) -> Vec<f32> {
-        const EM: f32 = 100.;
+    fn line(&self, font: usize, text: &str) -> Arc<LineLayout> {
         let run = TextRun {
-            len: word.len(),
+            len: text.len(),
             font: self.faces[font].0.clone(),
             color: gpui_kit::black(),
             background_color: None,
             underline: None,
             strikethrough: None,
         };
-        let line = self.ts.layout_line(word, px(EM), &[run], None);
-        // each glyph's width, up to the next one on its right
-        let mut glyphs: Vec<(f32, usize)> =
-            line.runs.iter().flat_map(|r| r.glyphs.iter()).map(|g| (f32::from(g.position.x), g.index)).collect();
+        self.ts.layout_line(text, px(Self::EM), &[run], None)
+    }
+
+    /// Each character's width in `text`, all of it `grouped` letters or none (`rich::stretches`).
+    fn stretch(&self, font: usize, text: &str, grouped: bool) -> Vec<f32> {
+        let line = self.line(font, text);
+        let chars: Vec<(usize, char)> = text.char_indices().collect();
+        let joined = |i: usize| i > 0 && rich::joins(Some(chars[i - 1].1), chars[i].1);
+        // the glyphs from left to right, with their characters. (An accent's glyph is left out: on
+        // Windows its place has its own shift in it, which can put it after the next letter.)
+        let mut glyphs: Vec<(f32, usize)> = line
+            .runs
+            .iter()
+            .flat_map(|r| r.glyphs.iter())
+            .map(|g| (f32::from(g.position.x), chars.partition_point(|c| c.0 <= g.index).saturating_sub(1)))
+            .filter(|g| !joined(g.1))
+            .collect();
         glyphs.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let chars: Vec<(usize, char)> = word.char_indices().collect();
+        if let Some(first) = glyphs.first_mut() {
+            first.0 = 0.;
+        }
+        // each glyph's width, up to the next one on its right
         let mut out = vec![0f32; chars.len()];
         let mut has = vec![false; chars.len()];
-        for (i, &(x, index)) in glyphs.iter().enumerate() {
+        for (i, &(x, c)) in glyphs.iter().enumerate() {
             let next = glyphs.get(i + 1).map_or(f32::from(line.width), |g| g.0);
-            let c = chars.partition_point(|c| c.0 <= index).saturating_sub(1);
-            out[c] += (next - x).max(0.) / EM;
+            out[c] += (next - x).max(0.) / Self::EM;
             has[c] = true;
         }
-        // letters drawn as one (a ligature) share its width, and an accent leaves its own to its letter
+        // letters drawn as one (a ligature, a syllable) share its width, and an accent leaves its own to
+        // its letter
         let mut from = 0;
         while from < chars.len() {
             let mut to = from + 1;
-            while to < chars.len() && (!has[to] || clings(chars[to].1)) {
+            while to < chars.len() && (!has[to] || joined(to) || rich::ties(chars[to - 1].1)) {
                 to += 1;
             }
-            let width: f32 = out[from..to].iter().sum();
-            let letters = (from..to).filter(|&i| i == from || !clings(chars[i].1)).count() as f32;
-            for i in from..to {
-                out[i] = if i == from || !clings(chars[i].1) { width / letters } else { 0. };
+            // (in these a letter's glyph can be shifted too: the group is measured by itself)
+            let width: f32 = if grouped && (from, to) != (0, chars.len()) {
+                let end = chars.get(to).map_or(text.len(), |c| c.0);
+                f32::from(self.line(font, &text[chars[from].0..end]).width) / Self::EM
+            } else {
+                out[from..to].iter().sum()
+            };
+            let letters = (from..to).filter(|&i| i == from || !joined(i)).count() as f32;
+            for (i, w) in (from..to).zip(&mut out[from..to]) {
+                *w = if i == from || !joined(i) { width / letters } else { 0. };
             }
             from = to;
         }
         out
+    }
+}
+
+impl Shaper for Measured {
+    fn advances(&mut self, font: usize, word: &str) -> Vec<f32> {
+        if word.is_ascii() {
+            return self.stretch(font, word, false);
+        }
+        rich::stretches(word).into_iter().flat_map(|(range, grouped)| self.stretch(font, &word[range], grouped)).collect()
     }
 
     fn metrics(&mut self, font: usize) -> Metrics {
@@ -625,6 +656,16 @@ mod tests {
         assert!(content(PreviewKind::Json, "{").build(0).is_err());
         assert!(content(PreviewKind::Csv, "").build(0).is_err());
         assert!(content(PreviewKind::Markdown, "\n").build(0).is_err());
+    }
+
+    #[test]
+    fn a_centred_picture_has_its_place() {
+        let src = "Before.\n\n<p align=\"center\"><img src=\"gone.png\"></p>\n\nAfter.\n";
+        let built = content(PreviewKind::Markdown, src).build(src.find("<img").unwrap()).unwrap();
+        let at: Vec<usize> = built.doc.blocks.iter().map(|b| b.at.unwrap()).collect();
+        let cursor = built.cursor.unwrap();
+        assert!(at.len() == 3 && at[1] <= cursor && cursor < at[2], "{at:?} {cursor}");
+        assert!(built.doc.blocks[0].at.unwrap() + "Before.".len() < at[1]);
     }
 
     #[test]

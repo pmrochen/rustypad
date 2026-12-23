@@ -14,6 +14,7 @@
 //! paragraph with their neighbours, and a table's head comes again on each page it goes on.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -519,7 +520,7 @@ fn breaks_between(prev: Option<What>, a: What, b: What) -> bool {
 
 /// Cuts a paragraph into lines at most `width` wide: at the last place that fits, else in the word.
 /// Spaces at a line's end hang over the edge, as they are not seen.
-fn break_lines(cells: &[Cell], width: f32) -> Vec<std::ops::Range<usize>> {
+fn break_lines(cells: &[Cell], width: f32) -> Vec<Range<usize>> {
     let mut out = Vec::new();
     let (mut start, mut w) = (0, 0.0f32);
     let mut brk: Option<usize> = None;
@@ -558,6 +559,43 @@ fn is_rtl(c: char) -> bool {
     matches!(bidi_class(c), BidiClass::R | BidiClass::AL)
 }
 
+/// Whether `c` is drawn with the character before it and takes no room of its own: an accent, a vowel
+/// over or under its letter (Thai, Hindi), a joiner, an emoji's skin tone, the next one of a family.
+pub fn joins(before: Option<char>, c: char) -> bool {
+    // (a joiner among letters leaves them their width)
+    before == Some('\u{200D}') && c >= '\u{2190}'
+        || matches!(c, '\u{200B}'..='\u{200F}' | '\u{1F3FB}'..='\u{1F3FF}')
+        || bidi_class(c) == BidiClass::NSM
+}
+
+/// Whether letters like `c` are drawn in groups whose width is not the sum of their characters' (the
+/// scripts of India and South-East Asia, emoji).
+fn grouped(c: char) -> bool {
+    matches!(c as u32, 0x0900..=0x109F | 0x1780..=0x17FF | 0x1950..=0x1CFF | 0xA8E0..=0xA8FF | 0xA980..=0xAADF | 0x2600..=0x27BF | 0x1F000..)
+        && !matches!(c as u32, 0x20000..=0x3FFFF)
+}
+
+/// The sign of Indian scripts, Burmese and Khmer that ties its letter to the next one (a virama): the
+/// two are drawn as one or change their shape.
+pub fn ties(c: char) -> bool {
+    matches!(c as u32, 0x0900..=0x0D7F if c as u32 & 0x7F == 0x4D) || matches!(c, '\u{0DCA}' | '\u{1039}' | '\u{17D2}')
+}
+
+/// `text` cut into stretches (byte ranges) of such letters (true) and of others.
+pub fn stretches(text: &str) -> Vec<(Range<usize>, bool)> {
+    let mut out: Vec<(Range<usize>, bool)> = Vec::new();
+    let mut before = None;
+    for (i, c) in text.char_indices() {
+        let with_last = joins(before.replace(c), c) || matches!(c, '\u{FE00}'..='\u{FE0F}');
+        let end = i + c.len_utf8();
+        match out.last_mut() {
+            Some((r, g)) if with_last || *g == grouped(c) => r.end = end,
+            _ => out.push((i..end, grouped(c))),
+        }
+    }
+    out
+}
+
 /// Signs of right-to-left text without its letters, as they stand from left to right: in the other
 /// order, brackets turned round (among letters the text system does it itself).
 fn mirrored(chars: &[char], advances: &[f32]) -> (String, Vec<f32>) {
@@ -577,15 +615,9 @@ fn mirrored(chars: &[char], advances: &[f32]) -> (String, Vec<f32>) {
     };
     // an emoji of several characters (a skin tone, a family, a flag) stays as it is
     let flag = |c: char| ('\u{1F1E6}'..='\u{1F1FF}').contains(&c);
-    let tone = |c: char| ('\u{1F3FB}'..='\u{1F3FF}').contains(&c);
-    let mut groups: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut groups: Vec<Range<usize>> = Vec::new();
     for (i, &c) in chars.iter().enumerate() {
-        let joins = |g: &std::ops::Range<usize>| {
-            matches!(bidi_class(c), BidiClass::NSM | BidiClass::BN)
-                || tone(c)
-                || chars[i - 1] == '\u{200D}'
-                || flag(c) && g.len() == 1 && flag(chars[g.start])
-        };
+        let joins = |g: &Range<usize>| joins(Some(chars[i - 1]), c) || flag(c) && g.len() == 1 && flag(chars[g.start]);
         match groups.last_mut() {
             Some(g) if joins(g) => g.end = i + 1,
             _ => groups.push(i..i + 1),
@@ -650,9 +682,9 @@ fn lines(p: &Cells, width: f32, prose: &Prose, ty: &mut Type) -> Vec<LineBox> {
 
 /// A line's stretches of one style and one direction, from left to right, and whether each runs right
 /// to left. `rtl` is the paragraph's direction, `None` when all of it runs left to right.
-fn segments(line: &[Cell], rtl: Option<bool>, char_of: impl Fn(&Cell) -> char) -> Vec<(std::ops::Range<usize>, bool)> {
-    let by_style = |range: std::ops::Range<usize>| {
-        let mut out: Vec<std::ops::Range<usize>> = Vec::new();
+fn segments(line: &[Cell], rtl: Option<bool>, char_of: impl Fn(&Cell) -> char) -> Vec<(Range<usize>, bool)> {
+    let by_style = |range: Range<usize>| {
+        let mut out: Vec<Range<usize>> = Vec::new();
         for i in range {
             let text = |c: &Cell| matches!(c.what, What::Char(_));
             match out.last_mut() {
@@ -861,7 +893,7 @@ struct Flow<'a, 'b> {
     strips: Vec<Strip>,
     decors: Vec<Decor>,
     /// Each table's head: the strips that come again on its later pages.
-    heads: Vec<std::ops::Range<usize>>,
+    heads: Vec<Range<usize>>,
     gap: f32,
     at: Option<usize>,
     new_page: bool,
@@ -1485,7 +1517,7 @@ impl Sheet {
 }
 
 /// Fills pages `h` tall with the strips; also the page with the cursor.
-fn compose(strips: &[Strip], decors: &[Decor], heads: &[std::ops::Range<usize>], h: f32, cursor: usize) -> (Vec<Vec<Item>>, usize) {
+fn compose(strips: &[Strip], decors: &[Decor], heads: &[Range<usize>], h: f32, cursor: usize) -> (Vec<Vec<Item>>, usize) {
     let mut pages: Vec<Vec<Item>> = Vec::new();
     let mut page = Sheet { empty: true, ..Sheet::default() };
     // the last block that starts at or before the cursor
@@ -1708,6 +1740,19 @@ mod tests {
         let names: Vec<&str> = texts.iter().map(|t| t.1.as_str()).collect();
         assert_eq!(names, ["abc ", "42", " (", "שלום (עולם", "."], "{texts:?}");
         assert!(texts.windows(2).all(|w| w[0].0 < w[1].0), "{texts:?}");
+    }
+
+    #[test]
+    fn what_joins_has_no_width_of_its_own() {
+        let joined = |s: &str| {
+            let chars: Vec<char> = s.chars().collect();
+            (1..chars.len()).filter(|&i| joins(Some(chars[i - 1]), chars[i])).count()
+        };
+        assert_eq!(joined("👍🏽a"), 1);
+        assert_eq!(joined("👨\u{200D}👩\u{200D}👧b"), 4);
+        assert_eq!(joined("ที่นี่"), 4);
+        assert_eq!(joined("ه\u{200D}ه"), 1);
+        assert_eq!(joined("abc 检"), 0);
     }
 
     #[test]

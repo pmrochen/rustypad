@@ -647,20 +647,25 @@ fn text(
         .collect();
     let laid_width = t.advances.iter().sum::<f32>() / t.size;
     let laid_at = |i: usize| laid.get(laid.partition_point(|l| l.0 < i)).map_or(laid_width, |l| l.1);
-    // where the glyphs from `i` up to `j` go: their left edge, and how much they are stretched
-    let place = |i: usize, j: usize| {
-        let stretch = |own: f32, laid: f32| {
-            if own > 0. && laid > 0. && (own - laid).abs() > laid * 0.005 { (laid / own).clamp(0.8, 1.25) } else { 1. }
-        };
-        if !ltr || glyphs.iter().all(|g| g.font == glyphs[0].font) {
-            let k = stretch(width, laid_width);
-            return (glyphs[i].x * k, k);
-        }
-        let end = glyphs.get(j);
-        let own = end.map_or(width, |g| g.x) - glyphs[i].x;
-        let (from, to) = (laid_at(glyphs[i].at), end.map_or(laid_width, |g| laid_at(g.at)));
-        (from, stretch(own, to - from))
+    let stretch = |own: f32, laid: f32| {
+        if own > 0. && laid > 0. && (own - laid).abs() > laid * 0.005 { (laid / own).clamp(0.8, 1.25) } else { 1. }
     };
+    // where each glyph goes: its left edge, and how much it is stretched. (A mark over a letter is moved
+    // with the letter: it has no place of its own in the layout.)
+    let mut places: Vec<(f32, f32)> = Vec::with_capacity(glyphs.len());
+    if !ltr || glyphs.iter().all(|g| g.font == glyphs[0].font) {
+        let k = stretch(width, laid_width);
+        places.extend(glyphs.iter().map(|g| (g.x * k, k)));
+    } else {
+        for part in glyphs.chunk_by(|a, b| a.font == b.font && !fonts[a.font].bitmaps) {
+            let end = glyphs.get(places.len() + part.len());
+            let start = part[0].x;
+            let own = end.map_or(width, |g| g.x) - start;
+            let (from, to) = (laid_at(part[0].at), end.map_or(laid_width, |g| laid_at(g.at)));
+            let k = stretch(own, to - from);
+            places.extend(part.iter().map(|g| (from + (g.x - start) * k, k)));
+        }
+    }
     let ink = t.color.ink(c.color);
     let face = &doc.faces[t.font];
     let mut i = 0;
@@ -671,7 +676,7 @@ fn text(
         if fonts[font].bitmaps {
             if let Some((n, Emoji([x, y, w, h]))) = images.emoji(font, &fonts[font], first.gid, c.color, next) {
                 on_page.insert(n);
-                let (left, k) = place(i, i + 1);
+                let (left, k) = places[i];
                 let place = [x0 + (left + x * k) * size, y0 + (first.y + y * k) * size, w * k * size, h * k * size];
                 let mark = first.text.as_deref().filter(|t| !t.is_empty());
                 if let Some(text) = mark {
@@ -689,7 +694,7 @@ fn text(
         while j < glyphs.len() && glyphs[j].font == font && glyphs[j].y == first.y {
             j += 1;
         }
-        let (left, stretch) = place(i, j);
+        let (left, stretch) = places[i];
         // a font without a bold or an italic of its own
         let bold = face.weight >= 600 && drawn[font].0 < 600.;
         let slant = if face.italic && !drawn[font].1 { SLANT } else { 0. };
