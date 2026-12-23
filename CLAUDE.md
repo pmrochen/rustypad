@@ -67,7 +67,8 @@ crates/rp-win    Windows integration with the same API everywhere (stubs where n
                  file associations, Notepad (IFEO) redirect, start with Windows, accent/version (on
                  Linux the accent and reduced motion from the XDG settings portal), spell checking
                  (ISpellChecker on its own COM thread), whether rustypad runs inside another app's
-                 package (package.rs), which processes of a program show a taskbar window (process.rs), the menus' popup windows (no activation on click, rounded
+                 package (package.rs), which processes of a program show a taskbar window (process.rs), a window's own (system) menu under
+                 the app's icon or from the keyboard (window_menu.rs), the menus' popup windows (no activation on click, rounded
                  corners, Mica / Mica Alt / Acrylic backdrop),
                  printing (printers and their papers via winspool, GDI output, the system print dialog;
                  on Linux the pages as a PDF, print/pdf.rs, sent to CUPS through its tools, print/cups.rs).

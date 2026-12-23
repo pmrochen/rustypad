@@ -14,6 +14,7 @@ pub mod spell;
 pub mod startup;
 pub mod system;
 pub mod tray;
+pub mod window_menu;
 
 #[cfg(windows)]
 pub(crate) fn wide(s: &str) -> Vec<u16> {

@@ -52,6 +52,7 @@ gpui_kit::actions!(
         TogglePreview,
         ToggleWhitespace,
         ToggleFullScreen,
+        ShowWindowMenu,
         FoldAll,
         UnfoldAll,
         OpenSettings,

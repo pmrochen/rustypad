@@ -47,6 +47,25 @@ pub fn set_window_dark(hwnd: isize, dark: bool) {
     let _ = (hwnd, dark);
 }
 
+/// Lets the menus Windows draws (the tray icon's, a window's own) follow the system's dark mode (uxtheme's
+/// undocumented SetPreferredAppMode, ordinal 135, the same call File Explorer's menus rely on).
+/// Harmless where it is missing.
+#[cfg(windows)]
+pub(crate) fn allow_dark_menus() {
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows::core::{PCSTR, w};
+    unsafe {
+        let Ok(ux) = LoadLibraryW(w!("uxtheme.dll")) else {
+            return;
+        };
+        if let Some(f) = GetProcAddress(ux, PCSTR(135 as *const u8)) {
+            // 1 = AllowDark: dark when Windows' app mode is dark
+            let set_mode: extern "system" fn(i32) -> i32 = std::mem::transmute(f);
+            set_mode(1);
+        }
+    }
+}
+
 /// The system's accent colour as 0xRRGGBB: Windows' own, or on Linux the one the desktop reports
 /// through the settings portal (known once `watch_desktop` has read it; GNOME 47 and later, KDE).
 pub fn accent_color() -> Option<u32> {
