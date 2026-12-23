@@ -30,7 +30,8 @@ Notepad and like rustyfiles**.
   (icon, title, description wording, control): language, startup, theme, background material,
   accent colour, tabs as wide as their names, animations, compact tab strip
   (rustyfiles calls it Compact window), keyboard shortcuts, start with Windows, run in background,
-  updates, beta versions, export/import/edit settings, About.
+  updates, beta versions, export/import/edit settings, About (with its link to buy the developer a coffee,
+  `rp_core::DONATE_URL`; the same account is in `.github/FUNDING.yml` and the README's badges).
   rustyfiles' source strings are Turkish; its English is in `crates/rf-app/src/i18n_en.rs`.
 
 ## Decisions made with the owner (keep them unless asked)

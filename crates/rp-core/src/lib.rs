@@ -23,3 +23,6 @@ pub mod words;
 pub const APP_NAME: &str = "rustypad";
 /// Where releases (and so updates) come from.
 pub const REPO_URL: &str = "https://github.com/pmrochen/rustypad";
+
+/// Where a coffee is bought for the developer (Settings › About and the README's badge).
+pub const DONATE_URL: &str = "https://buymeacoffee.com/pmrochen";
