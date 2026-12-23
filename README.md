@@ -2,6 +2,11 @@
   <img src="crates/rp-app/assets/rustypad-banner.png" width="100%" alt="rustypad">
 </p>
 
+<p align="center">
+  <a href="https://github.com/sponsors/pmrochen"><img alt="Sponsor on GitHub" src="https://img.shields.io/badge/Sponsor-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white"></a>
+  <a href="https://buymeacoffee.com/pmrochen"><img alt="Buy me a coffee" src="https://img.shields.io/badge/Buy_me_a_coffee-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=black"></a>
+</p>
+
 # rustypad
 
 A fast, light Notepad replacement for Windows (and Linux), written in Rust — with the modern Notepad look,

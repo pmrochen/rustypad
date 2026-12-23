@@ -1932,6 +1932,14 @@ fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             Some(t!("If rustypad is useful to you, it helps others find it.")),
             |_, _| rp_win::system::open_url(rp_core::REPO_URL),
         ),
+        link_row(
+            p,
+            "coffee",
+            L::Coffee,
+            t!("Buy a coffee for the developer"),
+            Some(t!("I build rustypad on my own; every bit of support helps me keep going.")),
+            |_, _| rp_win::system::open_url(rp_core::DONATE_URL),
+        ),
         link_row(p, "gh-issue", L::MessageSquare, t!("Report a bug or suggest something"), None, |_, _| {
             rp_win::system::open_url(&format!("{}/issues/new", rp_core::REPO_URL))
         }),

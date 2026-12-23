@@ -77,6 +77,7 @@ gpui_kit::assets::icon_assets!(
         ChevronsUpDown,
         CircleCheck,
         Clock,
+        Coffee,
         CornerDownLeft,
         CornerDownRight,
         Download,
