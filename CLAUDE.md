@@ -108,7 +108,11 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/print_dialog.rs the Print dialog (Ctrl+P), Firefox's layout in rustyfiles' look: preview left,
                       options right, the window dimmed (0.35, as rustyfiles' prompts); printers that save
                       a file (PDF, XPS, and Linux's "Save to PDF") get the app's own save prompt, then print
-                      in the background
+                      in the background. File › Export › PDF Document (`export_pdf`, the command `ExportPdf`,
+                      no default key) makes the same pages with a `PrintDialog` that is never shown, on
+                      `rp_win::print::pdf_printer` (Microsoft Print to PDF on Windows, "Save to PDF" on
+                      Linux): the remembered choices, but every page, one to a sheet, in colour, and
+                      nothing is remembered from it. Export is a submenu so that other formats can join it
   src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu:
                       the check gives none, they are asked for the word the right-click menu opens on),
                       and the Spelling submenu's items (`menu_items`: Spell checking, Autocorrect on Windows,

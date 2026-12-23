@@ -12,6 +12,7 @@ gpui_kit::actions!(
         Save,
         SaveAs,
         SaveAll,
+        ExportPdf,
         Print,
         Revert,
         CloseTab,

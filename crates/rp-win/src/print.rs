@@ -120,6 +120,22 @@ pub fn capabilities(printer: &str) -> Option<Capabilities> {
     }
 }
 
+/// The printer that saves a PDF file (File › Export): "Save to PDF" on Linux, Microsoft Print to PDF
+/// on Windows, or another PDF printer that takes the file's name when that one was removed (it is
+/// an optional feature of Windows). `None` when there is none.
+pub fn pdf_printer() -> Option<String> {
+    #[cfg(windows)]
+    {
+        imp::pdf_printer()
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Some(SAVE_TO_PDF.to_string())
+    }
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
+    None
+}
+
 /// How close to the paper's edges the printer can print (top, right, bottom, left, in mm), with
 /// that paper and orientation.
 pub fn min_margins(printer: &str, paper: u16, landscape: bool) -> Option<[f32; 4]> {
@@ -278,6 +294,16 @@ mod imp {
         // the default first, then by name
         list.sort_by(|a, b| b.default.cmp(&a.default).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
         list
+    }
+
+    pub fn pdf_printer() -> Option<String> {
+        // (its name is the same in every language of Windows; asked for first, as listing the
+        // printers opens each of them, and one on the network can be slow to answer)
+        const MICROSOFT: &str = "Microsoft Print to PDF";
+        if prints_to_file(MICROSOFT) {
+            return Some(MICROSOFT.to_string());
+        }
+        printers().into_iter().find(|p| p.to_file && p.name.to_lowercase().contains("pdf")).map(|p| p.name)
     }
 
     /// A printer on the "PORTPROMPT:" port asks for a file to write.

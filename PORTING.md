@@ -115,8 +115,8 @@ the settings portal, live switches.
 - Hidden on Linux until ported: Autocorrect (see "Spell checking", below), window and menu
   materials (Mica, Mica Alt, Acrylic; Linux has no common equivalent), and the Notepad redirect
   (Windows only). Print and spelling were hidden too until they were ported (see "Printing" and
-  "Spell checking"); Print is hidden on macOS (`keymap::NOT_ON_MACOS`, `rp_win::print::AVAILABLE`), and so is Show window
-  menu, as windows have no such menu there.
+  "Spell checking"); Print and Export are hidden on macOS (`keymap::NOT_ON_MACOS`,
+  `rp_win::print::AVAILABLE`), and so is Show window menu, as windows have no such menu there.
 - Menus are drawn inside the window (the popup-window menus are Windows only,
   `ctx_menu::popup_menus`), so a long menu in a small window scrolls instead of reaching past the
   window's edge.
@@ -317,8 +317,9 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
 
 File › Print… (Ctrl+P) on Linux is the same Print dialog as on Windows (`print_dialog.rs`, Firefox's
 layout): the owner chose it over GTK's dialog. Its destinations are the CUPS printers, the default
-one first, and "Save to PDF" (as Firefox's on Linux), which works without CUPS. "Print using the
-system dialog…" stays Windows only.
+one first, and "Save to PDF" (as Firefox's on Linux), which works without CUPS. File › Export › PDF
+Document writes the same PDF without the dialog (on Windows through Microsoft Print to PDF). "Print
+using the system dialog…" stays Windows only.
 
 - **The pages as a PDF** (`rp_win::print::pdf`, with `pdf-writer` and `subsetter`, both new, approved
   by the owner). One PDF page per sheet, of the paper's size as it lies (a landscape sheet is a
