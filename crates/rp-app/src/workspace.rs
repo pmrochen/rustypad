@@ -196,7 +196,7 @@ pub struct Workspace {
     /// The window's own menu on its way, dropped when a double-click on the icon closes the window.
     window_menu: Option<Task<()>>,
     /// Where the status bar's lists are (indentation, language, line ending, encoding).
-    pub status_anchors: std::rc::Rc<std::cell::Cell<[Bounds<Pixels>; 5]>>,
+    pub status_anchors: std::rc::Rc<std::cell::Cell<[Bounds<Pixels>; 6]>>,
     /// The open menu (`ctx_menu`): the editor's right-click menu or one of the menu bar's.
     context_menu: Option<Entity<crate::ctx_menu::ContextMenu>>,
     context_menu_dismiss: Option<Subscription>,
@@ -1775,6 +1775,7 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &SaveAll, window, cx| this.save_all(window, cx)))
             .on_action(cx.listener(|this, _: &ExportHtml, window, cx| crate::export::export_html(this, window, cx)))
+            .on_action(cx.listener(|_, _: &CancelTasks, _, cx| crate::tasks::cancel_all(cx)))
             .on_action(cx.listener(|this, _: &ExportPdf, window, cx| crate::print_dialog::export_pdf(this, window, cx)))
             .on_action(cx.listener(|this, _: &Print, window, cx| crate::print_dialog::open(this, window, cx)))
             .on_action(cx.listener(|this, _: &Revert, window, cx| {

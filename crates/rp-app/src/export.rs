@@ -41,13 +41,17 @@ pub fn export_html(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Wor
             let Some(to) = asked.await?? else { return Ok(None) };
             let Some(to) = with_extension(to, &["html", "htm"], cx).await? else { return Ok(None) };
             let name = to.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            // (held to the end; its steps cannot be counted, so the ring turns)
-            let _progress = cx.update(|_, cx| {
+            // (its steps cannot be counted, so the ring turns)
+            let progress = cx.update(|_, cx| {
                 let title = crate::i18n::tf("Exporting {file}", &[("file", &name)]);
                 crate::tasks::begin(title, t!("Making the web page…"), |_, _| String::new(), cx)
             })?;
             cx.background_spawn(async move {
-                let page = markdown_page(&text, &stem(&title), path.as_deref().and_then(Path::parent), &*assets);
+                let page = markdown_page(&text, &stem(&title), path.as_deref().and_then(Path::parent), &*assets, &|| progress.cancelled());
+                // (a page cut short is not written)
+                if progress.cancelled() {
+                    return Ok(None);
+                }
                 rp_core::paths::write_atomic(&to, page.as_bytes()).map_err(|e| anyhow::anyhow!("{}: {e}", to.display()))?;
                 anyhow::Ok(Some(to))
             })
@@ -119,8 +123,9 @@ pub async fn with_extension(path: PathBuf, exts: &[&str], cx: &mut AsyncWindowCo
 
 // ------------------------------------------------------------------------------------- HTML
 
-/// The web page of a Markdown text whose pictures are found from `dir`.
-fn markdown_page(text: &str, title: &str, dir: Option<&Path>, assets: &dyn AssetSource) -> String {
+/// The web page of a Markdown text whose pictures are found from `dir`. Once `cancelled` says so, the
+/// slow parts (code to colour, pictures to read) are left out: the page is not wanted any more.
+fn markdown_page(text: &str, title: &str, dir: Option<&Path>, assets: &dyn AssetSource, cancelled: &dyn Fn() -> bool) -> String {
     let names = Names::default();
     let pictures = RefCell::new(HashMap::new());
     html::page(
@@ -133,8 +138,10 @@ fn markdown_page(text: &str, title: &str, dir: Option<&Path>, assets: &dyn Asset
                 let icon = icon.map(|svg| String::from_utf8_lossy(&svg).trim().replacen("<svg", "<svg aria-hidden=\"true\"", 1));
                 (preview::alert_title(kind).to_string(), icon.unwrap_or_default())
             },
-            code: &|lang, code| names.tokens(lang, code),
-            picture: &|url| pictures.borrow_mut().entry(url.to_string()).or_insert_with(|| picture(url, dir)).clone(),
+            code: &|lang, code| if cancelled() { Vec::new() } else { names.tokens(lang, code) },
+            picture: &|url| {
+                if cancelled() { None } else { pictures.borrow_mut().entry(url.to_string()).or_insert_with(|| picture(url, dir)).clone() }
+            },
             code_css: &|| names.css(),
         },
     )
@@ -279,7 +286,7 @@ mod tests {
 
     #[test]
     fn code_has_classes_with_both_themes_colours() {
-        let page = markdown_page("```rust\nlet x = 1; // one\n```\n\n> [!TIP]\n> text", "t", None, &gpui_kit::assets::Assets);
+        let page = markdown_page("```rust\nlet x = 1; // one\n```\n\n> [!TIP]\n> text", "t", None, &gpui_kit::assets::Assets, &|| false);
         assert!(page.contains("<span class=\"c-keyword\">let</span>"), "{page}");
         assert!(page.contains("<span class=\"c-comment\">// one</span>"));
         assert_eq!(page.matches(".c-comment").count(), 2);

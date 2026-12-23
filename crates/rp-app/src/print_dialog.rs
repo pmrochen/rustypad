@@ -176,7 +176,10 @@ async fn export(view: &Entity<PrintDialog>, cx: &mut AsyncWindowContext) -> anyh
     while let Some(task) =
         view.update(cx, |this, _| this.margins_task.take().or_else(|| this.build_task.take()).or_else(|| this.pages_task.take()))
     {
-        task.await;
+        // (what is being laid out goes on for a moment, for nothing)
+        if progress.unless_cancelled(task, cx).await.is_none() {
+            return Ok(None);
+        }
     }
     let output = path.display().to_string();
     let task = view.update(cx, |this, cx| this.start(Job { output: Some(output), ..this.job(None) }, progress, cx));
@@ -734,16 +737,21 @@ impl PrintDialog {
             let started = std::time::Instant::now();
             let f = layout::Furniture { title: &title, date: &date, path: &path, page_label: &page_label };
             let mut m = measure(ts, &faces);
-            let sheets: Vec<Vec<layout::Item>> = sheets.iter().map(|on| layout::sheet(&pages, &setup, on, &f, &mut m)).collect();
+            let sheets: Vec<Vec<layout::Item>> =
+                sheets.iter().take_while(|_| !progress.cancelled()).map(|on| layout::sheet(&pages, &setup, on, &f, &mut m)).collect();
+            if progress.cancelled() {
+                return Ok(false);
+            }
             log::info!("print: {} sheets placed in {:?}", sheets.len(), started.elapsed());
             // (counted from the first page on: before it, Windows' PDF printer only takes them in)
-            rp_win::print::print(&job, &sheets, &|done| {
+            let done = |done| {
                 if done < sheets.len() {
                     progress.done(done, sheets.len());
                 } else {
                     progress.stage(tasks::finishing());
                 }
-            })
+            };
+            rp_win::print::print(&job, &sheets, &done, &|| progress.cancelled())
         })
     }
 

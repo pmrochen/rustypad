@@ -40,6 +40,8 @@
  "Buy a coffee for the developer": "開発者にコーヒーをおごる",
  "By default the first installed of the usual monospace fonts, such as Cascadia Mono on Windows 11.": "既定では、一般的な等幅フォントのうち最初にインストールされているもの (Windows 11 では Cascadia Mono) を使います。",
  "Cancel": "キャンセル",
+ "Cancel background work": "バックグラウンドの処理をキャンセル",
+ "Cancelling…": "キャンセルしています…",
  "Caution": "注意",
  "Central European": "中央ヨーロッパ",
  "Change language mode": "言語モードの変更",

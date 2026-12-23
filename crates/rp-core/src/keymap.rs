@@ -60,6 +60,8 @@ pub static COMMANDS: &[Command] = &[
     c("ExportPdf", "Export as PDF", Group::File, ""),
     c("ExportHtml", "Export as HTML", Group::File, ""),
     c("Print", "Print…", Group::File, "secondary-p"),
+    // (what the status bar's ring shows: exports and printing; for the keyboard)
+    c("CancelTasks", "Cancel background work", Group::File, ""),
     c("Revert", "Revert to saved", Group::File, ""),
     c("CloseTab", "Close tab", Group::File, "secondary-w|secondary-f4"),
     c("CloseWindow", "Close window", Group::File, "secondary-shift-w"),
