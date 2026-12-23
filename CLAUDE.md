@@ -126,7 +126,9 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       the pages at once and makes the PDF from them inside `EndDoc` (1,100 pages: 5 s, then
                       199 s, one core busy in Windows' `printfilterpipelinesvc`), so for a job that writes a
                       file the count is the spooler's `PagesPrinted`, asked for from another thread
-                      (`rp_win::print`, `end_file`)
+                      (`rp_win::print`, `end_file`), which also deletes the job from the queue when it is
+                      cancelled. There the file is written beside the one asked for (`.name.pdf.<pid>-<n>.tmp`)
+                      and put in its place at the end, because the driver empties its file at the start
   src/export.rs       File › Export: what its formats share (the question for the file, the extension, the
                       messages), and HTML (`export_html`, the command `ExportHtml`, no default key, Markdown
                       only: the item is grayed out for other documents). See "Export to HTML", below
@@ -134,7 +136,11 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       with what it is and how far in the tooltip. For anything that takes a while: `begin`
                       gives a `Progress` that the worker counts on (`done(n, total)`) or names a stage of
                       (`stage`: the ring turns); the task ends when the last `Progress` is dropped. The ring
-                      comes after 0.4 s. Used by the PDF and HTML exports and by printing. The app does not
+                      comes after 0.4 s. Used by the PDF and HTML exports and by printing. A press on
+                      the ring opens a menu with each task's title and Cancel (`menu_items`), as does for all of
+                      them the command `CancelTasks` ("Cancel background work", no default key). That sets a
+                      flag: a worker must look at `Progress::cancelled` between its steps and leave things as
+                      they were; the ring says "Cancelling…" until its `Progress` is dropped. The app does not
                       end under a task: with its last window closed, or after Exit, the process stays without a
                       window until the work is done (`app::quit_when_done`), and Restart and update waits for it
   src/print_preview.rs what the preview shows made ready for printing ("Print the preview", below): the
