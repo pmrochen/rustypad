@@ -1774,6 +1774,7 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &SaveAll, window, cx| this.save_all(window, cx)))
+            .on_action(cx.listener(|this, _: &ExportHtml, window, cx| crate::export::export_html(this, window, cx)))
             .on_action(cx.listener(|this, _: &ExportPdf, window, cx| crate::print_dialog::export_pdf(this, window, cx)))
             .on_action(cx.listener(|this, _: &Print, window, cx| crate::print_dialog::open(this, window, cx)))
             .on_action(cx.listener(|this, _: &Revert, window, cx| {

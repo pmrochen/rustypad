@@ -43,10 +43,14 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
   shows it, with a switch in the Print dialog that starts as the tab's preview is, on or off. Markdown
   comes out formatted, with its tables, alerts, pictures and coloured code; a CSV as a table with its
   head on every page; a JSON as the tree with the nodes you opened.
-- **Export to PDF** (File › Export › PDF Document) without opening the Print dialog: it asks only for
-  the file's name and uses the Print dialog's last paper, orientation, margins, scale, header and
-  footer, always with every page, one to a sheet, in colour. While the tab's preview is on, the PDF
-  shows the preview, else the text.
+- **Export to PDF** (File › Export › PDF Document) without opening the Print dialog: a small dialog
+  asks for the paper size, orientation, margins, scale, headers and footers and line numbers, and
+  remembers them for the next export, apart from the Print dialog's. A Markdown, CSV, TSV or JSON
+  document is exported as its preview shows it, even while the tab's preview is off, a JSON with every
+  node open; others as text.
+- **Export Markdown to HTML** (File › Export › HTML Document): one web page that holds everything it
+  needs, formatted as the preview, with its alerts, footnotes, tables, coloured code and the pictures
+  from your disk. It follows the browser's light or dark theme and runs no scripts.
 - **Fully customisable keyboard shortcuts** (Settings › Actions).
 - **Screen-reader ready**: every part of the window is exposed to UI Automation. This covers the
   tabs, menus, toolbar, editor, find bar, command palette, status bar, dialogs, the Print dialog and

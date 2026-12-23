@@ -42,8 +42,8 @@ fn refresh_delay(len: usize) -> Duration {
     Duration::from_millis(300 + len as u64 / 2048)
 }
 /// The table shows up to this many rows, the JSON tree up to this many nodes.
-const MAX_ROWS: usize = 50_000;
-const MAX_NODES: usize = 50_000;
+pub(crate) const MAX_ROWS: usize = 50_000;
+pub(crate) const MAX_NODES: usize = 50_000;
 
 /// JSON nodes the user opened or closed, per document: (doc id, path) → open. `generation`
 /// changes with each of them, so a tree laid out for an older one is laid out again.
@@ -530,7 +530,7 @@ fn data(doc: &Entity<Document>, kind: PreviewKind, p: &Palette, cx: &mut App) ->
                 if view.tree.as_ref().is_none_or(|t| t.0 != generation) {
                     let none = HashSet::new();
                     let toggled = state.map_or(&none, |t| &t.toggled);
-                    view.tree = Some((generation, Arc::new(json_rows(doc_id, value, toggled))));
+                    view.tree = Some((generation, Arc::new(json_rows(doc_id, value, Some(toggled)))));
                 }
                 view.tree.as_ref().map(|t| t.1.clone())
             }
@@ -633,8 +633,9 @@ pub(crate) struct JsonRow {
     pub open: Option<bool>,
 }
 
-/// The tree's rows with these nodes opened or closed.
-pub(crate) fn json_rows(doc_id: u64, value: &serde_json::Value, toggled: &HashSet<(u64, String)>) -> Vec<JsonRow> {
+/// The tree's rows with these nodes opened or closed; `None`: every node open and every value whole,
+/// as an export must not leave anything out.
+pub(crate) fn json_rows(doc_id: u64, value: &serde_json::Value, toggled: Option<&HashSet<(u64, String)>>) -> Vec<JsonRow> {
     let (mut rows, mut budget) = (Vec::new(), MAX_NODES);
     flatten(doc_id, None, "", value, 0, toggled, &mut rows, &mut budget);
     rows
@@ -667,7 +668,7 @@ fn flatten(
     path: &str,
     v: &serde_json::Value,
     depth: usize,
-    toggled: &HashSet<(u64, String)>,
+    toggled: Option<&HashSet<(u64, String)>>,
     out: &mut Vec<JsonRow>,
     budget: &mut usize,
 ) {
@@ -682,7 +683,7 @@ fn flatten(
         _ => {
             let (text, tone) = match v {
                 serde_json::Value::String(s) => (
-                    match s.char_indices().nth(MAX_VALUE_CHARS) {
+                    match s.char_indices().nth(MAX_VALUE_CHARS).filter(|_| toggled.is_some()) {
                         Some((end, _)) => format!("\"{}…\"", &s[..end]),
                         None => format!("\"{s}\""),
                     },
@@ -696,7 +697,7 @@ fn flatten(
             return;
         }
     };
-    let open = (depth < OPEN_DEPTH) != toggled.contains(&(doc_id, path.to_string()));
+    let open = toggled.is_none_or(|t| (depth < OPEN_DEPTH) != t.contains(&(doc_id, path.to_string())));
     out.push(JsonRow { depth, label, text: summary.into(), tone: Tone::Summary, path: path.to_string(), open: Some(open) });
     if open {
         for (k, child) in children {

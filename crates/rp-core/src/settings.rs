@@ -278,6 +278,8 @@ pub struct Settings {
     pub settings_page: String,
     /// The print dialog's choices, as they were at the last print.
     pub print: crate::print::PrintPrefs,
+    /// The PDF export dialog's choices, as they were at its last OK.
+    pub export_pdf: crate::print::PdfPrefs,
 }
 
 impl Default for Settings {
@@ -359,6 +361,7 @@ impl Default for Settings {
             find_regex: false,
             settings_page: String::new(),
             print: crate::print::PrintPrefs::default(),
+            export_pdf: crate::print::PdfPrefs::default(),
         }
     }
 }
@@ -436,11 +439,15 @@ impl Settings {
         self.autosave_delay_ms = self.autosave_delay_ms.clamp(100, 600_000);
         self.recent_files_max = self.recent_files_max.min(100);
         self.large_file_mb = self.large_file_mb.clamp(1, 4096);
-        self.print.scale = self.print.scale.clamp(crate::print::SCALE_MIN, crate::print::SCALE_MAX);
+        for scale in [&mut self.print.scale, &mut self.export_pdf.scale] {
+            *scale = (*scale).clamp(crate::print::SCALE_MIN, crate::print::SCALE_MAX);
+        }
         if !crate::print::PAGES_PER_SHEET.contains(&self.print.per_sheet) {
             self.print.per_sheet = 1;
         }
-        self.print.custom_margins_mm = self.print.custom_margins_mm.map(|v| if v.is_finite() { v.clamp(0.0, 100.0) } else { 0.0 });
+        for margins in [&mut self.print.custom_margins_mm, &mut self.export_pdf.custom_margins_mm] {
+            *margins = margins.map(|v| if v.is_finite() { v.clamp(0.0, 100.0) } else { 0.0 });
+        }
         // up to 0.5 the default was Cascadia Mono alone, which the stack starts with on Windows 11
         if self.font_family.trim().is_empty() || self.font_family == "Cascadia Mono" {
             self.font_family = DEFAULT_FONT.into();
@@ -495,6 +502,23 @@ mod tests {
         // the old default becomes the stack; another family stays
         assert_eq!(Settings::parse_lenient("font_family = \"Cascadia Mono\"\n").font_family, DEFAULT_FONT);
         assert_eq!(Settings::parse_lenient("font_family = \"Fira Code\"\n").font_family, "Fira Code");
+    }
+
+    #[test]
+    fn pdf_export_choices_are_apart_from_the_print_dialogs() {
+        let s = Settings::parse_lenient("[print]\nlandscape = true\nscale = 80\n");
+        assert!(s.print.landscape);
+        assert_eq!(s.export_pdf, crate::print::PdfPrefs::default());
+        let s = Settings::parse_lenient("[export_pdf]\nlandscape = true\nscale = 9000\ncustom_margins_mm = [500.0, 1.0, 2.0, -3.0]\n");
+        assert_eq!(s.print, crate::print::PrintPrefs::default());
+        assert!(s.export_pdf.landscape);
+        assert_eq!(s.export_pdf.scale, crate::print::SCALE_MAX);
+        assert_eq!(s.export_pdf.custom_margins_mm, [100.0, 1.0, 2.0, 0.0]);
+        // what the dialog does not ask for: in colour, one page to a sheet, on one side
+        let job = crate::print::PrintPrefs::from(&s.export_pdf);
+        assert!(job.landscape && job.color);
+        assert_eq!((job.per_sheet, job.duplex), (1, crate::print::Duplex::Off));
+        assert_eq!(crate::print::PdfPrefs::from(&job), s.export_pdf);
     }
 
     #[test]

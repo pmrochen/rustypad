@@ -16,7 +16,7 @@ https://github.com/longbridge/gpui-kit, `crates/component`), which rustypad gets
 It is used through `[patch.crates-io]` in the workspace's `Cargo.toml`.
 
 The fourth change makes `highlighter::highlight_code` (syntect build) public, for the colours of code blocks in a
-printed Markdown preview (`print_preview.rs`). When the copy goes and upstream's is still private, print code
+printed Markdown preview (`print_preview.rs`) and in a page exported as HTML (`export.rs`). When the copy goes and upstream's is still private, print code
 blocks in one colour or call syntect directly.
 
 The changes are marked with `rustypad` comments, in `src/highlighter/syntect_backend.rs`

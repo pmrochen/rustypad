@@ -16,7 +16,9 @@
 //! slowly, so they are asked off the UI thread, and the job runs in the background after the
 //! dialog has closed. The choices are remembered for the next time (Settings' `[print]`).
 //!
-//! File › Export › PDF Document (`export_pdf`) makes the same pages without showing the dialog.
+//! File › Export › PDF Document (`export_pdf`) makes the same pages. It shows this dialog as a small
+//! one: only the choices that a PDF needs, without the pages, and remembered apart from the
+//! printer's (Settings' `[export_pdf]`). A document that has a preview is always exported as that.
 //!
 //! Screen readers: the focused layer is a dialog named Print; the fields are combo boxes (Expand
 //! opens their lists), copies and scale spin buttons, orientation and scale radio buttons, the
@@ -48,6 +50,8 @@ use crate::workspace::{OnPress as _, Workspace, a11y_listener, notice};
 /// rustyfiles' dialog veil: how much the window under a dialog is dimmed.
 const VEIL: f32 = 0.35;
 const PANEL_W: f32 = 340.;
+/// The export's dialog: as wide as the app's questions.
+const EXPORT_W: f32 = 440.;
 /// Room around the dialog inside the window.
 const OUTER: f32 = 24.;
 /// A live region's announcement when its words change (a screen reader says them).
@@ -58,6 +62,8 @@ const NAV_H: f32 = 56.;
 pub struct PrintDialog {
     ws: WeakEntity<Workspace>,
     focus: FocusHandle,
+    /// It is the PDF export's dialog.
+    export: bool,
     // the document as it was when the dialog opened
     text: Arc<str>,
     selection: Option<(std::ops::Range<usize>, usize)>,
@@ -119,7 +125,7 @@ pub fn open(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
     }
     let me = cx.entity().downgrade();
     let view = cx.new(|cx| {
-        let mut dialog = PrintDialog::new(me, &doc, window, cx);
+        let mut dialog = PrintDialog::new(me, &doc, false, window, cx);
         dialog.load_printers(cx);
         dialog
     });
@@ -129,93 +135,44 @@ pub fn open(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
     cx.notify();
 }
 
-/// File › Export › PDF Document (*.pdf): the window's active document as a PDF file, asking only
-/// where to save it. The dialog makes the pages, without being shown: with its remembered paper,
-/// orientation, margins, scale, header and footer and line numbers, but always every page, one to a
-/// sheet and in colour, whatever the last print on paper was. It shows the preview when the tab
-/// does, as the dialog's switch starts.
+/// File › Export › PDF Document (*.pdf): the window's active document as a PDF file, of its preview
+/// when it has one, whether the tab shows it or not. Asks for the options first, then where to save it.
 pub fn export_pdf(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
     let Some(doc) = ws.active_doc().cloned() else { return };
+    if ws.print_view.is_some() {
+        return;
+    }
     let me = cx.entity().downgrade();
-    let view = cx.new(|cx| PrintDialog::new(me, &doc, window, cx));
-    // (the task keeps the dialog until the file is written)
-    cx.spawn_in(window, async move |ws, cx| {
-        let result = export(&view, cx).await;
-        let _ = ws.update_in(cx, |ws, window, cx| match result {
-            Ok(Some(path)) => {
-                let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                let msg = crate::i18n::tf("Exported to {file}", &[("file", &name)]);
-                notice(NotificationType::Success, msg, window, cx);
-            }
-            Ok(None) => {}
-            Err(e) => ws.error(&crate::i18n::tf("Couldn't export: {error}", &[("error", &e.to_string())]), window, cx),
-        });
-    })
-    .detach();
+    let view = cx.new(|cx| {
+        let mut dialog = PrintDialog::new(me, &doc, true, window, cx);
+        dialog.load_pdf_printer(window, cx);
+        dialog
+    });
+    let focus = view.read(cx).focus.clone();
+    focus.focus(window, cx);
+    ws.print_view = Some(view);
+    cx.notify();
 }
 
 /// Asks for the file and writes it. `None` when that was cancelled.
 async fn export(view: &Entity<PrintDialog>, cx: &mut AsyncWindowContext) -> anyhow::Result<Option<std::path::PathBuf>> {
-    let found = cx
-        .background_spawn(async move {
-            let name = rp_win::print::pdf_printer()?;
-            let caps = rp_win::print::capabilities(&name);
-            Some((name, caps))
-        })
-        .await;
-    let Some((name, caps)) = found else {
-        anyhow::bail!("{}", t!("The printer Microsoft Print to PDF is not installed. It is one of Windows' optional features."));
-    };
-    let margins = view.update(cx, |this, cx| {
-        this.prefs.printer = name;
-        this.prefs.per_sheet = 1;
-        this.prefs.color = true;
-        this.prefs.duplex = Duplex::Off;
-        this.set_caps(caps, cx);
-        this.margins_task.take()
+    let asked = view.update(cx, |this, cx| {
+        this.export = false;
+        // (the pages are made while the file is asked for)
+        this.relayout(cx);
+        this.ask_file("pdf", cx)
     });
-    // (the "Minimum" margins are the printer's)
-    if let Some(task) = margins {
-        task.await;
-    }
-    let asked = view.update(cx, |this, cx| this.ask_file("pdf", cx));
     let Some(path) = asked.await?? else { return Ok(None) };
-    let Some(path) = with_pdf_extension(path, cx).await? else { return Ok(None) };
-    // (a large document or pictures: the pages may still be being made ready)
-    while let Some(task) = view.update(cx, |this, _| this.build_task.take().or_else(|| this.pages_task.take())) {
+    let Some(path) = crate::export::with_extension(path, &["pdf"], cx).await? else { return Ok(None) };
+    // (the "Minimum" margins are the printer's; a large document or pictures take a while)
+    while let Some(task) =
+        view.update(cx, |this, _| this.margins_task.take().or_else(|| this.build_task.take()).or_else(|| this.pages_task.take()))
+    {
         task.await;
     }
     let output = path.display().to_string();
     let task = view.update(cx, |this, cx| this.start(Job { output: Some(output), ..this.job(None) }, cx));
     Ok(task.await?.then_some(path))
-}
-
-/// The file with ".pdf" at its end (the system's dialog adds none to a name typed without it). It
-/// asked only about replacing the name as typed, so a file that has the longer one is asked about here.
-async fn with_pdf_extension(path: std::path::PathBuf, cx: &mut AsyncWindowContext) -> anyhow::Result<Option<std::path::PathBuf>> {
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
-        return Ok(Some(path));
-    }
-    let mut longer = path.into_os_string();
-    longer.push(".pdf");
-    let path = std::path::PathBuf::from(longer);
-    let file = path.clone();
-    if !cx.background_spawn(async move { file.exists() }).await {
-        return Ok(Some(path));
-    }
-    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let answer = cx.update(|window, cx| {
-        use crate::prompt::Kind;
-        crate::prompt::ask(
-            crate::i18n::tf("{name} already exists. Do you want to replace it?", &[("name", &name)]),
-            None,
-            // (Enter must not write over a file)
-            vec![(t!("Replace").into(), Kind::Normal), (t!("Cancel").into(), Kind::Primary)],
-            window,
-            cx,
-        )
-    })?;
-    Ok((answer.await == Ok(0)).then_some(path))
 }
 
 fn close(ws: &WeakEntity<Workspace>, window: &mut Window, cx: &mut App) {
@@ -231,16 +188,17 @@ fn close(ws: &WeakEntity<Workspace>, window: &mut Window, cx: &mut App) {
 }
 
 impl PrintDialog {
-    fn new(ws: WeakEntity<Workspace>, doc: &Entity<Document>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(ws: WeakEntity<Workspace>, doc: &Entity<Document>, export: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let s = crate::settings::get(cx).clone();
+        let prefs = if export { (&s.export_pdf).into() } else { s.print.clone() };
         let accent = Palette::for_window(window, cx).accent;
         let (text, sel, cursor, title, path, tab_size, content, print_preview) = {
             let d = doc.read(cx);
             let e = d.editor.read(cx);
             let text: Arc<str> = d.text(cx).into();
-            let content = d.preview_kind().map(|kind| Arc::new(Content::new(d, kind, text.clone(), accent, cx)));
+            let content = d.preview_kind().map(|kind| Arc::new(Content::new(d, kind, text.clone(), accent, export, cx)));
             let path = d.path.as_ref().map(|p| p.display().to_string());
-            (text, e.selected_range(), e.cursor(), d.title(), path, d.indent_width, content, d.preview_on)
+            (text, e.selected_range(), e.cursor(), d.title(), path, d.indent_width, content, d.preview_on || export)
         };
         let selection = (!sel.is_empty() && sel.end <= text.len() && text.is_char_boundary(sel.start) && text.is_char_boundary(sel.end))
             .then(|| (sel.clone(), text[..sel.start].matches('\n').count() + 1));
@@ -263,7 +221,7 @@ impl PrintDialog {
         let font_size_mm = s.font_size * 0.75 * layout::MM_PER_PT;
 
         let pages_input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("e.g. 2-4, 6-9")));
-        let margin_inputs = s.print.custom_margins_mm.map(|v| cx.new(|cx| InputState::new(window, cx).default_value(fmt_mm(v))));
+        let margin_inputs = prefs.custom_margins_mm.map(|v| cx.new(|cx| InputState::new(window, cx).default_value(fmt_mm(v))));
         let mut subs = vec![cx.subscribe_in(&pages_input, window, |this: &mut Self, _, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::Change) {
                 this.select_pages(cx);
@@ -285,6 +243,7 @@ impl PrintDialog {
         let mut this = Self {
             ws,
             focus: cx.focus_handle(),
+            export,
             text,
             selection,
             cursor,
@@ -297,7 +256,7 @@ impl PrintDialog {
             measure,
             line_height,
             ascent: ascent + (line_height - (ascent + descent)) / 2.,
-            prefs: s.print.clone(),
+            prefs,
             printers: None,
             caps: None,
             min_margins: None,
@@ -379,6 +338,29 @@ impl PrintDialog {
                 this.printers = Some(list);
                 this.prefs.printer = name.unwrap_or_default();
                 this.set_caps(caps, cx);
+            });
+        }));
+    }
+
+    /// The printer that writes the PDF, and its papers. Without one there is nothing to choose.
+    fn load_pdf_printer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.caps_task = Some(cx.spawn_in(window, async move |this, cx| {
+            let found = cx
+                .background_spawn(async move {
+                    let name = rp_win::print::pdf_printer()?;
+                    let caps = rp_win::print::capabilities(&name);
+                    Some((name, caps))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if let Some((name, caps)) = found {
+                    this.prefs.printer = name;
+                    this.set_caps(caps, cx);
+                    return;
+                }
+                let e = t!("The printer Microsoft Print to PDF is not installed. It is one of Windows' optional features.");
+                notice(NotificationType::Error, crate::i18n::tf("Couldn't export: {error}", &[("error", e)]), window, cx);
+                close(&this.ws, window, cx);
             });
         }));
     }
@@ -472,6 +454,11 @@ impl PrintDialog {
     }
 
     fn relayout(&mut self, cx: &mut Context<Self>) {
+        // (the export's dialog shows no pages: they are made once its choices are final)
+        if self.export {
+            cx.notify();
+            return;
+        }
         let paper = self.paper();
         let sheet_mm = if self.prefs.landscape { (paper.height_mm, paper.width_mm) } else { (paper.width_mm, paper.height_mm) };
         let p = &self.prefs;
@@ -672,17 +659,28 @@ impl PrintDialog {
         .detach();
     }
 
+    /// OK of the export's dialog: remembers the choices, closes it and exports.
+    fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // (the printer is not known yet: a moment after the dialog opened)
+        if self.prefs.printer.is_empty() {
+            return;
+        }
+        let prefs = (&self.prefs).into();
+        crate::settings::update_quiet(cx, |s| s.export_pdf = prefs);
+        close(&self.ws, window, cx);
+        // (the task keeps the dialog, now only its pages, until the file is written)
+        let view = cx.entity();
+        let ws = self.ws.clone();
+        cx.spawn_in(window, async move |_, cx| {
+            let result = export(&view, cx).await;
+            let _ = ws.update_in(cx, |ws, window, cx| crate::export::tell(result, ws, window, cx));
+        })
+        .detach();
+    }
+
     /// Asks for the file to write: named after the document, in its folder (else in Documents).
     fn ask_file(&self, ext: &str, cx: &mut Context<Self>) -> oneshot::Receiver<anyhow::Result<Option<std::path::PathBuf>>> {
-        let stem =
-            std::path::Path::new(&self.title).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| self.title.clone());
-        let dir = std::path::Path::new(&self.path)
-            .parent()
-            .filter(|d| !d.as_os_str().is_empty())
-            .map(std::path::PathBuf::from)
-            .or_else(crate::workspace::documents_dir)
-            .unwrap_or_else(|| std::path::PathBuf::from("."));
-        cx.prompt_for_new_path(&dir, Some(&format!("{stem}.{ext}")))
+        crate::export::ask_file(&self.title, Some(std::path::Path::new(&self.path)), ext, cx)
     }
 
     /// Prints the selected sheets in the background.
@@ -1008,6 +1006,28 @@ fn radio(p: &Palette, id: &'static str, on: bool) -> Stateful<Div> {
         .when(!on, |d| d.border_color(p.text_secondary).hover(|s| s.bg(p.hover)))
 }
 
+/// A dialog's button (rustyfiles' look), the main one in the accent colour.
+fn button(p: &Palette, id: &'static str, text: &str, primary: bool, enabled: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(text.to_string())
+        .when(!enabled, |d| d.a11y_synthetic_children(|b| b.parent_node().set_disabled()))
+        .min_w(px(96.))
+        .h(px(32.))
+        .px_4()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(theme::RADIUS_SM)
+        .text_sm()
+        .when(primary, |d| d.bg(p.accent).text_color(p.accent_text))
+        .when(!primary, |d| d.bg(p.hover).border_1().border_color(p.border))
+        .when(enabled, |d| d.cursor_pointer().hover(|s| s.opacity(0.9)).active(|s| s.opacity(0.8)))
+        .when(!enabled, |d| d.opacity(0.5))
+        .child(text.to_string())
+}
+
 /// A text box in the fields' frame.
 fn boxed(p: &Palette, input: &Entity<InputState>, name: SharedString, bad: bool) -> Div {
     h_flex()
@@ -1029,10 +1049,10 @@ impl Render for PrintDialog {
         let w = (vw - 2. * OUTER).clamp(320., 1240.);
         let h = (vh - 2. * OUTER).max(300.);
         let animate = theme::animate(cx);
+        let export = self.export;
         let card = v_flex()
             .id("print-card")
-            .w(px(w))
-            .h(px(h))
+            .map(|d| if export { d.w(px(EXPORT_W)).max_w(relative(0.92)).max_h(px(h)) } else { d.w(px(w)).h(px(h)) })
             .rounded(theme::RADIUS)
             .bg(p.card_bg)
             .border_1()
@@ -1041,11 +1061,16 @@ impl Render for PrintDialog {
             .overflow_hidden()
             .text_color(p.text)
             .occlude()
-            .child(crate::i18n::row().flex_1().min_h_0().child(self.render_preview(&p, cx)).child(self.render_options(&p, window, cx)));
+            .map(|d| {
+                if export {
+                    return d.child(self.render_export(&p, cx));
+                }
+                d.child(crate::i18n::row().flex_1().min_h_0().child(self.render_preview(&p, cx)).child(self.render_options(&p, window, cx)))
+            });
         div()
             .id("print-layer")
             .role(Role::Dialog)
-            .aria_label(t!("Print"))
+            .aria_label(if export { t!("Export as PDF") } else { t!("Print") })
             .absolute()
             .inset_0()
             .flex()
@@ -1065,7 +1090,7 @@ impl Render for PrintDialog {
                     }
                     "enter" if !ev.is_held => {
                         cx.stop_propagation();
-                        this.print(None, window, cx);
+                        if this.export { this.confirm(window, cx) } else { this.print(None, window, cx) }
                     }
                     "pageup" | "left" if !in_box => this.step_sheet(this.sheet_ix as isize - 1, cx),
                     "pagedown" | "right" if !in_box => this.step_sheet(this.sheet_ix as isize + 1, cx),
@@ -1403,44 +1428,7 @@ impl PrintDialog {
             ),
         );
 
-        // Orientation: rustyfiles' segmented choice
-        let landscape = self.prefs.landscape;
-        let seg = |id: &'static str, icon: L, text: &str, on: bool, value: bool, cx: &mut Context<Self>| {
-            h_flex()
-                .id(id)
-                .flex_1()
-                .h(px(28.))
-                .gap_2()
-                .items_center()
-                .justify_center()
-                .rounded(px(4.))
-                .text_sm()
-                .cursor_pointer()
-                .when(on, |d| d.bg(p.card_bg).shadow_sm().font_weight(FontWeight::MEDIUM))
-                .when(!on, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover)))
-                .role(Role::RadioButton)
-                .aria_label(text.to_string())
-                .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                .child(Icon::new(icon).size(px(14.)))
-                .child(text.to_string())
-                .on_press(cx, move |this, _, cx| this.update_prefs(cx, |p| p.landscape = value))
-        };
-        body = body.child(
-            v_flex().child(label(p, t!("Orientation"))).child(
-                h_flex()
-                    .id("pr-orientation")
-                    .role(Role::RadioGroup)
-                    .aria_label(t!("Orientation"))
-                    .p(px(2.))
-                    .gap(px(2.))
-                    .rounded(theme::RADIUS_SM)
-                    .bg(p.content_bg)
-                    .border_1()
-                    .border_color(p.border)
-                    .child(seg("pr-portrait", L::RectangleVertical, t!("Portrait"), !landscape, false, cx))
-                    .child(seg("pr-landscape", L::RectangleHorizontal, t!("Landscape"), landscape, true, cx)),
-            ),
-        );
+        body = body.child(self.orientation(p, cx));
 
         // Pages
         let pages = self.pages;
@@ -1566,26 +1554,6 @@ impl PrintDialog {
 
         // the footer: rustyfiles' dialog buttons, the main one first
         let can_print = self.can_print();
-        let button = |id: &'static str, text: &str, primary: bool, enabled: bool| {
-            div()
-                .id(id)
-                .role(Role::Button)
-                .aria_label(text.to_string())
-                .when(!enabled, |d| d.a11y_synthetic_children(|b| b.parent_node().set_disabled()))
-                .min_w(px(96.))
-                .h(px(32.))
-                .px_4()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(theme::RADIUS_SM)
-                .text_sm()
-                .when(primary, |d| d.bg(p.accent).text_color(p.accent_text))
-                .when(!primary, |d| d.bg(p.hover).border_1().border_color(p.border))
-                .when(enabled, |d| d.cursor_pointer().hover(|s| s.opacity(0.9)).active(|s| s.opacity(0.8)))
-                .when(!enabled, |d| d.opacity(0.5))
-                .child(text.to_string())
-        };
         let (rtl, inner) = (crate::i18n::rtl(), theme::RADIUS - px(1.));
         let footer = h_flex()
             .px_5()
@@ -1596,8 +1564,8 @@ impl PrintDialog {
             .map(|d| if rtl { d.rounded_bl(inner) } else { d.rounded_br(inner) })
             .border_t_1()
             .border_color(p.divider)
-            .child(button("pr-print", t!("Print"), true, can_print).on_press(cx, |this, window, cx| this.print(None, window, cx)))
-            .child(button("pr-cancel", t!("Cancel"), false, true).on_press(cx, |this, window, cx| close(&this.ws, window, cx)));
+            .child(button(p, "pr-print", t!("Print"), true, can_print).on_press(cx, |this, window, cx| this.print(None, window, cx)))
+            .child(button(p, "pr-cancel", t!("Cancel"), false, true).on_press(cx, |this, window, cx| close(&this.ws, window, cx)));
 
         v_flex()
             .w(px(PANEL_W))
@@ -1612,96 +1580,7 @@ impl PrintDialog {
     }
 
     fn more_settings(&mut self, mut body: Div, p: &Palette, cx: &mut Context<Self>) -> Div {
-        // Paper size
-        let paper = self.paper();
-        let field = select_field(p, "pr-paper", None, paper.name.clone(), true);
-        let name = paper.name.clone();
-        body = body.child(
-            v_flex().child(label(p, t!("Paper size"))).child(
-                combo(field, t!("Paper size"), &name, true, cx, move |this, window, cx| {
-                    let opts = this.papers().into_iter().map(|pp| (pp.id, pp.name, true)).collect();
-                    let items = this.choices(opts, &paper.id, |this, v, cx| this.update_prefs(cx, |p| p.paper = v), cx);
-                    this.open_list("paper", items, window, cx);
-                })
-                .child(anchor(&self.anchors, "paper")),
-            ),
-        );
-
-        // Scale
-        let (fit, scale) = (self.prefs.fit_width, self.prefs.scale);
-        let step = 10;
-        body = body.child(
-            v_flex()
-                .gap_2()
-                .child(label(p, t!("Scale")).mb_0())
-                .child(
-                    h_flex()
-                        .id("pr-fit")
-                        .role(Role::RadioButton)
-                        .aria_label(t!("Fit to page width"))
-                        .aria_toggled(if fit { Toggled::True } else { Toggled::False })
-                        .gap_2()
-                        .items_center()
-                        .text_sm()
-                        .cursor_pointer()
-                        .child(radio(p, "pr-fit-radio", fit))
-                        .child(t!("Fit to page width"))
-                        .on_press(cx, |this, _, cx| this.update_prefs(cx, |p| p.fit_width = true)),
-                )
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .text_sm()
-                        .child(
-                            h_flex()
-                                .id("pr-scale")
-                                .role(Role::RadioButton)
-                                .aria_label(t!("Scale"))
-                                .aria_toggled(if fit { Toggled::False } else { Toggled::True })
-                                .gap_2()
-                                .items_center()
-                                .cursor_pointer()
-                                .child(radio(p, "pr-scale-radio", !fit))
-                                .child(t!("Scale"))
-                                .on_press(cx, |this, _, cx| this.update_prefs(cx, |p| p.fit_width = false)),
-                        )
-                        .child(div().flex_1())
-                        .child(small_button(p, "pr-scale-minus", L::Minus, scale > layout::SCALE_MIN).on_click(cx.listener(
-                            move |this, _, _, cx| {
-                                this.update_prefs(cx, |p| {
-                                    p.fit_width = false;
-                                    p.scale = p.scale.saturating_sub(step).max(layout::SCALE_MIN);
-                                })
-                            },
-                        )))
-                        .child(
-                            spin(
-                                "pr-scale-value",
-                                t!("Scale"),
-                                (scale, layout::SCALE_MIN, layout::SCALE_MAX, step),
-                                format!("{scale}%"),
-                                cx,
-                                |this, v, cx| {
-                                    this.update_prefs(cx, |p| {
-                                        p.fit_width = false;
-                                        p.scale = v;
-                                    })
-                                },
-                            )
-                            .min_w(px(56.))
-                            .when(fit, |d| d.text_color(p.text_tertiary)),
-                        )
-                        .child(small_button(p, "pr-scale-plus", L::Plus, scale < layout::SCALE_MAX).on_click(cx.listener(
-                            move |this, _, _, cx| {
-                                this.update_prefs(cx, |p| {
-                                    p.fit_width = false;
-                                    p.scale = (p.scale + step).min(layout::SCALE_MAX);
-                                })
-                            },
-                        ))),
-                ),
-        );
+        body = body.child(self.paper_size(p, cx)).child(self.scale(p, cx));
 
         // Pages per sheet
         let per = self.prefs.per_sheet;
@@ -1731,40 +1610,7 @@ impl PrintDialog {
             ),
         );
 
-        // Margins
-        let margins = self.prefs.margins;
-        let field = select_field(p, "pr-margins", None, Self::margins_label(margins).to_string(), true);
-        let mut margins_col = v_flex().child(label(p, t!("Margins"))).child(
-            combo(field, t!("Margins"), Self::margins_label(margins), true, cx, move |this, window, cx| {
-                let opts = [Margins::Default, Margins::None, Margins::Minimum, Margins::Custom]
-                    .into_iter()
-                    .map(|m| (m, Self::margins_label(m).to_string(), true))
-                    .collect();
-                let items = this.choices(opts, &margins, |this, v, cx| this.update_prefs(cx, |p| p.margins = v), cx);
-                this.open_list("margins", items, window, cx);
-            })
-            .child(anchor(&self.anchors, "margins")),
-        );
-        if margins == Margins::Custom {
-            // top, right, bottom, left as the settings keep them; shown top/bottom, left/right
-            let field = |i: usize, name: &str| {
-                let name = format!("{name} (mm)");
-                v_flex().flex_1().gap_1().child(div().text_xs().text_color(p.text_secondary).child(name.clone())).child(boxed(
-                    p,
-                    &self.margin_inputs[i],
-                    name.into(),
-                    false,
-                ))
-            };
-            margins_col = margins_col.child(
-                v_flex()
-                    .mt_2()
-                    .gap_2()
-                    .child(h_flex().gap_2().child(field(0, t!("Top"))).child(field(2, t!("Bottom"))))
-                    .child(h_flex().gap_2().child(field(3, t!("Left"))).child(field(1, t!("Right")))),
-            );
-        }
-        body = body.child(margins_col);
+        body = body.child(self.margins(p, cx));
 
         // Two-sided printing
         if self.caps.as_ref().is_some_and(|c| c.duplex) {
@@ -1818,5 +1664,215 @@ impl PrintDialog {
             ));
         }
         body.child(options)
+    }
+    // the choices that printing and the export share
+
+    fn orientation(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        // rustyfiles' segmented choice
+        let landscape = self.prefs.landscape;
+        let seg = |id: &'static str, icon: L, text: &str, on: bool, value: bool, cx: &mut Context<Self>| {
+            h_flex()
+                .id(id)
+                .flex_1()
+                .h(px(28.))
+                .gap_2()
+                .items_center()
+                .justify_center()
+                .rounded(px(4.))
+                .text_sm()
+                .cursor_pointer()
+                .when(on, |d| d.bg(p.card_bg).shadow_sm().font_weight(FontWeight::MEDIUM))
+                .when(!on, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover)))
+                .role(Role::RadioButton)
+                .aria_label(text.to_string())
+                .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                .child(Icon::new(icon).size(px(14.)))
+                .child(text.to_string())
+                .on_press(cx, move |this, _, cx| this.update_prefs(cx, |p| p.landscape = value))
+        };
+        v_flex().child(label(p, t!("Orientation"))).child(
+            h_flex()
+                .id("pr-orientation")
+                .role(Role::RadioGroup)
+                .aria_label(t!("Orientation"))
+                .p(px(2.))
+                .gap(px(2.))
+                .rounded(theme::RADIUS_SM)
+                .bg(p.content_bg)
+                .border_1()
+                .border_color(p.border)
+                .child(seg("pr-portrait", L::RectangleVertical, t!("Portrait"), !landscape, false, cx))
+                .child(seg("pr-landscape", L::RectangleHorizontal, t!("Landscape"), landscape, true, cx)),
+        )
+    }
+
+    fn paper_size(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let paper = self.paper();
+        let field = select_field(p, "pr-paper", None, paper.name.clone(), true);
+        let name = paper.name.clone();
+        v_flex().child(label(p, t!("Paper size"))).child(
+            combo(field, t!("Paper size"), &name, true, cx, move |this, window, cx| {
+                let opts = this.papers().into_iter().map(|pp| (pp.id, pp.name, true)).collect();
+                let items = this.choices(opts, &paper.id, |this, v, cx| this.update_prefs(cx, |p| p.paper = v), cx);
+                this.open_list("paper", items, window, cx);
+            })
+            .child(anchor(&self.anchors, "paper")),
+        )
+    }
+
+    fn scale(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let (fit, scale) = (self.prefs.fit_width, self.prefs.scale);
+        let step = 10;
+        v_flex()
+            .gap_2()
+            .child(label(p, t!("Scale")).mb_0())
+            .child(
+                h_flex()
+                    .id("pr-fit")
+                    .role(Role::RadioButton)
+                    .aria_label(t!("Fit to page width"))
+                    .aria_toggled(if fit { Toggled::True } else { Toggled::False })
+                    .gap_2()
+                    .items_center()
+                    .text_sm()
+                    .cursor_pointer()
+                    .child(radio(p, "pr-fit-radio", fit))
+                    .child(t!("Fit to page width"))
+                    .on_press(cx, |this, _, cx| this.update_prefs(cx, |p| p.fit_width = true)),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .text_sm()
+                    .child(
+                        h_flex()
+                            .id("pr-scale")
+                            .role(Role::RadioButton)
+                            .aria_label(t!("Scale"))
+                            .aria_toggled(if fit { Toggled::False } else { Toggled::True })
+                            .gap_2()
+                            .items_center()
+                            .cursor_pointer()
+                            .child(radio(p, "pr-scale-radio", !fit))
+                            .child(t!("Scale"))
+                            .on_press(cx, |this, _, cx| this.update_prefs(cx, |p| p.fit_width = false)),
+                    )
+                    .child(div().flex_1())
+                    .child(small_button(p, "pr-scale-minus", L::Minus, scale > layout::SCALE_MIN).on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            this.update_prefs(cx, |p| {
+                                p.fit_width = false;
+                                p.scale = p.scale.saturating_sub(step).max(layout::SCALE_MIN);
+                            })
+                        },
+                    )))
+                    .child(
+                        spin(
+                            "pr-scale-value",
+                            t!("Scale"),
+                            (scale, layout::SCALE_MIN, layout::SCALE_MAX, step),
+                            format!("{scale}%"),
+                            cx,
+                            |this, v, cx| {
+                                this.update_prefs(cx, |p| {
+                                    p.fit_width = false;
+                                    p.scale = v;
+                                })
+                            },
+                        )
+                        .min_w(px(56.))
+                        .when(fit, |d| d.text_color(p.text_tertiary)),
+                    )
+                    .child(small_button(p, "pr-scale-plus", L::Plus, scale < layout::SCALE_MAX).on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            this.update_prefs(cx, |p| {
+                                p.fit_width = false;
+                                p.scale = (p.scale + step).min(layout::SCALE_MAX);
+                            })
+                        },
+                    ))),
+            )
+    }
+
+    fn margins(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let margins = self.prefs.margins;
+        let field = select_field(p, "pr-margins", None, Self::margins_label(margins).to_string(), true);
+        let mut margins_col = v_flex().child(label(p, t!("Margins"))).child(
+            combo(field, t!("Margins"), Self::margins_label(margins), true, cx, move |this, window, cx| {
+                let opts = [Margins::Default, Margins::None, Margins::Minimum, Margins::Custom]
+                    .into_iter()
+                    .map(|m| (m, Self::margins_label(m).to_string(), true))
+                    .collect();
+                let items = this.choices(opts, &margins, |this, v, cx| this.update_prefs(cx, |p| p.margins = v), cx);
+                this.open_list("margins", items, window, cx);
+            })
+            .child(anchor(&self.anchors, "margins")),
+        );
+        if margins == Margins::Custom {
+            // top, right, bottom, left as the settings keep them; shown top/bottom, left/right
+            let field = |i: usize, name: &str| {
+                let name = format!("{name} (mm)");
+                v_flex().flex_1().gap_1().child(div().text_xs().text_color(p.text_secondary).child(name.clone())).child(boxed(
+                    p,
+                    &self.margin_inputs[i],
+                    name.into(),
+                    false,
+                ))
+            };
+            margins_col = margins_col.child(
+                v_flex()
+                    .mt_2()
+                    .gap_2()
+                    .child(h_flex().gap_2().child(field(0, t!("Top"))).child(field(2, t!("Bottom"))))
+                    .child(h_flex().gap_2().child(field(3, t!("Left"))).child(field(1, t!("Right")))),
+            );
+        }
+        margins_col
+    }
+
+    // ------------------------------------------------------------ the export's dialog
+
+    fn render_export(&mut self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let (headers, numbers, of_text) = (self.prefs.headers, self.prefs.line_numbers, !self.shows_preview());
+        let options = v_flex()
+            .child(label(p, t!("Options")).mb_1())
+            .child(
+                check_box(p, "ex-headers", headers, true, t!("Headers and footers"))
+                    .on_press(cx, |this, _, cx| this.update_prefs(cx, |p| p.headers = !p.headers)),
+            )
+            // (they belong to the text)
+            .child(check_box(p, "ex-numbers", numbers, of_text, t!("Line numbers")).on_press(cx, move |this, _, cx| {
+                if of_text {
+                    this.update_prefs(cx, |p| p.line_numbers = !p.line_numbers)
+                }
+            }));
+        let body = v_flex()
+            .gap_4()
+            .px_6()
+            .pb_5()
+            .child(self.paper_size(p, cx))
+            .child(self.orientation(p, cx))
+            .child(self.margins(p, cx))
+            .child(self.scale(p, cx))
+            .child(options);
+        let ready = !self.prefs.printer.is_empty();
+        v_flex()
+            .min_h_0()
+            .child(div().px_6().pt_6().pb_4().text_lg().font_weight(FontWeight::SEMIBOLD).child(t!("Export as PDF")))
+            .child(div().id("ex-options").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.options_scroll).child(body))
+            .child(
+                h_flex()
+                    .px_6()
+                    .py_4()
+                    .gap_2()
+                    .justify_end()
+                    .bg(p.hover)
+                    .border_t_1()
+                    .border_color(p.divider)
+                    .child(button(p, "ex-ok", t!("OK"), true, ready).on_press(cx, |this, window, cx| this.confirm(window, cx)))
+                    .child(button(p, "ex-cancel", t!("Cancel"), false, true).on_press(cx, |this, window, cx| close(&this.ws, window, cx))),
+            )
+            .into_any_element()
     }
 }
