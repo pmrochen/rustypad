@@ -1,6 +1,8 @@
 //! Printing's layout, shared by the print preview and the printer: the text is wrapped and cut
 //! into pages here, once, and both draw the same list of positioned lines ([`Text`]), so the
-//! preview shows exactly what comes out of the printer.
+//! preview shows exactly what comes out of the printer. A document's preview (rendered Markdown, a
+//! CSV table, a JSON tree) is laid out by [`rich`] into the same pages, with rectangles, lines and
+//! pictures beside the text ([`Item`]).
 //!
 //! Everything is in millimetres on the sheet of paper. Character widths come from the caller
 //! ([`Measure`], in ems of the font, read from the UI's text system), so this module knows no
@@ -8,8 +10,11 @@
 //! down into the sheet's cells; the margins, header and footer belong to each page.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+
+pub mod rich;
 
 /// A sheet of paper. `id` is the Windows `DMPAPER_*` number (0 for a size of the printer's own).
 #[derive(Debug, Clone, PartialEq)]
@@ -155,11 +160,21 @@ pub fn grid(per_sheet: u8, landscape_sheet: bool) -> (usize, usize) {
 pub struct Measure {
     f: Box<dyn FnMut(char) -> f32>,
     cache: HashMap<char, f32>,
+    /// The widths of letters that are drawn in groups (`rich::stretches`), asked for together.
+    groups: Option<Box<Groups>>,
 }
+
+type Groups = dyn FnMut(&str) -> Vec<f32>;
 
 impl Measure {
     pub fn new(f: impl FnMut(char) -> f32 + 'static) -> Self {
-        Self { f: Box::new(f), cache: HashMap::new() }
+        Self { f: Box::new(f), cache: HashMap::new(), groups: None }
+    }
+
+    /// With `f` giving each character's width in a text whose letters are drawn in groups.
+    pub fn with_groups(mut self, f: impl FnMut(&str) -> Vec<f32> + 'static) -> Self {
+        self.groups = Some(Box::new(f));
+        self
     }
 
     /// Every character `em` wide (tests, and a fallback without a text system).
@@ -177,7 +192,27 @@ impl Measure {
     }
 
     pub fn str(&mut self, s: &str) -> f32 {
-        s.chars().map(|c| self.char(c)).sum()
+        self.advances(s).iter().sum()
+    }
+
+    /// Each character's width in `s`; one drawn with the character before it has none.
+    pub fn advances(&mut self, s: &str) -> Vec<f32> {
+        if s.is_ascii() {
+            return s.chars().map(|c| self.char(c)).collect();
+        }
+        let mut out = Vec::with_capacity(s.len());
+        for (range, grouped) in rich::stretches(s) {
+            let part = &s[range];
+            if grouped && let Some(f) = &mut self.groups {
+                let mut widths = f(part);
+                widths.resize(part.chars().count(), 0.0);
+                out.extend(widths);
+                continue;
+            }
+            let mut before = None;
+            out.extend(part.chars().map(|c| if rich::joins(before.replace(c), c) { 0.0 } else { self.char(c) }));
+        }
+        out
     }
 }
 
@@ -202,6 +237,133 @@ pub struct Setup {
     pub tab_size: usize,
 }
 
+/// A colour on the paper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Color(pub u8, pub u8, pub u8);
+
+impl Color {
+    pub const BLACK: Self = Self(0, 0, 0);
+    pub const WHITE: Self = Self(255, 255, 255);
+    /// Line numbers, header and footer.
+    pub const MUTED: Self = Self(0x60, 0x60, 0x60);
+
+    /// The colour text is printed in: black unless printing in colour (grey letters are hard to
+    /// read on paper).
+    pub fn ink(self, color: bool) -> Self {
+        if color { self } else { Self::BLACK }
+    }
+
+    /// The colour an area or a line is printed in: a grey as light as the colour unless printing in
+    /// colour.
+    pub fn paint(self, color: bool) -> Self {
+        if color {
+            return self;
+        }
+        let l = luminance(self.0, self.1, self.2);
+        Self(l, l, l)
+    }
+}
+
+fn luminance(r: u8, g: u8, b: u8) -> u8 {
+    ((r as u32 * 299 + g as u32 * 587 + b as u32 * 114 + 500) / 1000) as u8
+}
+
+/// A font a job uses: [`Text::font`] is its place in the job's list.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Face {
+    pub family: String,
+    pub weight: u16,
+    pub italic: bool,
+}
+
+/// A picture's pixels, already on the paper's white (printers know no transparency).
+#[derive(PartialEq)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    /// Three bytes a pixel, row by row from the top.
+    pub rgb: Vec<u8>,
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Picture({} x {})", self.width, self.height)
+    }
+}
+
+impl Picture {
+    /// The picture in greys (printing in black and white).
+    pub fn greys(&self) -> Vec<u8> {
+        self.rgb.as_chunks::<3>().0.iter().map(|p| luminance(p[0], p[1], p[2])).collect()
+    }
+}
+
+/// A rectangle on the sheet, in mm.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// Something drawn on a sheet; later ones are drawn over earlier ones.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Item {
+    Text(Text),
+    /// A filled rectangle, its corners rounded by `radius`.
+    Fill {
+        rect: Rect,
+        color: Color,
+        radius: f32,
+    },
+    /// A rectangle's outline, drawn inside its edges.
+    Frame {
+        rect: Rect,
+        width: f32,
+        color: Color,
+        radius: f32,
+    },
+    /// A line through the points.
+    Line {
+        points: Vec<(f32, f32)>,
+        width: f32,
+        color: Color,
+    },
+    Picture {
+        rect: Rect,
+        picture: Arc<Picture>,
+    },
+}
+
+impl Item {
+    /// The item scaled by `k` and then moved by (`dx`, `dy`).
+    pub fn placed(&self, k: f32, dx: f32, dy: f32) -> Item {
+        let r = |r: &Rect| Rect { x: r.x * k + dx, y: r.y * k + dy, w: r.w * k, h: r.h * k };
+        match self {
+            Item::Text(t) => Item::Text(Text {
+                x: t.x * k + dx,
+                top: t.top * k + dy,
+                baseline: t.baseline * k + dy,
+                size: t.size * k,
+                height: t.height * k,
+                text: t.text.clone(),
+                advances: t.advances.iter().map(|a| a * k).collect(),
+                font: t.font,
+                color: t.color,
+            }),
+            Item::Fill { rect, color, radius } => Item::Fill { rect: r(rect), color: *color, radius: radius * k },
+            Item::Frame { rect, width, color, radius } => {
+                Item::Frame { rect: r(rect), width: width * k, color: *color, radius: radius * k }
+            }
+            Item::Line { points, width, color } => {
+                Item::Line { points: points.iter().map(|(x, y)| (x * k + dx, y * k + dy)).collect(), width: width * k, color: *color }
+            }
+            Item::Picture { rect, picture } => Item::Picture { rect: r(rect), picture: picture.clone() },
+        }
+    }
+}
+
 /// What is printed.
 #[derive(Debug, Clone, Copy)]
 pub struct Source<'a> {
@@ -222,6 +384,8 @@ pub struct Line {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Page {
     pub lines: Vec<Line>,
+    /// A preview's page ([`rich`]): what is drawn on it, in mm from the page's top left corner.
+    pub items: Vec<Item>,
 }
 
 /// The text cut into pages.
@@ -261,8 +425,9 @@ pub struct Text {
     pub height: f32,
     pub text: String,
     pub advances: Vec<f32>,
-    /// Line numbers, header and footer: drawn grey in colour.
-    pub muted: bool,
+    /// The job's font it is in (0: the editor's).
+    pub font: usize,
+    pub color: Color,
 }
 
 /// The header and footer of a page: name and date above, path and page number below.
@@ -312,6 +477,7 @@ pub fn wrap(line: &str, width: f32, m: &mut Measure) -> Vec<String> {
     if chars.is_empty() {
         return vec![String::new()];
     }
+    let widths = m.advances(line);
     let mut parts = Vec::new();
     let mut start = 0;
     let mut w = 0.0;
@@ -319,14 +485,14 @@ pub fn wrap(line: &str, width: f32, m: &mut Measure) -> Vec<String> {
     let mut brk = None;
     let mut i = 0;
     while i < chars.len() {
-        let cw = m.char(chars[i]);
+        let cw = widths[i];
         // (spaces may hang over the edge: they are not seen)
         if w + cw > width + 1e-4 && i > start && chars[i] != ' ' {
             let end = brk.filter(|&b| b > start).unwrap_or(i);
             parts.push(chars[start..end].iter().collect::<String>().trim_end().to_string());
             start = end;
             brk = None;
-            w = chars[start..i].iter().map(|&c| m.char(c)).sum();
+            w = widths[start..i].iter().sum();
             continue;
         }
         w += cw;
@@ -348,8 +514,18 @@ fn digits(n: usize) -> usize {
     n.max(1).to_string().len()
 }
 
-/// Wraps the text and cuts it into pages.
-pub fn layout(src: Source, setup: &Setup, m: &mut Measure) -> Layout {
+/// A page's shape and the room for the text on it, as the dialog's choices make them.
+struct Geometry {
+    page_mm: (f32, f32),
+    cell_scale: f32,
+    hf_font_mm: f32,
+    header_top: f32,
+    footer_top: f32,
+    /// Where the text goes.
+    body: Rect,
+}
+
+fn geometry(setup: &Setup) -> Geometry {
     let (sw, sh) = setup.sheet_mm;
     let (cols, rows) = grid(setup.per_sheet, sw > sh);
     let (cell_w, cell_h) = (sw / cols as f32, sh / rows as f32);
@@ -359,7 +535,28 @@ pub fn layout(src: Source, setup: &Setup, m: &mut Measure) -> Layout {
     let page_mm = (cell_w / cell_scale, cell_h / cell_scale);
     let [mt, mr, mb, ml] = setup.margins_mm.map(|v| v.max(0.0));
 
-    let body_width = (page_mm.0 - ml - mr).max(10.0);
+    // header and footer: in the margin when it has room for them, else they take room from the text.
+    // Their size follows the editor's font, not the scale, so they stay put when the text is
+    // shrunk or enlarged.
+    let hf_font_mm = setup.font_size_mm * HF_RATIO;
+    let hf_h = hf_font_mm * setup.line_height;
+    let (mut top, mut bottom) = (mt, mb);
+    let (mut header_top, mut footer_top) = (0.0, 0.0);
+    if setup.headers {
+        top = top.max(hf_h + 2.0 * HF_GAP_MM);
+        bottom = bottom.max(hf_h + 2.0 * HF_GAP_MM);
+        // (centred in the margin, which is now at least the gaps' room around it)
+        header_top = (top - hf_h) / 2.0;
+        footer_top = page_mm.1 - bottom + (bottom - hf_h) / 2.0;
+    }
+    let body = Rect { x: ml, y: top, w: (page_mm.0 - ml - mr).max(10.0), h: (page_mm.1 - top - bottom).max(10.0) };
+    Geometry { page_mm, cell_scale, hf_font_mm, header_top, footer_top, body }
+}
+
+/// Wraps the text and cuts it into pages.
+pub fn layout(src: Source, setup: &Setup, m: &mut Measure) -> Layout {
+    let g = geometry(setup);
+    let body_width = g.body.w;
 
     let lines: Vec<&str> = {
         let mut v: Vec<&str> = src.text.split('\n').collect();
@@ -381,24 +578,8 @@ pub fn layout(src: Source, setup: &Setup, m: &mut Measure) -> Layout {
     };
     let font_mm = setup.font_size_mm * scale;
 
-    // header and footer: in the margin when it has room for them, else they take room from the text.
-    // Their size follows the editor's font, not the scale, so they stay put when the text is
-    // shrunk or enlarged.
-    let hf_font_mm = setup.font_size_mm * HF_RATIO;
-    let hf_h = hf_font_mm * setup.line_height;
-    let (mut top, mut bottom) = (mt, mb);
-    let (mut header_top, mut footer_top) = (0.0, 0.0);
-    if setup.headers {
-        top = top.max(hf_h + 2.0 * HF_GAP_MM);
-        bottom = bottom.max(hf_h + 2.0 * HF_GAP_MM);
-        // (centred in the margin, which is now at least the gaps' room around it)
-        header_top = (top - hf_h) / 2.0;
-        footer_top = page_mm.1 - bottom + (bottom - hf_h) / 2.0;
-    }
-    let body_height = (page_mm.1 - top - bottom).max(10.0);
-
     let step = font_mm * setup.line_height;
-    let per_page = ((body_height / step).floor() as usize).max(1);
+    let per_page = ((g.body.h / step).floor() as usize).max(1);
     let text_em = (body_width / font_mm - gutter_em).max(1.0);
 
     // the line with the cursor
@@ -413,20 +594,20 @@ pub fn layout(src: Source, setup: &Setup, m: &mut Measure) -> Layout {
             rows_out.push(Line { number: (k == 0).then_some(src.first_line + i), text: part });
         }
     }
-    let mut pages: Vec<Page> = rows_out.chunks(per_page).map(|c| Page { lines: c.to_vec() }).collect();
+    let mut pages: Vec<Page> = rows_out.chunks(per_page).map(|c| Page { lines: c.to_vec(), items: Vec::new() }).collect();
     if pages.is_empty() {
         pages.push(Page::default());
     }
     Layout {
-        page_mm,
-        cell_scale,
+        page_mm: g.page_mm,
+        cell_scale: g.cell_scale,
         font_mm,
-        hf_font_mm,
-        body_top: top,
-        body_left: ml,
+        hf_font_mm: g.hf_font_mm,
+        body_top: g.body.y,
+        body_left: g.body.x,
         body_width,
-        header_top,
-        footer_top,
+        header_top: g.header_top,
+        footer_top: g.footer_top,
         gutter_em,
         cursor_page: (cursor_row / per_page).min(pages.len() - 1),
         pages,
@@ -490,8 +671,7 @@ fn fit(s: &str, width: f32, m: &mut Measure) -> String {
     let ell = m.char('…');
     let mut w = 0.0;
     let mut out = String::new();
-    for c in s.chars() {
-        let cw = m.char(c);
+    for (c, cw) in s.chars().zip(m.advances(s)) {
         if w + cw + ell > width {
             break;
         }
@@ -503,7 +683,7 @@ fn fit(s: &str, width: f32, m: &mut Measure) -> String {
 }
 
 /// Everything drawn on one sheet: its pages (indices into `layout.pages`) in their cells.
-pub fn sheet(layout: &Layout, setup: &Setup, on_sheet: &[usize], furniture: &Furniture, m: &mut Measure) -> Vec<Text> {
+pub fn sheet(layout: &Layout, setup: &Setup, on_sheet: &[usize], furniture: &Furniture, m: &mut Measure) -> Vec<Item> {
     let (sw, sh) = setup.sheet_mm;
     let (cols, _) = grid(setup.per_sheet, sw > sh);
     let k = layout.cell_scale;
@@ -513,14 +693,15 @@ pub fn sheet(layout: &Layout, setup: &Setup, on_sheet: &[usize], furniture: &Fur
     for (slot, &pi) in on_sheet.iter().enumerate() {
         let Some(page) = layout.pages.get(pi) else { continue };
         let (ox, oy) = ((slot % cols) as f32 * cell_w, (slot / cols) as f32 * cell_h);
+        out.extend(page.items.iter().map(|i| i.placed(k, ox, oy)));
         // a run at (x, top) of the page, `size` em, into the sheet
         let mut put = |x: f32, top: f32, size: f32, text: String, muted: bool, m: &mut Measure| {
             if text.is_empty() {
                 return;
             }
             let s = size * k;
-            let advances: Vec<f32> = text.chars().map(|c| m.char(c) * s).collect();
-            out.push(Text {
+            let advances: Vec<f32> = m.advances(&text).iter().map(|w| w * s).collect();
+            out.push(Item::Text(Text {
                 x: ox + x * k,
                 top: oy + top * k,
                 baseline: oy + top * k + setup.ascent * s,
@@ -528,8 +709,9 @@ pub fn sheet(layout: &Layout, setup: &Setup, on_sheet: &[usize], furniture: &Fur
                 height: setup.line_height * s,
                 text,
                 advances,
-                muted,
-            });
+                font: 0,
+                color: if muted { Color::MUTED } else { Color::BLACK },
+            }));
         };
         let f = layout.font_mm;
         let step = f * setup.line_height;
@@ -584,6 +766,10 @@ mod tests {
         }
     }
 
+    fn texts(items: &[Item]) -> Vec<&Text> {
+        items.iter().map(|i| if let Item::Text(t) = i { t } else { panic!("{i:?}") }).collect()
+    }
+
     fn src(text: &str) -> Source<'_> {
         Source { text, first_line: 1, cursor: 0 }
     }
@@ -601,6 +787,22 @@ mod tests {
         assert_eq!(wrap("abcdefgh", 3.0, &mut m), vec!["abc", "def", "gh"]);
         assert_eq!(wrap("", 3.0, &mut m), vec![""]);
         assert_eq!(wrap("ab", 0.1, &mut m), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn letters_drawn_in_groups_are_measured_together() {
+        // a syllable of three characters, 0.9 em wide, among letters of 0.5
+        let mut m = Measure::new(|_| 0.5).with_groups(|s| {
+            assert_eq!(s, "क्षे");
+            vec![0.9, 0.0, 0.0, 0.0]
+        });
+        assert_eq!(m.advances("aक्षेb"), vec![0.5, 0.9, 0.0, 0.0, 0.0, 0.5]);
+        assert!((m.str("aक्षेb") - 1.9).abs() < 1e-6);
+        // an accent takes no room, a family of emoji is one stretch
+        assert_eq!(m.advances("e\u{301}x"), vec![0.5, 0.0, 0.5]);
+        let family = "i\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}j";
+        let grouped: Vec<_> = rich::stretches(family).into_iter().map(|(r, g)| (r.len(), g)).collect();
+        assert_eq!(grouped, vec![(1, false), (18, true), (1, false)]);
     }
 
     #[test]
@@ -678,7 +880,7 @@ mod tests {
         let f = Furniture { title: "t", date: "d", path: "p", page_label: &label };
         let items = sheet(&l, &s, &[0, 1, 2, 3], &f, &mut Measure::fixed(0.5));
         // the fourth page is in the bottom right quarter
-        let last = items.last().unwrap();
+        let last = *texts(&items).last().unwrap();
         assert!(last.x >= 105.0 && last.top >= 148.5);
         assert!((last.size - 5.0).abs() < 1e-3);
     }
@@ -695,8 +897,11 @@ mod tests {
         let label = |n: usize, c: usize| format!("Page {n} of {c}");
         let f = Furniture { title: "notes.txt", date: "today", path: "C:\\notes.txt", page_label: &label };
         let items = sheet(&l, &s, &[0], &f, &mut Measure::fixed(0.5));
-        let texts: Vec<&str> = items.iter().map(|t| t.text.as_str()).collect();
-        assert_eq!(texts, ["1", "one", "2", "two", "notes.txt", "today", "C:\\notes.txt", "Page 1 of 1"]);
+        let items = texts(&items);
+        assert_eq!(
+            items.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(),
+            ["1", "one", "2", "two", "notes.txt", "today", "C:\\notes.txt", "Page 1 of 1"]
+        );
         // the number ends before the text begins
         assert!(items[0].x + items[0].advances.iter().sum::<f32>() < items[1].x);
     }

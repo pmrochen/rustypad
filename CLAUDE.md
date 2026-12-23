@@ -60,7 +60,8 @@ crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings
                  recovery store, Auto Save rules, command/keymap table, language detection,
                  line operations, find/replace (regex, whole word), change-marker diff, CLI parsing, word count,
                  spelling helpers (prose ranges: each language's comments, docstrings and strings in spell/code.rs, Markdown's, LaTeX's and HTML's prose in spell/md.rs, tex.rs and html.rs; words to skip), print layout (pages in mm, shared
-                 by the preview and the printer: wrapping, header/footer, pages per sheet, ranges),
+                 by the preview and the printer: wrapping, header/footer, pages per sheet, ranges; in
+                 print/rich.rs a printed preview: Markdown blocks, a CSV table, a JSON tree, given as `Doc`),
                  Markdown made ready for the preview (`markdown::prepare`: front matter as a table,
                  alerts with Obsidian titles, footnotes, heading anchors), freedesktop entries
                  (desktop_entry: the menu entry with its MIME types, autostart)
@@ -113,7 +114,11 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       no default key) makes the same pages with a `PrintDialog` that is never shown, on
                       `rp_win::print::pdf_printer` (Microsoft Print to PDF on Windows, "Save to PDF" on
                       Linux): the remembered choices, but every page, one to a sheet, in colour, and
-                      nothing is remembered from it. Export is a submenu so that other formats can join it
+                      nothing is remembered from it; it prints
+                      the preview when the tab shows it (as the dialog's switch starts), and waits for its pages. Export is a submenu so that other formats can join it
+  src/print_preview.rs what the preview shows made ready for printing ("Print the preview", below): the
+                      document into `rich::Doc` (Markdown by the preview's own parser, code by its highlighter),
+                      its pictures read, the fonts measured, all without a window, so also in the background
   src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu:
                       the check gives none, they are asked for the word the right-click menu opens on),
                       and the Spelling submenu's items (`menu_items`: Spell checking, Autocorrect on Windows,
@@ -471,7 +476,9 @@ release build and a start-up check (PORTING.md).
     `pretty_assertions = "1"` as upstream; run the same against crates.io's `markdown = "=1.0.0"`
     for a baseline. The copy goes once markdown-rs releases a fix (issue 113; PR 197 is the same
     change, PR 233 another) and gpui-base uses that release.
-  - `vendor/gpui-component` (1.1.0, through gpui-kit, the editor; the 0.11.0 change carried over): its syntect highlighter
+  - `vendor/gpui-component` (1.1.0, through gpui-kit, the editor; the 0.11.0 change carried over; its
+    `highlight_code` made public for the printed preview's code blocks, without which they print in one
+    colour): its syntect highlighter
     (`src/highlighter/syntect_backend.rs`) runs one background parse of a large text at a time, the
     newest text after it, instead of one per pause in typing, which piled up on the background
     threads and held back the Markdown preview (see "Preview timings"). The result of a parse made
@@ -596,15 +603,36 @@ release build and a start-up check (PORTING.md).
 - Markdown preview details: Obsidian's fold sign (`[!tip]-`) is accepted but the alert is always shown
   open; a link to another file's `#heading` opens the file without scrolling to the heading; copying a
   selection from the preview copies the rendered text (footnote numbers, the front matter table).
-- **To do (must-have, owner's decision, December 2026): print the rendered preview.** Printing sends
-  the document's text for every kind (`print_dialog.rs` hands `Document::text` to `rp_core::print`,
-  which lays out lines in the editor font; no syntax colours): a Markdown file prints its source, a
-  CSV its comma-separated lines, a JSON file its text. When the preview is available (Markdown,
-  CSV/TSV, JSON), printing should be able to print what the preview shows: rendered Markdown
-  (headings, lists, tables, code blocks, alerts, pictures), the CSV table, the JSON tree. That needs
-  a page layout of the rendered blocks for the print preview and for `rp_win::print`, and a choice
-  in the Print dialog (the text or the preview). On Linux the PDF already embeds variable fonts at
-  any weight (`subsetter`'s `variable-fonts`, December 2026; PORTING.md, "Printing").
+- **Print the preview** (December 2026): the Print dialog of a document that has a preview has the switch
+  "Print the preview" under the destination. It starts as the tab's preview is (`Document::preview_on`),
+  is not remembered, and changes the pages on the left at once. On: the pages show what the preview shows.
+  - *Layout*: `rp_core::print::rich` cuts the blocks into strips that are never split (a line, a table's
+    row) and fills pages with them. Headings stay with what follows, no line of a paragraph is alone at a
+    page's edge, a table's head comes again on every page. The sizes and gaps are gpui-base's (`text/node.rs`,
+    `text/style.rs`) and `preview.rs`'s, a pixel being 1/96 inch: change them in both places.
+  - *Pages are lists of `print::Item`* (text, filled areas, frames, lines, pictures) for the dialog, GDI
+    and the PDF; `Text::font` counts in the job's list of fonts (`rich::faces`, 0 the editor's).
+  - *Unlike the screen*: always the light theme's colours (paper is white), hairlines darker; what the
+    screen scrolls or cuts wraps (code, table cells, long JSON values). "Fit to page width" shrinks only a
+    CSV table, down to half size; columns that do not fit then go on on further pages. "Scale" scales all.
+    Black and white prints text black and the rest grey. Line numbers and "Print selection only" are
+    grayed out. "Current page" is the cursor's block; a JSON tree has none.
+  - *Fonts*: the preview's text in the UI's font, on Windows Segoe UI (GDI cannot print Segoe UI Variable
+    at every weight; its semibold is GDI's family "Segoe UI Semibold").
+  - *Windows, `rp_win::print::dwrite`* (plain text too): letters the font does not have (Chinese, symbols)
+    come from the font DirectWrite chooses, as on the screen, not from GDI's linked fonts, which mixed two
+    in one sentence; emoji are drawn in colour by Direct2D as small pictures (GDI prints outlines). Not
+    for right-to-left text, and an emoji among Arabic or Hebrew letters stays an outline.
+  - *Widths* (plain text too): letters drawn in groups (Thai, the scripts of India, joined emoji) are
+    measured a group at a time (`rich::stretches`, `Measured::stretch`). The sum of their characters'
+    widths is wrong, and on Windows a glyph's place has its own shift in it.
+  - Right-to-left lines: GDI and DirectWrite lay out a piece of text from the left, so `rich::draw_segment`
+    puts the signs at the ends of Arabic and Hebrew words into items of their own.
+  - A text over 64 KB, and Markdown with pictures, is made ready in the background: "Preparing the
+    pages…", Print waits. When there is no preview (over 2 MiB, not valid JSON, empty) the switch is off and
+    grayed out with the reason, and the text prints.
+  - In black and white the dialog's pages still show emoji in colour (GPUI draws them); paper does not.
+  - *Not done*: links are not clickable in the PDF; web pictures show their description, as in the preview.
 - **Possible future enhancements** (not done; ask the owner first):
   - Task-list checkboxes in the Markdown preview that tick `[ ]` / `[x]` in the source (gpui-base's
     `on_task_toggle`), as an edit of the document that Undo can take back.

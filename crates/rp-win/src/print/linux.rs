@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use rp_core::print::{Text, standard_papers};
+use rp_core::print::{Face, Item, standard_papers};
 
 use super::cups::{self, Info};
 use super::fonts::{self, FontRef};
@@ -83,32 +83,34 @@ pub fn min_margins(printer: &str, paper: u16, landscape: bool) -> Option<[f32; 4
     Some(if landscape { cups::landscape_margins(m, i.landscape_plus90) } else { m })
 }
 
-/// The editor's font and its fallbacks, from fontconfig, each asked once.
+/// The document's fonts and their fallbacks, from fontconfig, each asked once.
+#[derive(Default)]
 struct System {
-    family: String,
-    weight: u16,
-    asked: HashMap<char, Option<FontRef>>,
+    asked: HashMap<(Face, char), Option<FontRef>>,
+    emoji: Option<Option<FontRef>>,
 }
 
 impl pdf::Fonts for System {
-    fn primary(&mut self) -> Option<FontRef> {
-        fonts::find(&self.family, self.weight)
+    fn primary(&mut self, f: &Face) -> Option<FontRef> {
+        fonts::find(&f.family, f.weight, f.italic)
     }
 
-    fn fallback(&mut self, c: char) -> Option<FontRef> {
-        let (family, weight) = (&self.family, self.weight);
-        self.asked.entry(c).or_insert_with(|| fonts::fallback(family, weight, c)).clone()
+    fn fallback(&mut self, f: &Face, c: char) -> Option<FontRef> {
+        self.asked.entry((f.clone(), c)).or_insert_with(|| fonts::fallback(&f.family, f.weight, f.italic, c)).clone()
+    }
+
+    fn emoji(&mut self) -> Option<FontRef> {
+        self.emoji.get_or_insert_with(|| fonts::find("emoji", 400, false)).clone()
     }
 }
 
 /// The job's sheets as a PDF.
-fn render(job: &Job, sheets: &[Vec<Text>]) -> anyhow::Result<Vec<u8>> {
-    let doc = Doc { title: &job.title, sheet_mm: job.sheet_mm, color: job.color, weight: job.font_weight };
-    let mut src = System { family: job.font.clone(), weight: job.font_weight, asked: HashMap::new() };
-    pdf::write(&doc, sheets, &mut src)
+fn render(job: &Job, sheets: &[Vec<Item>]) -> anyhow::Result<Vec<u8>> {
+    let doc = Doc { title: &job.title, sheet_mm: job.sheet_mm, color: job.color, faces: &job.fonts };
+    pdf::write(&doc, sheets, &mut System::default())
 }
 
-pub fn print(job: &Job, sheets: &[Vec<Text>]) -> anyhow::Result<bool> {
+pub fn print(job: &Job, sheets: &[Vec<Item>]) -> anyhow::Result<bool> {
     // (Save to PDF without a file chosen: nothing to do)
     if job.printer == SAVE_TO_PDF && job.output.is_none() {
         return Ok(false);

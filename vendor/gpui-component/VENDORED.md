@@ -1,4 +1,4 @@
-# gpui-component 1.1.0, vendored for now with three changes
+# gpui-component 1.1.0, vendored for now with four changes
 
 **Temporary.** This copy goes away once gpui-kit releases both fixes: a syntect highlighter that runs one background parse at a
 time (or highlights only around what is visible) and a monospace-font check that does not look up a missing
@@ -15,8 +15,12 @@ This is the `gpui-component` crate 1.1.0 from crates.io (gpui-kit, Apache-2.0, `
 https://github.com/longbridge/gpui-kit, `crates/component`), which rustypad gets through `gpui-kit` for the editor.
 It is used through `[patch.crates-io]` in the workspace's `Cargo.toml`.
 
+The fourth change makes `highlighter::highlight_code` (syntect build) public, for the colours of code blocks in a
+printed Markdown preview (`print_preview.rs`). When the copy goes and upstream's is still private, print code
+blocks in one colour or call syntect directly.
+
 The changes are marked with `rustypad` comments, in `src/highlighter/syntect_backend.rs`
-(`SyntectInputHighlighter`), `src/theme/mono_font.rs` (`family_is_installed`) and `src/title_bar.rs`
+(`SyntectInputHighlighter`, `highlight_code`), `src/highlighter/mod.rs`, `src/theme/mono_font.rs` (`family_is_installed`) and `src/title_bar.rs`
 (`TitleBar::window_control_width`).
 
 ## One background parse at a time

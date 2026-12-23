@@ -25,6 +25,9 @@ pub struct Prepared {
     /// What `#id` links point to: (id, byte offset in `text`). Headings (GitHub's ids), footnotes
     /// (`fn-N`), their references (`fnref-N`, `fnref-N-2`…) and `<a name>` / `<a id>` anchors.
     pub anchors: Vec<(String, usize)>,
+    /// Where each line of the document that is in `text` went: (its byte offset in the document, in
+    /// `text`), in order.
+    pub lines: Vec<(usize, usize)>,
 }
 
 /// An alert's own title (Obsidian), or one with nothing under its marker.
@@ -47,10 +50,23 @@ impl Prepared {
         let f = f.strip_prefix("user-content-").unwrap_or(&f);
         self.anchors.iter().find(|(id, _)| id == f).map(|&(_, at)| at)
     }
+
+    /// The place in `text` of a place in the document: in the same line, or in the line before it
+    /// for one that moved (a footnote's text, front matter).
+    pub fn place(&self, offset: usize) -> usize {
+        match self.lines.partition_point(|l| l.0 <= offset).checked_sub(1) {
+            Some(i) => {
+                let next = self.lines.get(i + 1).map_or(self.text.len(), |l| l.1);
+                (self.lines[i].1 + (offset - self.lines[i].0)).min(next.saturating_sub(1).max(self.lines[i].1))
+            }
+            None => 0,
+        }
+    }
 }
 
 /// The text the preview shows for `source`, a Markdown document.
 pub fn prepare(source: &str) -> Prepared {
+    let whole = source.len();
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     let mut p = Prepared { text: String::with_capacity(source.len() + 256), ..Default::default() };
     let (table, body) = front_matter(source);
@@ -65,11 +81,15 @@ pub fn prepare(source: &str) -> Prepared {
     let mut order: Vec<usize> = Vec::new();
     let mut refs: Vec<usize> = vec![0; defs.len()];
     let mut prev_quote = false;
+    let mut next = whole - body.len();
     for (i, line) in lines.iter().enumerate() {
+        let at = next;
+        next += line.len() + 1;
         if dropped[i] {
             continue;
         }
         let line_start = p.text.len();
+        p.lines.push((at, line_start));
         if code[i] {
             p.text.push_str(line);
         } else {
@@ -595,6 +615,19 @@ pub fn percent_decode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_place_in_the_document_is_found_in_the_preview_s_text() {
+        let src = "---\ntitle: x\n---\n# One\n\n[^1]: note\n\ntext[^1] and more\nlast";
+        let p = prepare(src);
+        let find = |s: &str| p.text[p.place(src.find(s).unwrap())..].starts_with(s);
+        assert!(find("# One") && find("text") && find("last"));
+        // in what moved or is not there: some place before it, never past the end
+        assert!(p.place(src.find("note").unwrap()) <= p.text.find("text").unwrap());
+        assert_eq!(p.place(0), 0);
+        assert!(p.place(src.len()) <= p.text.len());
+        assert_eq!(prepare("").place(5), 0);
+    }
 
     #[test]
     fn plain_text_is_left_alone() {

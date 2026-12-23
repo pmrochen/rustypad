@@ -14,7 +14,7 @@
 //! Everything here may block (a network printer can take seconds to answer): call it off the UI
 //! thread. On macOS there are no printers yet and printing reports "not available".
 
-use rp_core::print::{Duplex, Paper, Text};
+use rp_core::print::{Duplex, Face, Item, Paper};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Printer {
@@ -50,8 +50,8 @@ pub struct Job {
     pub copies: u16,
     pub color: bool,
     pub duplex: Duplex,
-    pub font: String,
-    pub font_weight: u16,
+    /// The fonts the text is in (`Text::font` counts in them).
+    pub fonts: Vec<Face>,
     /// The sheet as it lies (after the orientation), in mm: the PDF's page (Linux).
     pub sheet_mm: (f32, f32),
     /// The `DEVMODE` Windows' print dialog returned (the driver's own options kept), if it was used.
@@ -83,6 +83,8 @@ pub const SAVE_TO_PDF: &str = "Save to PDF";
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod cups;
+#[cfg(windows)]
+mod dwrite;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod fonts;
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -154,9 +156,9 @@ pub fn min_margins(printer: &str, paper: u16, landscape: bool) -> Option<[f32; 4
     }
 }
 
-/// Prints the sheets (each a list of runs, in mm on the sheet). `Ok(false)`: the user cancelled
+/// Prints the sheets (each a list of what is drawn, in mm on the sheet). `Ok(false)`: the user cancelled
 /// (Microsoft Print to PDF's file dialog, for one).
-pub fn print(job: &Job, sheets: &[Vec<Text>]) -> anyhow::Result<bool> {
+pub fn print(job: &Job, sheets: &[Vec<Item>]) -> anyhow::Result<bool> {
     #[cfg(windows)]
     {
         imp::print(job, sheets)
@@ -192,7 +194,7 @@ pub fn system_dialog(owner: isize, job: &Job, pages: u32) -> Option<SystemChoice
 mod imp {
     use std::collections::HashMap;
 
-    use windows::Win32::Foundation::{COLORREF, GetLastError, GlobalFree, HGLOBAL, HWND};
+    use windows::Win32::Foundation::{COLORREF, GetLastError, GlobalFree, HGLOBAL, HWND, POINT, RECT};
     use windows::Win32::Graphics::Gdi::*;
     use windows::Win32::Graphics::Printing::*;
     use windows::Win32::Storage::Xps::*;
@@ -201,6 +203,9 @@ mod imp {
     use windows::Win32::UI::Controls::Dialogs::*;
     use windows::core::{PCWSTR, PWSTR};
 
+    use rp_core::print::{Color, Picture, Rect, Text};
+
+    use super::dwrite::{Origin, Writer, same_font};
     use super::*;
     use crate::wide;
 
@@ -420,8 +425,7 @@ mod imp {
             copies: 1,
             color: true,
             duplex: Duplex::Off,
-            font: String::new(),
-            font_weight: 400,
+            fonts: Vec::new(),
             sheet_mm: (0.0, 0.0),
             devmode: None,
             output: None,
@@ -458,7 +462,7 @@ mod imp {
         result.map_err(|e| anyhow::anyhow!("{path}: {e}"))
     }
 
-    pub fn print(job: &Job, sheets: &[Vec<Text>]) -> anyhow::Result<bool> {
+    pub fn print(job: &Job, sheets: &[Vec<Item>]) -> anyhow::Result<bool> {
         if let Some(path) = &job.output {
             check_writable(path)?;
         }
@@ -476,12 +480,10 @@ mod imp {
         result
     }
 
-    fn draw(dc: HDC, job: &Job, sheets: &[Vec<Text>], rounds: u16) -> anyhow::Result<bool> {
+    fn draw(dc: HDC, job: &Job, sheets: &[Vec<Item>], rounds: u16) -> anyhow::Result<bool> {
         let g = |i| unsafe { GetDeviceCaps(Some(dc), i) } as f32;
         let (dpi_x, dpi_y) = (g(LOGPIXELSX).max(1.0), g(LOGPIXELSY).max(1.0));
         let (off_x, off_y) = (g(PHYSICALOFFSETX), g(PHYSICALOFFSETY));
-        let x_of = |mm: f32| mm / 25.4 * dpi_x - off_x;
-        let y_of = |mm: f32| mm / 25.4 * dpi_y - off_y;
         let title = wide(&job.title);
         let output = job.output.as_deref().map(wide);
         let info = DOCINFOW {
@@ -497,74 +499,33 @@ mod imp {
             }
             anyhow::bail!("{}", windows::core::Error::from(err.to_hresult()).message());
         }
-        let face = wide(&job.font);
-        let mut fonts: HashMap<i32, HFONT> = HashMap::new();
+        let mut fonts = Fonts {
+            dc,
+            families: job.fonts.iter().map(|f| gdi_family(dc, f)).collect(),
+            made: HashMap::new(),
+            others: Vec::new(),
+            writer: None,
+        };
         let result = (|| -> anyhow::Result<bool> {
             unsafe {
                 SetBkMode(dc, TRANSPARENT);
                 SetTextAlign(dc, TA_BASELINE | TA_LEFT | TA_NOUPDATECP);
+                SetStretchBltMode(dc, HALFTONE);
+                let _ = SetBrushOrgEx(dc, 0, 0, None);
             }
+            let page = PageDc { dc, dpi: (dpi_x, dpi_y), off: (off_x, off_y), color: job.color };
             for _ in 0..rounds {
                 for sheet in sheets {
                     if unsafe { StartPage(dc) } <= 0 {
                         anyhow::bail!("the printer did not take the page");
                     }
-                    for t in sheet {
-                        let height = (t.size / 25.4 * dpi_y).round().max(1.0) as i32;
-                        let font = *fonts.entry(height).or_insert_with(|| unsafe {
-                            CreateFontW(
-                                -height,
-                                0,
-                                0,
-                                0,
-                                job.font_weight as i32,
-                                0,
-                                0,
-                                0,
-                                DEFAULT_CHARSET,
-                                OUT_TT_PRECIS,
-                                CLIP_DEFAULT_PRECIS,
-                                DEFAULT_QUALITY,
-                                0,
-                                PCWSTR(face.as_ptr()),
-                            )
-                        });
-                        let grey = t.muted && job.color;
-                        unsafe {
-                            SelectObject(dc, font.into());
-                            SetTextColor(dc, COLORREF(if grey { 0x0060_6060 } else { 0 }));
-                        }
-                        // each UTF-16 unit's advance, from the layout's positions (rounding does not add up)
-                        let mut units: Vec<u16> = Vec::with_capacity(t.text.len());
-                        let mut dx: Vec<i32> = Vec::with_capacity(t.text.len());
-                        let x0 = x_of(t.x);
-                        let (mut at, mut placed) = (0.0f32, 0i32);
-                        for (c, adv) in t.text.chars().zip(&t.advances) {
-                            at += adv / 25.4 * dpi_x;
-                            let step = at.round() as i32 - placed;
-                            placed += step;
-                            let mut b = [0u16; 2];
-                            let enc = c.encode_utf16(&mut b);
-                            units.extend_from_slice(enc);
-                            dx.push(step);
-                            if enc.len() == 2 {
-                                dx.push(0);
-                            }
-                        }
-                        if units.is_empty() {
-                            continue;
-                        }
-                        unsafe {
-                            let _ = ExtTextOutW(
-                                dc,
-                                x0.round() as i32,
-                                y_of(t.baseline).round() as i32,
-                                ETO_OPTIONS(0),
-                                None,
-                                PCWSTR(units.as_ptr()),
-                                units.len() as u32,
-                                Some(dx.as_ptr()),
-                            );
+                    for (i, item) in sheet.iter().enumerate() {
+                        match item {
+                            Item::Text(t) => page.text(t, &mut fonts, &job.fonts, &sheet[..i]),
+                            Item::Fill { rect, color, radius } => page.fill(rect, *color, *radius),
+                            Item::Frame { rect, width, color, radius } => page.frame(rect, *width, *color, *radius),
+                            Item::Line { points, width, color } => page.line(points, *width, *color),
+                            Item::Picture { rect, picture } => page.picture(rect, picture),
                         }
                     }
                     if unsafe { EndPage(dc) } <= 0 {
@@ -576,7 +537,7 @@ mod imp {
         })();
         unsafe {
             SelectObject(dc, GetStockObject(SYSTEM_FONT));
-            for f in fonts.into_values() {
+            for f in fonts.made.into_values().chain(fonts.others.into_iter().map(|f| f.2)) {
                 let _ = DeleteObject(f.into());
             }
             if result.is_ok() {
@@ -586,6 +547,343 @@ mod imp {
             }
         }
         result
+    }
+
+    /// The fonts made so far, by the document's font and the height.
+    struct Fonts {
+        dc: HDC,
+        /// Each font's family and weight for GDI.
+        families: Vec<(Vec<u16>, i32)>,
+        made: HashMap<(usize, i32), HFONT>,
+        /// The fonts letters were taken from that the document's do not have, by name and height.
+        others: Vec<(LOGFONTW, i32, HFONT)>,
+        /// Made for the first text that may need it; `None` inside where the system has none.
+        writer: Option<Option<Writer>>,
+    }
+
+    impl Fonts {
+        fn select(&mut self, ix: usize, italic: bool, height: i32) {
+            let Some((family, weight)) = self.families.get(ix) else { return };
+            let font = *self.made.entry((ix, height)).or_insert_with(|| unsafe {
+                CreateFontW(
+                    -height,
+                    0,
+                    0,
+                    0,
+                    *weight,
+                    italic as u32,
+                    0,
+                    0,
+                    DEFAULT_CHARSET,
+                    OUT_TT_PRECIS,
+                    CLIP_DEFAULT_PRECIS,
+                    DEFAULT_QUALITY,
+                    0,
+                    PCWSTR(family.as_ptr()),
+                )
+            });
+            unsafe { SelectObject(self.dc, font.into()) };
+        }
+
+        fn select_other(&mut self, lf: &LOGFONTW, height: i32) {
+            let known = self.others.iter().find(|(l, h, _)| *h == height && same_font(l, lf)).map(|f| f.2);
+            let font = known.unwrap_or_else(|| {
+                let made = unsafe { CreateFontIndirectW(&LOGFONTW { lfHeight: -height, lfWidth: 0, ..*lf }) };
+                self.others.push((*lf, height, made));
+                made
+            });
+            unsafe { SelectObject(self.dc, font.into()) };
+        }
+    }
+
+    fn right_to_left(c: char) -> bool {
+        matches!(c as u32, 0x590..=0x8FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF)
+    }
+
+    /// The part of a picture that is not `back`: cut to it, its left and top returned; `None` when
+    /// there is nothing.
+    fn crop(p: &mut Picture, back: Color) -> Option<(usize, usize)> {
+        let w = p.width as usize;
+        let px = p.rgb.as_chunks::<3>().0;
+        let drawn = |i: usize| px[i] != [back.0, back.1, back.2];
+        let rows = px.len() / w;
+        let top = (0..rows).find(|y| (0..w).any(|x| drawn(y * w + x)))?;
+        let bottom = (0..rows).rfind(|y| (0..w).any(|x| drawn(y * w + x)))?;
+        let left = (0..w).find(|x| (top..=bottom).any(|y| drawn(y * w + x)))?;
+        let right = (0..w).rfind(|x| (top..=bottom).any(|y| drawn(y * w + x)))?;
+        let rgb = (top..=bottom).flat_map(|y| px[y * w + left..=y * w + right].as_flattened().iter().copied()).collect();
+        *p = Picture { width: (right - left + 1) as u32, height: (bottom - top + 1) as u32, rgb };
+        Some((left, top))
+    }
+
+    /// A font's family as GDI knows it. GDI's families have a regular and a bold only: a semibold is
+    /// a family of its own ("Segoe UI Semibold"), and asked of "Segoe UI" it would be the bold.
+    fn gdi_family(dc: HDC, f: &Face) -> (Vec<u16>, i32) {
+        if f.weight == 600 {
+            let name = format!("{} Semibold", f.family);
+            if installed(dc, &name) {
+                return (wide(&name), 600);
+            }
+        }
+        (wide(&f.family), f.weight as i32)
+    }
+
+    fn installed(dc: HDC, family: &str) -> bool {
+        unsafe extern "system" fn found(
+            _: *const LOGFONTW,
+            _: *const TEXTMETRICW,
+            _: u32,
+            seen: windows::Win32::Foundation::LPARAM,
+        ) -> i32 {
+            unsafe { *(seen.0 as *mut bool) = true };
+            0
+        }
+        let mut lf = LOGFONTW { lfCharSet: DEFAULT_CHARSET, ..Default::default() };
+        let name: Vec<u16> = family.encode_utf16().collect();
+        // (a longer name cannot be a GDI family)
+        if name.len() >= lf.lfFaceName.len() {
+            return false;
+        }
+        lf.lfFaceName[..name.len()].copy_from_slice(&name);
+        let mut seen = false;
+        unsafe { EnumFontFamiliesExW(dc, &lf, Some(found), windows::Win32::Foundation::LPARAM(&mut seen as *mut bool as isize), 0) };
+        seen
+    }
+
+    /// A page being drawn: millimetres on the sheet to the printer's dots.
+    struct PageDc {
+        dc: HDC,
+        dpi: (f32, f32),
+        /// The corner of the printable area on the sheet, in dots.
+        off: (f32, f32),
+        color: bool,
+    }
+
+    fn colorref(c: Color) -> COLORREF {
+        COLORREF(c.0 as u32 | (c.1 as u32) << 8 | (c.2 as u32) << 16)
+    }
+
+    impl PageDc {
+        fn x(&self, mm: f32) -> i32 {
+            (mm / 25.4 * self.dpi.0 - self.off.0).round() as i32
+        }
+
+        fn y(&self, mm: f32) -> i32 {
+            (mm / 25.4 * self.dpi.1 - self.off.1).round() as i32
+        }
+
+        /// A length in dots, at least one.
+        fn dots(&self, mm: f32) -> i32 {
+            (mm / 25.4 * self.dpi.0).round().max(1.0) as i32
+        }
+
+        fn rect(&self, r: &Rect) -> RECT {
+            let (left, top) = (self.x(r.x), self.y(r.y));
+            RECT { left, top, right: self.x(r.x + r.w).max(left + 1), bottom: self.y(r.y + r.h).max(top + 1) }
+        }
+
+        /// `under` is what the sheet has so far (an emoji is drawn on what is behind it).
+        fn text(&self, t: &Text, fonts: &mut Fonts, faces: &[Face], under: &[Item]) {
+            let height = (t.size / 25.4 * self.dpi.1).round().max(1.0) as i32;
+            // each UTF-16 unit's advance, from the layout's positions (rounding does not add up)
+            let mut units: Vec<u16> = Vec::with_capacity(t.text.len());
+            let mut dx: Vec<i32> = Vec::with_capacity(t.text.len());
+            let (mut at, mut placed) = (0.0f32, 0i32);
+            for (c, adv) in t.text.chars().zip(&t.advances) {
+                at += adv / 25.4 * self.dpi.0;
+                let step = at.round() as i32 - placed;
+                placed += step;
+                let mut b = [0u16; 2];
+                let enc = c.encode_utf16(&mut b);
+                units.extend_from_slice(enc);
+                dx.push(step);
+                if enc.len() == 2 {
+                    dx.push(0);
+                }
+            }
+            if units.is_empty() {
+                return;
+            }
+            let Some(face) = faces.get(t.font) else { return };
+            let left = self.x(t.x);
+            // letters a font may not have: DirectWrite says where they come from. Right-to-left text is
+            // one stretch: cut up, its parts would have to change places.
+            let other = t.text.chars().any(|c| c >= '\u{0900}') && !t.text.chars().any(right_to_left);
+            let writer = if other { fonts.writer.get_or_insert_with(Writer::new).as_ref() } else { None };
+            let parts = writer.map_or_else(|| vec![(0..units.len(), Origin::Own)], |w| w.fonts(&units, face));
+            for (range, from) in parts {
+                let x = left + dx[..range.start].iter().sum::<i32>();
+                let (units, dx) = (&units[range.clone()], &dx[range]);
+                match from {
+                    Origin::Own => fonts.select(t.font, face.italic, height),
+                    Origin::Other(lf) => fonts.select_other(&lf, height),
+                    Origin::Emoji => {
+                        let width = dx.iter().sum::<i32>();
+                        if self.emoji(t, units, (x, width), height, fonts, face, under) {
+                            continue;
+                        }
+                        fonts.select(t.font, face.italic, height);
+                    }
+                }
+                unsafe {
+                    SetTextColor(self.dc, colorref(t.color.ink(self.color)));
+                    let _ = ExtTextOutW(
+                        self.dc,
+                        x,
+                        self.y(t.baseline),
+                        ETO_OPTIONS(0),
+                        None,
+                        PCWSTR(units.as_ptr()),
+                        units.len() as u32,
+                        Some(dx.as_ptr()),
+                    );
+                }
+            }
+        }
+
+        /// Emoji as a picture with their colours, as large as the printer's dots allow.
+        #[allow(clippy::too_many_arguments)]
+        fn emoji(&self, t: &Text, units: &[u16], (x, width): (i32, i32), height: i32, fonts: &Fonts, face: &Face, under: &[Item]) -> bool {
+            let Some(Some(writer)) = &fonts.writer else { return false };
+            // (a little room around: a sign may reach over its place; drawn on a plain background)
+            let pad = height / 8;
+            let (w, above, below) = (width + 2 * pad, height * 5 / 4, height / 2);
+            let middle = (t.x + t.advances.iter().sum::<f32>() / 2.0, t.baseline - t.size * 0.3);
+            let back = under
+                .iter()
+                .rev()
+                .find_map(|i| match i {
+                    Item::Fill { rect: r, color, .. } if (r.x..r.x + r.w).contains(&middle.0) && (r.y..r.y + r.h).contains(&middle.1) => {
+                        Some(*color)
+                    }
+                    _ => None,
+                })
+                .unwrap_or(Color::WHITE);
+            let Some(mut p) = writer.draw(units, face, height as f32, (w, above + below), above as f32, pad as f32, t.color, back) else {
+                return false;
+            };
+            // cut to what is drawn, so that nothing beside it is covered
+            let Some(bounds) = crop(&mut p, back) else { return true };
+            let y = self.y(t.baseline) - above;
+            let to = RECT {
+                left: x - pad + bounds.0 as i32,
+                top: y + bounds.1 as i32,
+                right: x - pad + bounds.0 as i32 + p.width as i32,
+                bottom: y + bounds.1 as i32 + p.height as i32,
+            };
+            self.bits(&to, &p);
+            true
+        }
+
+        /// Draws with a pen and a brush of its own.
+        fn with(&self, pen: HPEN, brush: HBRUSH, draw: impl FnOnce()) {
+            unsafe {
+                let old_pen = SelectObject(self.dc, pen.into());
+                let old_brush = SelectObject(self.dc, brush.into());
+                draw();
+                SelectObject(self.dc, old_pen);
+                SelectObject(self.dc, old_brush);
+                // (deleting a stock object does nothing)
+                let _ = DeleteObject(pen.into());
+                let _ = DeleteObject(brush.into());
+            }
+        }
+
+        fn fill(&self, r: &Rect, color: Color, radius: f32) {
+            let color = colorref(color.paint(self.color));
+            let to = self.rect(r);
+            unsafe {
+                if radius <= 0.0 {
+                    let brush = CreateSolidBrush(color);
+                    FillRect(self.dc, &to, brush);
+                    let _ = DeleteObject(brush.into());
+                    return;
+                }
+                let round = self.dots(radius * 2.0);
+                // (without an outline RoundRect leaves out the last column and row)
+                let pen = HPEN(GetStockObject(NULL_PEN).0);
+                self.with(pen, CreateSolidBrush(color), || {
+                    let _ = RoundRect(self.dc, to.left, to.top, to.right + 1, to.bottom + 1, round, round);
+                });
+            }
+        }
+
+        fn pen(&self, width: f32, color: Color, style: PEN_STYLE) -> HPEN {
+            let brush = LOGBRUSH { lbStyle: BS_SOLID, lbColor: colorref(color.paint(self.color)), lbHatch: 0 };
+            unsafe { ExtCreatePen(PS_GEOMETRIC | PS_SOLID | style, self.dots(width) as u32, &brush, None) }
+        }
+
+        fn frame(&self, r: &Rect, width: f32, color: Color, radius: f32) {
+            let to = self.rect(r);
+            let pen = self.pen(width, color, PS_INSIDEFRAME | PS_JOIN_MITER);
+            let hollow = unsafe { HBRUSH(GetStockObject(NULL_BRUSH).0) };
+            self.with(pen, hollow, || unsafe {
+                if radius > 0.0 {
+                    let round = self.dots(radius * 2.0);
+                    let _ = RoundRect(self.dc, to.left, to.top, to.right, to.bottom, round, round);
+                } else {
+                    let _ = Rectangle(self.dc, to.left, to.top, to.right, to.bottom);
+                }
+            });
+        }
+
+        fn line(&self, points: &[(f32, f32)], width: f32, color: Color) {
+            let points: Vec<POINT> = points.iter().map(|p| POINT { x: self.x(p.0), y: self.y(p.1) }).collect();
+            let hollow = unsafe { HBRUSH(GetStockObject(NULL_BRUSH).0) };
+            self.with(self.pen(width, color, PS_ENDCAP_ROUND | PS_JOIN_ROUND), hollow, || unsafe {
+                let _ = Polyline(self.dc, &points);
+            });
+        }
+
+        fn picture(&self, r: &Rect, p: &Picture) {
+            self.bits(&self.rect(r), p);
+        }
+
+        fn bits(&self, to: &RECT, p: &Picture) {
+            let (w, h) = (p.width as usize, p.height as usize);
+            if w == 0 || h == 0 || p.rgb.len() < w * h * 3 {
+                return;
+            }
+            // blue, green, red, each row filled up to four bytes, the last row first (which every
+            // driver takes)
+            let stride = (w * 3).next_multiple_of(4);
+            let mut bits = vec![0u8; stride * h];
+            for (row, out) in p.rgb.chunks_exact(w * 3).take(h).rev().zip(bits.chunks_exact_mut(stride)) {
+                for (px, out) in row.as_chunks::<3>().0.iter().zip(out.as_chunks_mut::<3>().0) {
+                    let c = Color(px[0], px[1], px[2]).paint(self.color);
+                    out.copy_from_slice(&[c.2, c.1, c.0]);
+                }
+            }
+            let info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w as i32,
+                    biHeight: h as i32,
+                    biPlanes: 1,
+                    biBitCount: 24,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            unsafe {
+                StretchDIBits(
+                    self.dc,
+                    to.left,
+                    to.top,
+                    to.right - to.left,
+                    to.bottom - to.top,
+                    0,
+                    0,
+                    w as i32,
+                    h as i32,
+                    Some(bits.as_ptr() as *const _),
+                    &info,
+                    DIB_RGB_COLORS,
+                    SRCCOPY,
+                );
+            }
+        }
     }
 
     /// DEVNAMES for the printer: the driver, the device and the port, each a string after the

@@ -15,15 +15,22 @@
 //! CJK) is printed at the editor's weight, as CSS does: the weight axis is set to it, within the
 //! axis' range, for shaping, for the glyphs' widths and for the embedded font, which `subsetter`
 //! makes as an instance at that weight (a CFF2 font becomes TrueType outlines on the way; PDF has no
-//! variable fonts). Only a font without a bold of its own gets a stroke to look bold.
+//! variable fonts). Only a font without a bold of its own gets a stroke to look bold, and one
+//! without an italic is slanted.
+//!
+//! A printed preview brings several fonts (the UI's for its text, bold, italic, the editor's for
+//! code), colours, areas, lines and pictures. Emoji come from a font of pictures (Noto Color Emoji),
+//! which a PDF cannot embed: each is drawn as a picture that names its character (ActualText).
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::Write as _;
 use std::ops::Range;
+use std::path::PathBuf;
+use std::sync::Arc;
 
-use pdf_writer::types::{CidFontType, FontFlags, SystemInfo, TextRenderingMode, UnicodeCmap};
+use pdf_writer::types::{CidFontType, FontFlags, LineCapStyle, LineJoinStyle, SystemInfo, TextRenderingMode, UnicodeCmap};
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
-use rp_core::print::{MM_PER_PT, Text};
+use rp_core::print::{Color, Face, Item, MM_PER_PT, Picture, Text};
 use rustybuzz::ttf_parser;
 use unicode_bidi::{BidiClass, ParagraphBidiInfo};
 
@@ -35,24 +42,37 @@ pub struct Doc<'a> {
     pub title: &'a str,
     /// The sheet as it lies, in mm.
     pub sheet_mm: (f32, f32),
-    /// Line numbers, header and footer in grey; else everything black.
+    /// In colour; else text is black and the rest grey.
     pub color: bool,
-    /// The editor's weight, for when the font found has no bold of its own.
-    pub weight: u16,
+    /// The fonts `Text::font` counts in.
+    pub faces: &'a [Face],
 }
 
-/// Where fonts come from: the editor's font, then one for each character it lacks.
+/// Where fonts come from: the file of one of the document's fonts, then one for each character it
+/// lacks.
 pub trait Fonts {
-    fn primary(&mut self) -> Option<FontRef>;
-    fn fallback(&mut self, c: char) -> Option<FontRef>;
+    fn primary(&mut self, face: &Face) -> Option<FontRef>;
+    fn fallback(&mut self, face: &Face, c: char) -> Option<FontRef>;
+    /// The font of coloured emoji, if there is one.
+    fn emoji(&mut self) -> Option<FontRef> {
+        None
+    }
 }
 
-/// The grey of line numbers, header and footer (Windows prints #606060).
-const MUTED: f32 = 0.376;
+/// Characters that are drawn as coloured pictures: other fonts have some of them as plain signs, but
+/// not the ones made of several characters (skin tones, families, flags).
+fn is_emoji(c: char) -> bool {
+    matches!(c as u32, 0x1F1E6..=0x1F1FF | 0x1F300..=0x1F64F | 0x1F680..=0x1F6FF | 0x1F900..=0x1F9FF | 0x1FA70..=0x1FAFF)
+}
+
+/// How far a font without an italic of its own is slanted.
+const SLANT: f32 = 0.2;
 
 /// A shaped glyph of a run, in ems from the run's start and baseline.
 #[derive(Debug, Clone)]
 struct Glyph {
+    /// The byte in the run its cluster starts at.
+    at: usize,
     font: usize,
     gid: u16,
     x: f32,
@@ -63,10 +83,12 @@ struct Glyph {
 
 /// A loaded font.
 struct Font {
-    data: Vec<u8>,
+    data: Arc<Vec<u8>>,
     index: u32,
     /// The weight axis' value to print at (a variable font asked for a weight other than its default).
     wght: Option<f32>,
+    /// It holds pictures instead of outlines (Noto Color Emoji).
+    bitmaps: bool,
 }
 
 const WGHT: [u8; 4] = *b"wght";
@@ -79,7 +101,7 @@ struct Usage {
     unicode: HashMap<u16, String>,
 }
 
-fn face(f: &Font) -> Option<rustybuzz::Face<'_>> {
+fn shaping_face(f: &Font) -> Option<rustybuzz::Face<'_>> {
     let mut face = rustybuzz::Face::from_slice(&f.data, f.index)?;
     if let Some(w) = f.wght {
         face.set_variations(&[rustybuzz::Variation { tag: ttf_parser::Tag::from_bytes(&WGHT), value: w }]);
@@ -100,8 +122,19 @@ fn covers(f: &Font, c: char) -> bool {
     ttf_parser::Face::parse(&f.data, f.index).ok().and_then(|face| face.glyph_index(c)).is_some_and(|g| g.0 != 0)
 }
 
-fn load(r: &FontRef, weight: u16) -> Option<Font> {
-    let data = std::fs::read(&r.path).ok()?;
+/// The files read so far: a bold and an italic often come from one file, and a Chinese font is large.
+#[derive(Default)]
+struct Files(HashMap<PathBuf, Arc<Vec<u8>>>);
+
+fn load(files: &mut Files, r: &FontRef, weight: u16) -> Option<Font> {
+    let data = match files.0.get(&r.path) {
+        Some(d) => d.clone(),
+        None => {
+            let d = Arc::new(std::fs::read(&r.path).ok()?);
+            files.0.insert(r.path.clone(), d.clone());
+            d
+        }
+    };
     let face = ttf_parser::Face::parse(&data, r.index).ok()?;
     // the editor's weight within what the font's weight axis allows, as CSS does; at the axis'
     // default the font is used as it is (`None`), hinting and all
@@ -111,7 +144,9 @@ fn load(r: &FontRef, weight: u16) -> Option<Font> {
         .find(|a| a.tag == ttf_parser::Tag::from_bytes(&WGHT) && a.min_value <= a.max_value)
         .map(|a| ((weight as f32).clamp(a.min_value, a.max_value), a.def_value))
         .and_then(|(w, default)| (w != default).then_some(w));
-    Some(Font { data, index: r.index, wght })
+    let t = face.tables();
+    let bitmaps = t.glyf.is_none() && t.cff.is_none() && t.cff2.is_none();
+    Some(Font { data, index: r.index, wght, bitmaps })
 }
 
 /// Marks and joiners stay in the font of the character before them (when it has them), so a base
@@ -120,51 +155,88 @@ fn clings(c: char) -> bool {
     matches!(unicode_bidi::bidi_class(c), BidiClass::NSM | BidiClass::BN) || ('\u{FE00}'..='\u{FE0F}').contains(&c)
 }
 
-/// Chooses a font for every character of the sheets: the editor's when it has it, else a fallback.
-fn assign(sheets: &[Vec<Text>], weight: u16, src: &mut dyn Fonts) -> anyhow::Result<(Vec<Font>, HashMap<char, usize>)> {
-    let chars: BTreeSet<char> = sheets.iter().flatten().flat_map(|t| t.text.chars()).collect();
-    let mut fonts: Vec<Font> = Vec::new();
-    let mut refs: Vec<FontRef> = Vec::new();
-    let mut of = HashMap::new();
-    if chars.is_empty() {
-        return Ok((fonts, of));
+/// The fonts of a document: for each character in each of its faces, the font that has it.
+#[derive(Default)]
+struct Chosen {
+    fonts: Vec<Font>,
+    of: HashMap<(usize, char), usize>,
+    /// Each face's own font.
+    primary: HashMap<usize, usize>,
+}
+
+impl Chosen {
+    fn font(&self, face: usize, c: char) -> usize {
+        self.of.get(&(face, c)).or(self.primary.get(&face)).copied().unwrap_or(0)
     }
-    let primary = src.primary().ok_or_else(|| anyhow::anyhow!("no font was found to print with"))?;
-    fonts.push(load(&primary, weight).ok_or_else(|| anyhow::anyhow!("couldn't read the font {}", primary.path.display()))?);
-    refs.push(primary);
-    for c in chars {
-        if c.is_control() {
-            continue;
-        }
-        let mut found = (0..fonts.len()).find(|&i| covers(&fonts[i], c));
-        if found.is_none()
-            && !clings(c)
-            && let Some(r) = src.fallback(c)
+}
+
+/// Chooses a font for every character of the sheets: the face's own when it has it, else a fallback.
+fn assign(sheets: &[Vec<Item>], faces: &[Face], src: &mut dyn Fonts) -> anyhow::Result<Chosen> {
+    let mut chars: std::collections::BTreeMap<usize, BTreeSet<char>> = Default::default();
+    for item in sheets.iter().flatten() {
+        if let Item::Text(t) = item
+            && !t.text.is_empty()
         {
-            found = match refs.iter().position(|x| *x == r) {
-                Some(i) => covers(&fonts[i], c).then_some(i),
-                None => load(&r, weight).filter(|f| covers(f, c)).map(|f| {
-                    fonts.push(f);
-                    refs.push(r);
-                    fonts.len() - 1
-                }),
-            };
+            chars.entry(t.font).or_default().extend(t.text.chars().filter(|c| !c.is_control()));
         }
-        // (else the editor font's empty box, as a missing character shows anywhere)
-        of.insert(c, found.unwrap_or(0));
     }
-    Ok((fonts, of))
+    let mut out = Chosen::default();
+    let mut refs: Vec<(FontRef, Option<u32>)> = Vec::new();
+    let mut files = Files::default();
+    // a font's place in the list; the same file at the same weight is one font
+    let mut add = |fonts: &mut Vec<Font>, r: FontRef, weight: u16| -> Option<usize> {
+        let f = load(&mut files, &r, weight)?;
+        let key = (r, f.wght.map(f32::to_bits));
+        if let Some(i) = refs.iter().position(|x| *x == key) {
+            return Some(i);
+        }
+        fonts.push(f);
+        refs.push(key);
+        Some(fonts.len() - 1)
+    };
+    for (ix, chars) in chars {
+        let face = faces.get(ix).ok_or_else(|| anyhow::anyhow!("a font is missing"))?;
+        let r = src.primary(face).ok_or_else(|| anyhow::anyhow!("no font was found to print with"))?;
+        let path = r.path.clone();
+        let primary = add(&mut out.fonts, r, face.weight).ok_or_else(|| anyhow::anyhow!("couldn't read the font {}", path.display()))?;
+        out.primary.insert(ix, primary);
+        // the fonts this face has used so far
+        let mut mine = vec![primary];
+        for c in chars {
+            let mut found = mine.iter().copied().find(|&i| covers(&out.fonts[i], c));
+            if is_emoji(c)
+                && let Some(i) = src.emoji().and_then(|r| add(&mut out.fonts, r, 400))
+                && out.fonts[i].bitmaps
+                && covers(&out.fonts[i], c)
+            {
+                found = Some(i);
+            }
+            if found.is_none()
+                && !clings(c)
+                && let Some(i) = src.fallback(face, c).and_then(|r| add(&mut out.fonts, r, face.weight))
+                && covers(&out.fonts[i], c)
+            {
+                if !mine.contains(&i) {
+                    mine.push(i);
+                }
+                found = Some(i);
+            }
+            // (else the face's own empty box, as a missing character shows anywhere)
+            out.of.insert((ix, c), found.unwrap_or(primary));
+        }
+    }
+    Ok(out)
 }
 
 /// The run's characters cut where the font changes (byte ranges of `text`, logical order).
-fn font_segments(text: &str, range: Range<usize>, of: &HashMap<char, usize>, fonts: &[Font]) -> Vec<(Range<usize>, usize)> {
+fn font_segments(text: &str, range: Range<usize>, face: usize, chosen: &Chosen) -> Vec<(Range<usize>, usize)> {
     let mut segs: Vec<(Range<usize>, usize)> = Vec::new();
     for (i, c) in text[range.clone()].char_indices() {
         let at = range.start + i;
-        let mut font = of.get(&c).copied().unwrap_or(0);
+        let mut font = chosen.font(face, c);
         if clings(c)
             && let Some(last) = segs.last()
-            && covers(&fonts[last.1], c)
+            && covers(&chosen.fonts[last.1], c)
         {
             font = last.1;
         }
@@ -176,8 +248,8 @@ fn font_segments(text: &str, range: Range<usize>, of: &HashMap<char, usize>, fon
     segs
 }
 
-/// The glyphs of one run, in visual order from its left edge.
-fn shape(text: &str, of: &HashMap<char, usize>, fonts: &[Font], faces: &[rustybuzz::Face]) -> Vec<Glyph> {
+/// The glyphs of one run, in visual order from its left edge, and its width.
+fn shape(text: &str, face: usize, chosen: &Chosen, faces: &[rustybuzz::Face]) -> (Vec<Glyph>, f32) {
     // left to right only: one run (the bidirectional algorithm finds nothing to turn round)
     let runs: Vec<(Range<usize>, bool)> = if text.bytes().all(|b| b < 0x80) {
         vec![(0..text.len(), false)]
@@ -189,7 +261,7 @@ fn shape(text: &str, of: &HashMap<char, usize>, fonts: &[Font], faces: &[rustybu
     let mut out = Vec::new();
     let mut pen = 0.0f32;
     for (range, rtl) in runs {
-        let mut segs = font_segments(text, range, of, fonts);
+        let mut segs = font_segments(text, range, face, chosen);
         if rtl {
             segs.reverse();
         }
@@ -212,6 +284,7 @@ fn shape(text: &str, of: &HashMap<char, usize>, fonts: &[Font], faces: &[rustybu
                     s.get(start..end).unwrap_or_default().to_string()
                 });
                 out.push(Glyph {
+                    at: seg.start + start,
                     font,
                     gid: info.glyph_id as u16,
                     x: pen + pos.x_offset as f32 / upem,
@@ -222,7 +295,7 @@ fn shape(text: &str, of: &HashMap<char, usize>, fonts: &[Font], faces: &[rustybu
             }
         }
     }
-    out
+    (out, pen)
 }
 
 fn compress(data: &[u8]) -> Vec<u8> {
@@ -231,13 +304,180 @@ fn compress(data: &[u8]) -> Vec<u8> {
     e.finish().unwrap_or_default()
 }
 
+/// The document's pictures: each drawn as often as it comes, stored once.
+#[derive(Default)]
+struct Images {
+    list: Vec<Image>,
+    pictures: HashMap<*const Picture, usize>,
+    /// Emoji, by font and glyph; `None` for one that could not be read.
+    glyphs: HashMap<(usize, u16), Option<(usize, Emoji)>>,
+}
+
+/// A picture as the PDF stores it.
+struct Image {
+    id: Ref,
+    width: u32,
+    height: u32,
+    /// Compressed; one byte a pixel when `grey`.
+    data: Vec<u8>,
+    grey: bool,
+    alpha: Option<(Ref, Vec<u8>)>,
+}
+
+/// Where an emoji's picture goes: left, bottom, width and height in ems.
+#[derive(Clone, Copy)]
+struct Emoji([f32; 4]);
+
+impl Images {
+    fn add(&mut self, p: &Picture, alpha: Option<Vec<u8>>, color: bool, next: &mut impl FnMut() -> Ref) -> usize {
+        let grey = !color || p.rgb.as_chunks::<3>().0.iter().all(|c| c[0] == c[1] && c[1] == c[2]);
+        self.list.push(Image {
+            id: next(),
+            width: p.width,
+            height: p.height,
+            data: if grey { compress(&p.greys()) } else { compress(&p.rgb) },
+            grey,
+            alpha: alpha.map(|a| (next(), compress(&a))),
+        });
+        self.list.len() - 1
+    }
+
+    fn picture(&mut self, p: &Arc<Picture>, color: bool, next: &mut impl FnMut() -> Ref) -> usize {
+        if let Some(&i) = self.pictures.get(&Arc::as_ptr(p)) {
+            return i;
+        }
+        let i = self.add(p, None, color, next);
+        self.pictures.insert(Arc::as_ptr(p), i);
+        i
+    }
+
+    fn emoji(&mut self, font: usize, f: &Font, gid: u16, color: bool, next: &mut impl FnMut() -> Ref) -> Option<(usize, Emoji)> {
+        if let Some(e) = self.glyphs.get(&(font, gid)) {
+            return *e;
+        }
+        let made = emoji_picture(f, gid).map(|(p, alpha, at)| (self.add(&p, Some(alpha), color, next), at));
+        self.glyphs.insert((font, gid), made);
+        made
+    }
+
+    fn write(&self, pdf: &mut Pdf) {
+        for i in &self.list {
+            let mut x = pdf.image_xobject(i.id, &i.data);
+            x.filter(Filter::FlateDecode);
+            x.width(i.width as i32).height(i.height as i32).bits_per_component(8).interpolate(true);
+            if i.grey {
+                x.color_space().device_gray();
+            } else {
+                x.color_space().device_rgb();
+            }
+            if let Some((id, _)) = &i.alpha {
+                x.s_mask(*id);
+            }
+            x.finish();
+            if let Some((id, data)) = &i.alpha {
+                let mut m = pdf.image_xobject(*id, data);
+                m.filter(Filter::FlateDecode);
+                m.width(i.width as i32).height(i.height as i32).bits_per_component(8);
+                m.color_space().device_gray();
+            }
+        }
+    }
+}
+
+/// An emoji's picture out of its font, its transparency, and its place.
+fn emoji_picture(f: &Font, gid: u16) -> Option<(Picture, Vec<u8>, Emoji)> {
+    let face = ttf_parser::Face::parse(&f.data, f.index).ok()?;
+    let r = face.glyph_raster_image(ttf_parser::GlyphId(gid), 160)?;
+    if r.format != ttf_parser::RasterImageFormat::PNG {
+        return None;
+    }
+    let px = image::load_from_memory_with_format(r.data, image::ImageFormat::Png).ok()?.into_rgba8();
+    let em = r.pixels_per_em.max(1) as f32;
+    let at = Emoji([r.x as f32 / em, r.y as f32 / em, r.width as f32 / em, r.height as f32 / em]);
+    let (width, height) = px.dimensions();
+    let rgb = px.pixels().flat_map(|p| [p[0], p[1], p[2]]).collect();
+    let alpha = px.pixels().map(|p| p[3]).collect();
+    Some((Picture { width, height, rgb }, alpha, at))
+}
+
+/// A sheet's drawing instructions being written; lengths in points from the sheet's bottom left.
+struct Canvas {
+    c: Content,
+    /// The sheet's height.
+    sh: f32,
+    color: bool,
+    fill: Option<Color>,
+    stroke: Option<Color>,
+}
+
+fn unit(c: u8) -> f32 {
+    (c as f32 / 255. * 1000.).round() / 1000.
+}
+
+impl Canvas {
+    fn fill(&mut self, k: Color) {
+        if self.fill.replace(k) != Some(k) {
+            if k.0 == k.1 && k.1 == k.2 {
+                self.c.set_fill_gray(unit(k.0));
+            } else {
+                self.c.set_fill_rgb(unit(k.0), unit(k.1), unit(k.2));
+            }
+        }
+    }
+
+    fn stroke(&mut self, k: Color) {
+        if self.stroke.replace(k) != Some(k) {
+            if k.0 == k.1 && k.1 == k.2 {
+                self.c.set_stroke_gray(unit(k.0));
+            } else {
+                self.c.set_stroke_rgb(unit(k.0), unit(k.1), unit(k.2));
+            }
+        }
+    }
+
+    /// A rectangle's outline (mm from the sheet's top left), its corners rounded.
+    fn path(&mut self, r: &rp_core::print::Rect, radius: f32) {
+        let (x, y, w, h) = (r.x / MM_PER_PT, self.sh - (r.y + r.h) / MM_PER_PT, r.w / MM_PER_PT, r.h / MM_PER_PT);
+        let q = (radius / MM_PER_PT).min(w / 2.).min(h / 2.);
+        if q <= 0.01 {
+            self.c.rect(x, y, w, h);
+            return;
+        }
+        // a quarter of a circle as a Bézier curve
+        let k = q * 0.4477;
+        self.c
+            .move_to(x + q, y)
+            .line_to(x + w - q, y)
+            .cubic_to(x + w - k, y, x + w, y + k, x + w, y + q)
+            .line_to(x + w, y + h - q)
+            .cubic_to(x + w, y + h - k, x + w - k, y + h, x + w - q, y + h)
+            .line_to(x + q, y + h)
+            .cubic_to(x + k, y + h, x, y + h - k, x, y + h - q)
+            .line_to(x, y + q)
+            .cubic_to(x, y + k, x + k, y, x + q, y)
+            .close_path();
+    }
+
+    fn image(&mut self, name: &str, [x, y, w, h]: [f32; 4]) {
+        self.c.save_state();
+        self.c.transform([w, 0., 0., h, x, y]);
+        self.c.x_object(Name(name.as_bytes()));
+        self.c.restore_state();
+    }
+}
+
+fn image_name(i: usize) -> String {
+    format!("I{i}")
+}
+
 /// The sheets as a PDF document.
-pub fn write(doc: &Doc, sheets: &[Vec<Text>], src: &mut dyn Fonts) -> anyhow::Result<Vec<u8>> {
-    let (fonts, of) = assign(sheets, doc.weight, src)?;
+pub fn write(doc: &Doc, sheets: &[Vec<Item>], src: &mut dyn Fonts) -> anyhow::Result<Vec<u8>> {
+    let chosen = assign(sheets, doc.faces, src)?;
+    let fonts = &chosen.fonts;
     let mut usage: Vec<Usage> = fonts.iter().map(|_| Usage::default()).collect();
-    // each font's glyph widths in thousandths of an em (the PDF's unit), and whether it needs a
-    // stroke to look bold
-    let (mut widths, mut fake_bold, mut names) = (Vec::new(), Vec::new(), Vec::new());
+    // each font's glyph widths in thousandths of an em (the PDF's unit), its weight as drawn, and
+    // whether it is an italic
+    let (mut widths, mut drawn, mut names) = (Vec::new(), Vec::new(), Vec::new());
     let mut alloc = Ref::new(1);
     let mut next = || alloc.bump();
     let catalog_id = next();
@@ -251,9 +491,7 @@ pub fn write(doc: &Doc, sheets: &[Vec<Text>], src: &mut dyn Fonts) -> anyhow::Re
                 .map(|g| face.glyph_hor_advance(ttf_parser::GlyphId(g)).unwrap_or(0) as f32 * 1000. / upem)
                 .collect::<Vec<f32>>(),
         );
-        // a variable font printed at its weight is bold already
-        let drawn = f.wght.unwrap_or(face.weight().to_number() as f32);
-        fake_bold.push(doc.weight >= 600 && drawn < 600.);
+        drawn.push((f.wght.unwrap_or(face.weight().to_number() as f32), face.is_italic() || face.italic_angle() != 0.));
         names.push(format!("F{i}"));
     }
     let font_ids: Vec<Ref> = fonts.iter().map(|_| next()).collect();
@@ -261,91 +499,91 @@ pub fn write(doc: &Doc, sheets: &[Vec<Text>], src: &mut dyn Fonts) -> anyhow::Re
     let (sw, sh) = (doc.sheet_mm.0 / MM_PER_PT, doc.sheet_mm.1 / MM_PER_PT);
     let mut pdf = Pdf::new();
     let mut page_ids = Vec::new();
+    let mut images = Images::default();
     {
-        let faces: Vec<rustybuzz::Face> =
-            fonts.iter().map(|f| face(f).ok_or_else(|| anyhow::anyhow!("a font couldn't be read"))).collect::<anyhow::Result<_>>()?;
+        let faces: Vec<rustybuzz::Face> = fonts
+            .iter()
+            .map(|f| shaping_face(f).ok_or_else(|| anyhow::anyhow!("a font couldn't be read")))
+            .collect::<anyhow::Result<_>>()?;
         for sheet in sheets {
-            let mut c = Content::new();
-            let mut gray = -1.0f32;
-            for t in sheet {
-                let glyphs = shape(&t.text, &of, &fonts, &faces);
-                if glyphs.is_empty() {
-                    continue;
-                }
-                let size = t.size / MM_PER_PT;
-                let (x0, y0) = (t.x / MM_PER_PT, sh - t.baseline / MM_PER_PT);
-                let g = if t.muted && doc.color { MUTED } else { 0.0 };
-                if g != gray {
-                    c.set_fill_gray(g);
-                    c.set_stroke_gray(g);
-                    gray = g;
-                }
-                c.begin_text();
-                let mut i = 0;
-                let mut mode = TextRenderingMode::Fill;
-                while i < glyphs.len() {
-                    // a stretch in one font on one baseline
-                    let first = &glyphs[i];
-                    let font = first.font;
-                    let mut j = i + 1;
-                    while j < glyphs.len() && glyphs[j].font == font && glyphs[j].y == first.y {
-                        j += 1;
+            let mut c = Canvas { c: Content::new(), sh, color: doc.color, fill: None, stroke: None };
+            let mut on_page = BTreeSet::new();
+            for item in sheet {
+                match item {
+                    Item::Text(t) => {
+                        let (glyphs, width) = shape(&t.text, t.font, &chosen, &faces);
+                        text(
+                            &mut c,
+                            t,
+                            &glyphs,
+                            width,
+                            doc,
+                            fonts,
+                            (&names, &widths, &drawn),
+                            &mut usage,
+                            &mut images,
+                            &mut on_page,
+                            &mut next,
+                        );
                     }
-                    let want = if fake_bold[font] { TextRenderingMode::FillStroke } else { TextRenderingMode::Fill };
-                    if want != mode {
-                        c.set_text_rendering_mode(want);
-                        if want == TextRenderingMode::FillStroke {
-                            c.set_line_width(size * 0.035);
-                        }
-                        mode = want;
+                    Item::Fill { rect, color, radius } => {
+                        c.fill(color.paint(doc.color));
+                        c.path(rect, *radius);
+                        c.c.fill_nonzero();
                     }
-                    c.set_font(Name(names[font].as_bytes()), size);
-                    c.set_text_matrix([1., 0., 0., 1., x0 + first.x * size, y0 + first.y * size]);
-                    let mut shown = c.show_positioned();
-                    let mut items = shown.items();
-                    let mut run: Vec<u8> = Vec::new();
-                    let mut at = first.x;
-                    for gl in &glyphs[i..j] {
-                        // (TJ's numbers move back by thousandths of an em)
-                        let adjust = (at - gl.x) * 1000.;
-                        if adjust.abs() > 0.01 {
-                            if !run.is_empty() {
-                                items.show(Str(&run));
-                                run.clear();
+                    Item::Frame { rect, width, color, radius } => {
+                        c.stroke(color.paint(doc.color));
+                        c.c.set_line_width(width / MM_PER_PT);
+                        // (the line inside the rectangle, as on the screen)
+                        let w = *width;
+                        let inner = rp_core::print::Rect { x: rect.x + w / 2., y: rect.y + w / 2., w: rect.w - w, h: rect.h - w };
+                        c.path(&inner, (radius - w / 2.).max(0.));
+                        c.c.stroke();
+                    }
+                    Item::Line { points, width, color } => {
+                        c.stroke(color.paint(doc.color));
+                        c.c.set_line_width(width / MM_PER_PT);
+                        c.c.set_line_cap(LineCapStyle::RoundCap).set_line_join(LineJoinStyle::RoundJoin);
+                        for (i, (x, y)) in points.iter().enumerate() {
+                            let (x, y) = (x / MM_PER_PT, sh - y / MM_PER_PT);
+                            if i == 0 {
+                                c.c.move_to(x, y);
+                            } else {
+                                c.c.line_to(x, y);
                             }
-                            items.adjust(adjust);
                         }
-                        let u = &mut usage[font];
-                        let new = u.remap.remap(gl.gid);
-                        if let Some(text) = &gl.text
-                            && !text.is_empty()
-                        {
-                            u.unicode.entry(new).or_insert_with(|| text.clone());
-                        }
-                        run.extend_from_slice(&new.to_be_bytes());
-                        at = gl.x + widths[font].get(gl.gid as usize).copied().unwrap_or(0.) / 1000.;
+                        c.c.stroke();
+                        c.c.set_line_cap(LineCapStyle::ButtCap).set_line_join(LineJoinStyle::MiterJoin);
                     }
-                    if !run.is_empty() {
-                        items.show(Str(&run));
+                    Item::Picture { rect, picture } => {
+                        let i = images.picture(picture, doc.color, &mut next);
+                        on_page.insert(i);
+                        let (w, h) = (rect.w / MM_PER_PT, rect.h / MM_PER_PT);
+                        c.image(&image_name(i), [rect.x / MM_PER_PT, sh - rect.y / MM_PER_PT - h, w, h]);
                     }
-                    drop(items);
-                    shown.finish();
-                    i = j;
                 }
-                c.end_text();
             }
             let id = next();
             let content_id = next();
-            let data = compress(&c.finish());
+            let data = compress(&c.c.finish());
             pdf.stream(content_id, &data).filter(Filter::FlateDecode);
             let mut page = pdf.page(id);
             page.media_box(Rect::new(0., 0., sw, sh)).parent(pages_id).contents(content_id);
             let mut res = page.resources();
             let mut fd = res.fonts();
-            for (name, fid) in names.iter().zip(&font_ids) {
-                fd.pair(Name(name.as_bytes()), *fid);
+            for (i, (name, fid)) in names.iter().zip(&font_ids).enumerate() {
+                if !fonts[i].bitmaps {
+                    fd.pair(Name(name.as_bytes()), *fid);
+                }
             }
             fd.finish();
+            if !on_page.is_empty() {
+                let mut xs = res.x_objects();
+                for i in on_page {
+                    xs.pair(Name(image_name(i).as_bytes()), images.list[i].id);
+                }
+                xs.finish();
+            }
             res.finish();
             page.finish();
             page_ids.push(id);
@@ -364,10 +602,148 @@ pub fn write(doc: &Doc, sheets: &[Vec<Text>], src: &mut dyn Fonts) -> anyhow::Re
     cat.finish();
     pdf.document_info(info_id).title(TextStr(doc.title)).producer(TextStr("rustypad"));
 
+    images.write(&mut pdf);
     for (i, f) in fonts.iter().enumerate() {
-        write_font(&mut pdf, &mut next, font_ids[i], i, f, &usage[i], &widths[i])?;
+        if !f.bitmaps {
+            write_font(&mut pdf, &mut next, font_ids[i], i, f, &usage[i], &widths[i])?;
+        }
     }
     Ok(pdf.finish())
+}
+
+/// One run of text.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn text(
+    c: &mut Canvas,
+    t: &Text,
+    glyphs: &[Glyph],
+    width: f32,
+    doc: &Doc,
+    fonts: &[Font],
+    (names, widths, drawn): (&[String], &[Vec<f32>], &[(f32, bool)]),
+    usage: &mut [Usage],
+    images: &mut Images,
+    on_page: &mut BTreeSet<usize>,
+    next: &mut impl FnMut() -> Ref,
+) {
+    if glyphs.is_empty() {
+        return;
+    }
+    let size = t.size / MM_PER_PT;
+    let (x0, y0) = (t.x / MM_PER_PT, c.sh - t.baseline / MM_PER_PT);
+    // The layout may have measured another font (for one a variable font's bold at its regular width,
+    // which is all GPUI has, or another fallback): what is drawn is made as wide as its place, so that
+    // it stays clear of what follows. Each font's part of a left-to-right run has its own place.
+    let ltr = glyphs.windows(2).all(|w| w[0].at <= w[1].at);
+    let laid: Vec<(usize, f32)> = t
+        .text
+        .char_indices()
+        .zip(&t.advances)
+        .scan(0., |x, ((i, _), a)| {
+            let at = *x;
+            *x += a / t.size;
+            Some((i, at))
+        })
+        .collect();
+    let laid_width = t.advances.iter().sum::<f32>() / t.size;
+    let laid_at = |i: usize| laid.get(laid.partition_point(|l| l.0 < i)).map_or(laid_width, |l| l.1);
+    let stretch = |own: f32, laid: f32| {
+        if own > 0. && laid > 0. && (own - laid).abs() > laid * 0.005 { (laid / own).clamp(0.8, 1.25) } else { 1. }
+    };
+    // where each glyph goes: its left edge, and how much it is stretched. (A mark over a letter is moved
+    // with the letter: it has no place of its own in the layout.)
+    let mut places: Vec<(f32, f32)> = Vec::with_capacity(glyphs.len());
+    if !ltr || glyphs.iter().all(|g| g.font == glyphs[0].font) {
+        let k = stretch(width, laid_width);
+        places.extend(glyphs.iter().map(|g| (g.x * k, k)));
+    } else {
+        for part in glyphs.chunk_by(|a, b| a.font == b.font && !fonts[a.font].bitmaps) {
+            let end = glyphs.get(places.len() + part.len());
+            let start = part[0].x;
+            let own = end.map_or(width, |g| g.x) - start;
+            let (from, to) = (laid_at(part[0].at), end.map_or(laid_width, |g| laid_at(g.at)));
+            let k = stretch(own, to - from);
+            places.extend(part.iter().map(|g| (from + (g.x - start) * k, k)));
+        }
+    }
+    let ink = t.color.ink(c.color);
+    let face = &doc.faces[t.font];
+    let mut i = 0;
+    while i < glyphs.len() {
+        // a stretch in one font on one baseline
+        let first = &glyphs[i];
+        let font = first.font;
+        if fonts[font].bitmaps {
+            if let Some((n, Emoji([x, y, w, h]))) = images.emoji(font, &fonts[font], first.gid, c.color, next) {
+                on_page.insert(n);
+                let (left, k) = places[i];
+                let place = [x0 + (left + x * k) * size, y0 + (first.y + y * k) * size, w * k * size, h * k * size];
+                let mark = first.text.as_deref().filter(|t| !t.is_empty());
+                if let Some(text) = mark {
+                    c.c.begin_marked_content_with_properties(Name(b"Span")).properties().actual_text(TextStr(text));
+                }
+                c.image(&image_name(n), place);
+                if mark.is_some() {
+                    c.c.end_marked_content();
+                }
+            }
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        while j < glyphs.len() && glyphs[j].font == font && glyphs[j].y == first.y {
+            j += 1;
+        }
+        let (left, stretch) = places[i];
+        // a font without a bold or an italic of its own
+        let bold = face.weight >= 600 && drawn[font].0 < 600.;
+        let slant = if face.italic && !drawn[font].1 { SLANT } else { 0. };
+        c.fill(ink);
+        if bold {
+            c.stroke(ink);
+            c.c.set_line_width(size * 0.035);
+        }
+        c.c.begin_text();
+        if bold {
+            c.c.set_text_rendering_mode(TextRenderingMode::FillStroke);
+        }
+        c.c.set_font(Name(names[font].as_bytes()), size);
+        c.c.set_text_matrix([stretch, 0., slant, 1., x0 + left * size, y0 + first.y * size]);
+        let mut shown = c.c.show_positioned();
+        let mut items = shown.items();
+        let mut run: Vec<u8> = Vec::new();
+        let mut at = first.x;
+        for gl in &glyphs[i..j] {
+            // (TJ's numbers move back by thousandths of an em)
+            let adjust = (at - gl.x) * 1000.;
+            if adjust.abs() > 0.01 {
+                if !run.is_empty() {
+                    items.show(Str(&run));
+                    run.clear();
+                }
+                items.adjust(adjust);
+            }
+            let u = &mut usage[font];
+            let new = u.remap.remap(gl.gid);
+            if let Some(text) = &gl.text
+                && !text.is_empty()
+            {
+                u.unicode.entry(new).or_insert_with(|| text.clone());
+            }
+            run.extend_from_slice(&new.to_be_bytes());
+            at = gl.x + widths[font].get(gl.gid as usize).copied().unwrap_or(0.) / 1000.;
+        }
+        if !run.is_empty() {
+            items.show(Str(&run));
+        }
+        drop(items);
+        shown.finish();
+        if bold {
+            c.c.set_text_rendering_mode(TextRenderingMode::Fill);
+        }
+        c.c.end_text();
+        i = j;
+    }
 }
 
 /// A Type 0 font of the subset of `f` the pages use (CIDs are the subset's glyph ids).
@@ -496,17 +872,20 @@ mod tests {
     struct System(&'static str);
 
     impl Fonts for System {
-        fn primary(&mut self) -> Option<FontRef> {
-            fonts::find(self.0, 400)
+        fn primary(&mut self, face: &Face) -> Option<FontRef> {
+            fonts::find(self.0, face.weight, face.italic)
         }
-        fn fallback(&mut self, c: char) -> Option<FontRef> {
-            fonts::fallback(self.0, 400, c)
+        fn fallback(&mut self, face: &Face, c: char) -> Option<FontRef> {
+            fonts::fallback(self.0, face.weight, face.italic, c)
+        }
+        fn emoji(&mut self) -> Option<FontRef> {
+            fonts::find("emoji", 400, false)
         }
     }
 
-    fn run(text: &str, x: f32, baseline: f32, muted: bool) -> Text {
+    fn run(text: &str, x: f32, baseline: f32, muted: bool) -> Item {
         let size = 4.0;
-        Text {
+        Item::Text(Text {
             x,
             top: baseline - 3.0,
             baseline,
@@ -514,8 +893,9 @@ mod tests {
             height: 5.0,
             advances: text.chars().map(|_| size * 0.6).collect(),
             text: text.into(),
-            muted,
-        }
+            font: 0,
+            color: if muted { Color::MUTED } else { Color::BLACK },
+        })
     }
 
     /// The PDF's streams, inflated, one after another (to look for text in them).
@@ -536,13 +916,19 @@ mod tests {
         out
     }
 
-    fn doc() -> Doc<'static> {
-        Doc { title: "notes.txt", sheet_mm: (210.0, 297.0), color: true, weight: 400 }
+    /// Regular, bold, italic.
+    fn faces(weight: u16) -> Vec<Face> {
+        let face = |weight, italic| Face { family: "monospace".into(), weight, italic };
+        vec![face(weight, false), face(700, false), face(400, true)]
+    }
+
+    fn doc(faces: &[Face]) -> Doc<'_> {
+        Doc { title: "notes.txt", sheet_mm: (210.0, 297.0), color: true, faces }
     }
 
     #[test]
     fn an_empty_document_is_one_empty_page() {
-        let pdf = write(&doc(), &[], &mut System("monospace")).unwrap();
+        let pdf = write(&doc(&faces(400)), &[], &mut System("monospace")).unwrap();
         let s = String::from_utf8_lossy(&pdf);
         assert!(s.starts_with("%PDF-1.7"));
         assert!(s.contains("/Count 1"));
@@ -552,7 +938,7 @@ mod tests {
 
     #[test]
     fn pages_fonts_and_text() {
-        if fonts::find("monospace", 400).is_none() {
+        if fonts::find("monospace", 400, false).is_none() {
             eprintln!("no fonts here: skipped");
             return;
         }
@@ -560,7 +946,7 @@ mod tests {
             vec![run("Hello, world", 20.0, 30.0, false), run("Page 1 of 2", 20.0, 280.0, true)],
             vec![run("zażółć", 20.0, 30.0, false)],
         ];
-        let pdf = write(&Doc { sheet_mm: (297.0, 210.0), ..doc() }, &sheets, &mut System("monospace")).unwrap();
+        let pdf = write(&Doc { sheet_mm: (297.0, 210.0), ..doc(&faces(400)) }, &sheets, &mut System("monospace")).unwrap();
         let s = String::from_utf8_lossy(&pdf);
         assert!(s.contains("/Count 2"));
         // landscape A4 in points
@@ -577,29 +963,28 @@ mod tests {
 
     #[test]
     fn missing_characters_come_from_fallback_fonts() {
-        let Some(main) = fonts::find("monospace", 400) else { return };
+        let Some(main) = fonts::find("monospace", 400, false) else { return };
         let sheets = vec![vec![run("abc 中文 שלום مرحبا", 20.0, 30.0, false)]];
-        let (fonts, of) = assign(&sheets, 400, &mut System("monospace")).unwrap();
+        let chosen = assign(&sheets, &faces(400), &mut System("monospace")).unwrap();
         // the CJK characters have a font of their own when the editor's lacks them
-        let main_font = load(&main, 400).unwrap();
-        if !covers(&main_font, '中') && fonts::fallback("monospace", 400, '中').is_some() {
-            assert_ne!(of[&'中'], 0);
+        let main_font = load(&mut Files::default(), &main, 400).unwrap();
+        if !covers(&main_font, '中') && fonts::fallback("monospace", 400, false, '中').is_some() {
+            assert_ne!(chosen.font(0, '中'), 0);
         }
-        assert_eq!(of[&'a'], 0);
-        assert!(!fonts.is_empty());
+        assert_eq!(chosen.font(0, 'a'), 0);
     }
 
     #[test]
     fn right_to_left_runs_are_turned_round() {
-        let Some(_) = fonts::find("monospace", 400) else { return };
-        if fonts::fallback("monospace", 400, 'ש').is_none() {
+        let Some(_) = fonts::find("monospace", 400, false) else { return };
+        if fonts::fallback("monospace", 400, false, 'ש').is_none() {
             return;
         }
         let text = "ab שלום";
         let sheets = vec![vec![run(text, 0.0, 10.0, false)]];
-        let (fonts, of) = assign(&sheets, 400, &mut System("monospace")).unwrap();
-        let faces: Vec<rustybuzz::Face> = fonts.iter().map(|f| face(f).unwrap()).collect();
-        let glyphs = shape(text, &of, &fonts, &faces);
+        let chosen = assign(&sheets, &faces(400), &mut System("monospace")).unwrap();
+        let faces: Vec<rustybuzz::Face> = chosen.fonts.iter().map(|f| shaping_face(f).unwrap()).collect();
+        let (glyphs, _) = shape(text, 0, &chosen, &faces);
         let order: String = glyphs.iter().filter_map(|g| g.text.clone()).collect();
         // "ab " left to right, then the Hebrew word from its last letter to its first
         assert_eq!(order, "ab םולש");
@@ -610,10 +995,10 @@ mod tests {
     struct File(&'static str);
 
     impl Fonts for File {
-        fn primary(&mut self) -> Option<FontRef> {
+        fn primary(&mut self, _: &Face) -> Option<FontRef> {
             Some(FontRef { path: format!("{}/src/print/fixtures/{}", env!("CARGO_MANIFEST_DIR"), self.0).into(), index: 0 })
         }
-        fn fallback(&mut self, _: char) -> Option<FontRef> {
+        fn fallback(&mut self, _: &Face, _: char) -> Option<FontRef> {
             None
         }
     }
@@ -660,7 +1045,7 @@ mod tests {
     }
 
     fn print_l(font: &'static str, weight: u16) -> Vec<u8> {
-        write(&Doc { weight, ..doc() }, &[vec![run("l l", 20.0, 30.0, false)]], &mut File(font)).unwrap()
+        write(&doc(&faces(weight)), &[vec![run("l l", 20.0, 30.0, false)]], &mut File(font)).unwrap()
     }
 
     /// Whether a stroke is drawn around the text to make it look bold (text rendering mode 2).
@@ -698,22 +1083,72 @@ mod tests {
         // a static font of weight 400 asked for at 700 (fontconfig had no Bold to give)
         struct Regular(FontRef);
         impl Fonts for Regular {
-            fn primary(&mut self) -> Option<FontRef> {
+            fn primary(&mut self, _: &Face) -> Option<FontRef> {
                 Some(self.0.clone())
             }
-            fn fallback(&mut self, _: char) -> Option<FontRef> {
+            fn fallback(&mut self, _: &Face, _: char) -> Option<FontRef> {
                 None
             }
         }
-        let Some(r) = fonts::find("monospace", 400) else { return };
+        let Some(r) = fonts::find("monospace", 400, false) else { return };
         let Ok(bytes) = std::fs::read(&r.path) else { return };
         let Ok(f) = ttf_parser::Face::parse(&bytes, r.index) else { return };
         if f.variation_axes().into_iter().next().is_some() || f.weight().to_number() >= 600 {
             eprintln!("no static Regular monospace font here: skipped");
             return;
         }
-        let print = |weight| write(&Doc { weight, ..doc() }, &[vec![run("bold?", 20.0, 30.0, false)]], &mut Regular(r.clone())).unwrap();
+        let print = |weight| write(&doc(&faces(weight)), &[vec![run("bold?", 20.0, 30.0, false)]], &mut Regular(r.clone())).unwrap();
         assert!(stroked(&print(700)));
         assert!(!stroked(&print(400)));
+    }
+
+    #[test]
+    fn a_printed_preview_has_colours_shapes_and_pictures() {
+        if fonts::find("monospace", 400, false).is_none() {
+            return;
+        }
+        let rect = rp_core::print::Rect { x: 20.0, y: 40.0, w: 50.0, h: 20.0 };
+        let red = Color(255, 0, 0);
+        let picture = Arc::new(Picture { width: 2, height: 1, rgb: vec![255, 0, 0, 0, 0, 255] });
+        let styled = |font, color| {
+            let Item::Text(t) = run("link", 20.0, 30.0, false) else { unreachable!() };
+            Item::Text(Text { font, color, ..t })
+        };
+        let sheet = vec![
+            Item::Fill { rect, color: red, radius: 2.0 },
+            Item::Frame { rect, width: 0.3, color: red, radius: 0.0 },
+            Item::Line { points: vec![(20.0, 70.0), (30.0, 80.0)], width: 0.5, color: red },
+            Item::Picture { rect, picture: picture.clone() },
+            Item::Picture { rect: rp_core::print::Rect { y: 100.0, ..rect }, picture },
+            styled(1, red),
+            styled(2, Color::BLACK),
+        ];
+        let print = |color| write(&Doc { color, ..doc(&faces(400)) }, std::slice::from_ref(&sheet), &mut System("monospace")).unwrap();
+        let pdf = print(true);
+        let s = String::from_utf8_lossy(&pdf);
+        assert_eq!(s.matches("/Subtype /Image").count(), 1, "the picture is stored once");
+        assert!(s.contains("/DeviceRGB"));
+        let all = inflated(&pdf);
+        assert!(all.contains("1 0 0 rg") && all.contains("1 0 0 RG"));
+        assert_eq!(all.matches("/I0 Do").count(), 2);
+        // in black and white: the text black, the rest grey
+        let pdf = print(false);
+        assert!(!String::from_utf8_lossy(&pdf).contains("/DeviceRGB"));
+        let all = inflated(&pdf);
+        assert!(!all.contains(" rg") && all.contains("0 g"));
+    }
+
+    #[test]
+    fn emoji_are_pictures() {
+        // (Noto Color Emoji has no outlines to embed: that must not stop the printing)
+        let Some(f) = fonts::find("emoji", 400, false).and_then(|r| load(&mut Files::default(), &r, 400)) else { return };
+        if !f.bitmaps {
+            eprintln!("no font of coloured emoji here: skipped");
+            return;
+        }
+        // (a hand of a skin colour, two characters, is one picture)
+        let pdf = write(&doc(&faces(400)), &[vec![run("a 😀 b 👍🏽", 20.0, 30.0, false)]], &mut System("monospace")).unwrap();
+        assert_eq!(String::from_utf8_lossy(&pdf).matches("/SMask").count(), 2);
+        assert_eq!(inflated(&pdf).matches("/ActualText").count(), 2);
     }
 }

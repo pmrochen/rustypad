@@ -332,8 +332,8 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
 File › Print… (Ctrl+P) on Linux is the same Print dialog as on Windows (`print_dialog.rs`, Firefox's
 layout): the owner chose it over GTK's dialog. Its destinations are the CUPS printers, the default
 one first, and "Save to PDF" (as Firefox's on Linux), which works without CUPS. File › Export › PDF
-Document writes the same PDF without the dialog (on Windows through Microsoft Print to PDF). "Print
-using the system dialog…" stays Windows only.
+Document writes the same PDF without the dialog, of the preview when the tab shows it (on Windows
+through Microsoft Print to PDF). "Print using the system dialog…" stays Windows only.
 
 - **The pages as a PDF** (`rp_win::print::pdf`, with `pdf-writer` and `subsetter`, both new, approved
   by the owner). One PDF page per sheet, of the paper's size as it lies (a landscape sheet is a
@@ -349,6 +349,15 @@ using the system dialog…" stays Windows only.
   (`0.376`, Windows' `#606060`) in colour, black otherwise. A font that has no bold of its own (a
   static Regular found for weight 700, a fallback font without a Bold) gets a stroke when the
   editor's weight is 600 or more.
+- **A printed preview** (December 2026; CLAUDE.md, "Print the preview") brings to the PDF several fonts
+  (each asked of fontconfig by family, weight and slant; a font without an italic is slanted), colours,
+  areas, lines and pictures (stored once each, grey when printing in black and white). When the layout
+  measured another font than the one drawn (a variable font's bold, which GPUI measures as Regular; another
+  fallback), the run is stretched to its place, so that it stays clear of the next one.
+- **Emoji** come from fontconfig's `emoji` family when it is a font of pictures (Noto Color Emoji with
+  CBDT, Debian's and Ubuntu's): each is drawn as a picture, as a PDF cannot embed such a font. Skin tones
+  and flags are right, also in plain text. A COLRv1 emoji font (Fedora's) is not read: its emoji come from
+  another font that has them, or may be missing (not tried).
 - **Variable fonts** (December 2026). Many Linux systems' monospace fonts are variable: Ubuntu Mono
   and Ubuntu Sans Mono on Ubuntu 24.04 (`fonts-ubuntu`; Ubuntu Mono is in the default font list),
   Cascadia Mono (`fonts-cascadia-code`, also in the list), Fedora's Noto Sans CJK

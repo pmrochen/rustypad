@@ -6068,6 +6068,7 @@ dependencies = [
  "similar",
  "tempfile",
  "toml 0.9.12+spec-1.1.0",
+ "unicode-bidi",
 ]
 
 [[package]]
@@ -6094,6 +6095,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "windows 0.62.2",
+ "windows-core 0.62.2",
  "windows-registry",
  "yeslogic-fontconfig-sys",
 ]

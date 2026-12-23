@@ -36,13 +36,13 @@ data-url = "0.3"
 # the editor's text (the same version gpui-base uses)
 ropey = "=2.0.0-beta.1"
 
+# a printed preview's pictures as the Print dialog shows them, and the window's icon on X11 (decoded
+# from assets/rustypad.png); already in the build through GPUI
+image = { version = "0.25", default-features = false, features = ["png"] }
+
 [target.'cfg(windows)'.dependencies]
 # the menus' popup windows: their Win32 handle, for rp_win::popup (already in the build through GPUI)
 raw-window-handle = "0.6"
-
-[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
-# the window's icon on X11 (decoded from assets/rustypad.png; already in the build through GPUI)
-image = { version = "0.25", default-features = false, features = ["png"] }
 
 [build-dependencies]
 embed-resource = "3"

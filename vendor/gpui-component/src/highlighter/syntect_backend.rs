@@ -52,7 +52,8 @@ pub(crate) fn input_highlighter_factory() -> InputHighlighterFactory {
 
 /// Styles for one code block of a text view, or nothing for a language
 /// syntect does not know.
-pub(crate) fn highlight_code(
+// rustypad: public, for the printed Markdown preview
+pub fn highlight_code(
     language: &str,
     code: &str,
     resolver: &dyn HighlightStyleResolver,
