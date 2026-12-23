@@ -57,6 +57,7 @@ pub static COMMANDS: &[Command] = &[
     c("Save", "Save", Group::File, "secondary-s"),
     c("SaveAs", "Save as…", Group::File, "secondary-shift-s"),
     c("SaveAll", "Save all", Group::File, "secondary-alt-s"),
+    c("ExportPdf", "Export as PDF", Group::File, ""),
     c("Print", "Print…", Group::File, "secondary-p"),
     c("Revert", "Revert to saved", Group::File, ""),
     c("CloseTab", "Close tab", Group::File, "secondary-w|secondary-f4"),
@@ -132,10 +133,11 @@ pub fn command(action: &str) -> Option<&'static Command> {
     COMMANDS.iter().find(|c| c.action == action)
 }
 
-/// Commands that are not on macOS: printing is not ported yet (it works on Windows and Linux), and
+/// Commands that are not on macOS: printing is not ported yet (it works on Windows and Linux, and the
+/// PDF export with it), and
 /// windows have no menu of their own there. They have no keys, and the menus, the command palette and
 /// Settings leave them out.
-pub const NOT_ON_MACOS: &[&str] = &["Print", "ShowWindowMenu"];
+pub const NOT_ON_MACOS: &[&str] = &["ExportPdf", "Print", "ShowWindowMenu"];
 
 /// Whether a command works on this platform (see `NOT_ON_MACOS`).
 pub fn available(action: &str) -> bool {

@@ -546,8 +546,11 @@ fn file_items(b: &Build, ws: &WeakEntity<Workspace>, st: &DocState) -> Vec<Item>
         b.cmd_if(t!("Save all"), L::SaveAll, a(SaveAll), st.any_dirty),
         Item::Separator,
     ];
-    // printing is not ported to macOS yet (rp_win::print has stubs there)
+    // printing, and the PDF export with it, is not ported to macOS yet (rp_win::print has stubs there)
     if rp_win::print::AVAILABLE {
+        // (a submenu, as other formats may join it)
+        let formats = vec![b.cmd_if(t!("PDF Document (*.pdf)"), L::FileText, a(ExportPdf), st.doc)];
+        items.push(list_sub_if(t!("Export"), L::Upload, formats, st.doc));
         items.push(b.cmd_if(t!("Print…"), L::Printer, a(Print), st.doc));
     }
     items.extend([

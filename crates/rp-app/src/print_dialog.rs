@@ -11,6 +11,8 @@
 //! slowly, so they are asked off the UI thread, and the job runs in the background after the
 //! dialog has closed. The choices are remembered for the next time (Settings' `[print]`).
 //!
+//! File › Export › PDF Document (`export_pdf`) makes the same pages without showing the dialog.
+//!
 //! Screen readers: the focused layer is a dialog named Print; the fields are combo boxes (Expand
 //! opens their lists), copies and scale spin buttons, orientation and scale radio buttons, the
 //! options check boxes, and the page shown in the preview is a live region.
@@ -20,9 +22,11 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
+use futures::channel::oneshot;
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Icon, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::notification::NotificationType;
+use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rp_core::print::{self as layout, Duplex, Margins, Measure, PageSet, Paper, PrintPrefs, Setup, Source, Text};
@@ -32,7 +36,7 @@ use crate::ctx_menu::{self, ContextMenu, Item};
 use crate::document::Document;
 use crate::t;
 use crate::theme::{self, Palette};
-use crate::workspace::{OnPress as _, Workspace, a11y_listener};
+use crate::workspace::{OnPress as _, Workspace, a11y_listener, notice};
 
 /// rustyfiles' dialog veil: how much the window under a dialog is dimmed.
 const VEIL: f32 = 0.35;
@@ -97,11 +101,99 @@ pub fn open(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
         return;
     }
     let me = cx.entity().downgrade();
-    let view = cx.new(|cx| PrintDialog::new(me, &doc, window, cx));
+    let view = cx.new(|cx| {
+        let mut dialog = PrintDialog::new(me, &doc, window, cx);
+        dialog.load_printers(cx);
+        dialog
+    });
     let focus = view.read(cx).focus.clone();
     focus.focus(window, cx);
     ws.print_view = Some(view);
     cx.notify();
+}
+
+/// File › Export › PDF Document (*.pdf): the window's active document as a PDF file, asking only
+/// where to save it. The dialog makes the pages, without being shown: with its remembered paper,
+/// orientation, margins, scale, header and footer and line numbers, but always every page, one to a
+/// sheet and in colour, whatever the last print on paper was.
+pub fn export_pdf(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
+    let Some(doc) = ws.active_doc().cloned() else { return };
+    let me = cx.entity().downgrade();
+    let view = cx.new(|cx| PrintDialog::new(me, &doc, window, cx));
+    // (the task keeps the dialog until the file is written)
+    cx.spawn_in(window, async move |ws, cx| {
+        let result = export(&view, cx).await;
+        let _ = ws.update_in(cx, |ws, window, cx| match result {
+            Ok(Some(path)) => {
+                let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                let msg = crate::i18n::tf("Exported to {file}", &[("file", &name)]);
+                notice(NotificationType::Success, msg, window, cx);
+            }
+            Ok(None) => {}
+            Err(e) => ws.error(&crate::i18n::tf("Couldn't export: {error}", &[("error", &e.to_string())]), window, cx),
+        });
+    })
+    .detach();
+}
+
+/// Asks for the file and writes it. `None` when that was cancelled.
+async fn export(view: &Entity<PrintDialog>, cx: &mut AsyncWindowContext) -> anyhow::Result<Option<std::path::PathBuf>> {
+    let found = cx
+        .background_spawn(async move {
+            let name = rp_win::print::pdf_printer()?;
+            let caps = rp_win::print::capabilities(&name);
+            Some((name, caps))
+        })
+        .await;
+    let Some((name, caps)) = found else {
+        anyhow::bail!("{}", t!("The printer Microsoft Print to PDF is not installed. It is one of Windows' optional features."));
+    };
+    let margins = view.update(cx, |this, cx| {
+        this.prefs.printer = name;
+        this.prefs.per_sheet = 1;
+        this.prefs.color = true;
+        this.prefs.duplex = Duplex::Off;
+        this.set_caps(caps, cx);
+        this.margins_task.take()
+    });
+    // (the "Minimum" margins are the printer's)
+    if let Some(task) = margins {
+        task.await;
+    }
+    let asked = view.update(cx, |this, cx| this.ask_file("pdf", cx));
+    let Some(path) = asked.await?? else { return Ok(None) };
+    let Some(path) = with_pdf_extension(path, cx).await? else { return Ok(None) };
+    let output = path.display().to_string();
+    let task = view.update(cx, |this, cx| this.start(Job { output: Some(output), ..this.job(None) }, cx));
+    Ok(task.await?.then_some(path))
+}
+
+/// The file with ".pdf" at its end (the system's dialog adds none to a name typed without it). It
+/// asked only about replacing the name as typed, so a file that has the longer one is asked about here.
+async fn with_pdf_extension(path: std::path::PathBuf, cx: &mut AsyncWindowContext) -> anyhow::Result<Option<std::path::PathBuf>> {
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
+        return Ok(Some(path));
+    }
+    let mut longer = path.into_os_string();
+    longer.push(".pdf");
+    let path = std::path::PathBuf::from(longer);
+    let file = path.clone();
+    if !cx.background_spawn(async move { file.exists() }).await {
+        return Ok(Some(path));
+    }
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let answer = cx.update(|window, cx| {
+        use crate::prompt::Kind;
+        crate::prompt::ask(
+            crate::i18n::tf("{name} already exists. Do you want to replace it?", &[("name", &name)]),
+            None,
+            // (Enter must not write over a file)
+            vec![(t!("Replace").into(), Kind::Normal), (t!("Cancel").into(), Kind::Primary)],
+            window,
+            cx,
+        )
+    })?;
+    Ok((answer.await == Ok(0)).then_some(path))
 }
 
 fn close(ws: &WeakEntity<Workspace>, window: &mut Window, cx: &mut App) {
@@ -227,7 +319,6 @@ impl PrintDialog {
             _subs: subs,
         };
         this.relayout(cx);
-        this.load_printers(cx);
         this
     }
 
@@ -441,15 +532,7 @@ impl PrintDialog {
         }
         // a printer that writes a file: its name is asked here (the driver cannot ask from the print thread)
         let ext = if job.printer.to_lowercase().contains("xps") { "oxps" } else { "pdf" };
-        let stem =
-            std::path::Path::new(&self.title).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| self.title.clone());
-        let dir = std::path::Path::new(&self.path)
-            .parent()
-            .filter(|d| !d.as_os_str().is_empty())
-            .map(std::path::PathBuf::from)
-            .or_else(crate::workspace::documents_dir)
-            .unwrap_or_else(|| std::path::PathBuf::from("."));
-        let rx = cx.prompt_for_new_path(&dir, Some(&format!("{stem}.{ext}")));
+        let rx = self.ask_file(ext, cx);
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(path))) = rx.await else { return };
             let _ = this.update_in(cx, |this, window, cx| {
@@ -461,22 +544,40 @@ impl PrintDialog {
         .detach();
     }
 
-    /// Prints the selected sheets in the background and closes the dialog.
-    fn send(&mut self, job: Job, window: &mut Window, cx: &mut Context<Self>) {
+    /// Asks for the file to write: named after the document, in its folder (else in Documents).
+    fn ask_file(&self, ext: &str, cx: &mut Context<Self>) -> oneshot::Receiver<anyhow::Result<Option<std::path::PathBuf>>> {
+        let stem =
+            std::path::Path::new(&self.title).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| self.title.clone());
+        let dir = std::path::Path::new(&self.path)
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(crate::workspace::documents_dir)
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        cx.prompt_for_new_path(&dir, Some(&format!("{stem}.{ext}")))
+    }
+
+    /// Prints the selected sheets in the background.
+    fn start(&mut self, job: Job, cx: &mut Context<Self>) -> Task<anyhow::Result<bool>> {
         let started = std::time::Instant::now();
         let sheets: Vec<Vec<Text>> = (0..self.sheets.len()).map(|i| self.sheet_texts(i)).collect();
         log::info!("print: {} sheets placed in {:?}", sheets.len(), started.elapsed());
+        cx.background_spawn(async move { rp_win::print::print(&job, &sheets) })
+    }
+
+    /// Prints the selected sheets, remembers the choices and closes the dialog.
+    fn send(&mut self, job: Job, window: &mut Window, cx: &mut Context<Self>) {
+        let printing = self.start(job, cx);
         let prefs = self.prefs.clone();
         crate::settings::update_quiet(cx, |s| s.print = prefs);
         let handle = window.window_handle();
         // the job runs on after the dialog has gone (a long document, a slow printer)
         cx.spawn(async move |_, cx| {
-            let result = cx.background_spawn(async move { rp_win::print::print(&job, &sheets) }).await;
-            if let Err(e) = result {
+            if let Err(e) = printing.await {
                 let msg = crate::i18n::tf("Couldn't print: {error}", &[("error", &e.to_string())]);
                 log::warn!("{msg}");
                 let _ = handle.update(cx, |_, window, cx| {
-                    window.push_notification(gpui_kit::component::notification::Notification::error(msg), cx);
+                    notice(NotificationType::Error, msg, window, cx);
                 });
             }
         })
