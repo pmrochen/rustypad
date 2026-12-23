@@ -309,6 +309,11 @@ a separate single-instance group.
   last window" and quitting. The workspace is registered in the same update as it leaves `opening`.
   A window that fails to open keeps its tabs in the saved session. Never keep a `WindowHandle` or
   workspace you just asked for: it does not exist yet.
+- **No window, process still there** (Keep running in the background, or work finishing after the last
+  window closed): the session was saved as the window closed. Nothing may save it again until a window is
+  open (a session without windows deletes the recovery copies: `app::session_dirty` checks), and whatever
+  opens a window then brings the saved session back first (`restore_session`, `open_from_tray`), as a
+  start does. Both lost unsaved text until December 2026.
 - **Look**: colours come from `theme::Palette` (rustyfiles' values); radius 8 / 6; cards on
   `p.hover` with `p.border`; Lucide icons via `gpui_kit::assets::IconName` — a new icon must be
   added to `icon_assets!` in `assets.rs` (only listed icons are embedded).

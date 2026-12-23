@@ -47,7 +47,9 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
   asks for the paper size, orientation, margins, scale, headers and footers and line numbers, and
   remembers them for the next export, apart from the Print dialog's. A Markdown, CSV, TSV or JSON
   document is exported as its preview shows it, even while the tab's preview is off, a JSON with every
-  node open; others as text.
+  node open; others as text. Long documents are written in the background while you type on: a small ring
+  in the status bar fills up, and pointing at it shows which page it is at. A window closed meanwhile
+  does not stop the export.
 - **Export Markdown to HTML** (File › Export › HTML Document): one web page that holds everything it
   needs, formatted as the preview, with its alerts, footnotes, tables, coloured code and the pictures
   from your disk. It follows the browser's light or dark theme and runs no scripts.
