@@ -623,6 +623,9 @@ release build and a start-up check (PORTING.md).
     come from the font DirectWrite chooses, as on the screen, not from GDI's linked fonts, which mixed two
     in one sentence; emoji are drawn in colour by Direct2D as small pictures (GDI prints outlines). Not
     for right-to-left text, and an emoji among Arabic or Hebrew letters stays an outline.
+  - *Widths* (plain text too): letters drawn in groups (Thai, the scripts of India, joined emoji) are
+    measured a group at a time (`rich::stretches`, `Measured::stretch`). The sum of their characters'
+    widths is wrong, and on Windows a glyph's place has its own shift in it.
   - Right-to-left lines: GDI and DirectWrite lay out a piece of text from the left, so `rich::draw_segment`
     puts the signs at the ends of Arabic and Hebrew words into items of their own.
   - A text over 64 KB, and Markdown with pictures, is made ready in the background: "Preparing the
