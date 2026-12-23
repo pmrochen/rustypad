@@ -723,9 +723,10 @@ release build and a start-up check (PORTING.md).
   A right click on the title bar opens it at the pointer (the tabs have their own menu): on Windows
   rustypad opens it itself (`title-strip` in `Workspace::render_titlebar`), as Windows does so only for
   a title bar it draws; on Linux gpui-component's title bar asks for it. A double-click on the app's
-  icon closes the window as its close button does. On Windows the menu is open by the second press,
-  so `rp_win::window_menu` tells that press by the double-click time; on Linux the menu waits for it
-  (PORTING.md).
+  icon closes the window as its close button does. On Windows the menu is open by the second press and
+  takes it, so `rp_win::window_menu` looks for it with a message hook (`WH_MSGFILTER`) while the menu
+  shows; on Linux the menu waits for it (PORTING.md). A press on the title bar leaves the keyboard where
+  it is (the wrapper around `render_titlebar`).
 - **Known issue: a long right-to-left paragraph in the Markdown preview shows its lines out of
   order** (Windows and Linux). Checked on Windows 11 with gpui-kit 1.0 (December 2026): headings,
   list items, alerts' titles and other short Arabic and Hebrew lines are right (letters joined, words

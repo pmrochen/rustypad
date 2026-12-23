@@ -1263,14 +1263,18 @@ impl Workspace {
             WindowMenuBy::Pointer(at) => OpenedBy::Pointer { x: screen(at.x), y: screen(at.y) },
         };
         // In a task: the app's messages run while the menu is open, so nothing may be borrowed then.
-        self.window_menu = Some(cx.spawn(async move |_, _| rp_win::window_menu::show(hwnd, icon, by)));
+        self.window_menu = Some(cx.spawn(async move |this, cx| {
+            rp_win::window_menu::show(hwnd, icon, by);
+            let _ = this.update(cx, |this, _| this.window_menu = None);
+        }));
     }
 
     /// A press on the app's icon: the window's own menu, and with the second press of a double-click
-    /// the window closes, as with the icon of a title bar that Windows draws. (On Windows the menu gets
-    /// that second press once it is open: `rp_win::window_menu`.)
+    /// the window closes, as with the icon of a title bar that Windows draws.
     fn press_app_icon(&mut self, clicks: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if clicks == 2 {
+        // (On Windows the open menu gets that second press, `rp_win::window_menu`: here it comes only
+        // while the menu is still on its way. After the menu a press is a new one, however soon.)
+        if clicks == 2 && (!cfg!(windows) || self.window_menu.is_some()) {
             self.window_menu = None;
             self.close_window(window, cx);
         } else {
@@ -1858,7 +1862,15 @@ impl Render for Workspace {
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.open_files(paths.paths().iter().filter(|p| p.is_file()).cloned().map(OpenFile::new), window, cx);
             }))
-            .child(self.render_titlebar(&p, window, cx))
+            // (a press on the title bar leaves the keyboard where it is: else the window takes it from the
+            // editor, and what is typed next goes nowhere. Outside the bar, which looks at the same flag
+            // before it lets a press drag the window.)
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .on_any_mouse_down(|_, window, _| window.prevent_default())
+                    .child(self.render_titlebar(&p, window, cx)),
+            )
             .when(s.menu_bar, |d| d.child(crate::menus::menu_bar(&p, self, cx)))
             .child(
                 div()

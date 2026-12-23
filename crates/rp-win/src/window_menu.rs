@@ -47,20 +47,41 @@ pub fn is_wayland(window: &impl raw_window_handle::HasWindowHandle) -> bool {
 #[cfg(windows)]
 mod imp {
     use super::{IconRect, OpenedBy};
-    use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+    use std::cell::Cell;
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{ClientToScreen, PtInRect};
-    use windows::Win32::System::SystemInformation::GetTickCount;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, VK_DOWN};
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::Input::KeyboardAndMouse::VK_DOWN;
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnableMenuItem, GWL_STYLE, GetSystemMenu, GetWindowLongW, HMENU, IsIconic, IsZoomed, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, MSG,
-        PM_NOREMOVE, PM_REMOVE, PeekMessageW, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE,
-        SetMenuDefaultItem, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TPM_TOPALIGN, TrackPopupMenu, WINDOW_STYLE, WM_KEYDOWN,
-        WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_SYSCOMMAND, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
-        WS_THICKFRAME,
+        CallNextHookEx, EnableMenuItem, GWL_STYLE, GetSystemMenu, GetWindowLongW, HMENU, IsIconic, IsZoomed, MF_BYCOMMAND, MF_ENABLED,
+        MF_GRAYED, MSG, MSGF_MENU, PM_NOREMOVE, PM_REMOVE, PeekMessageW, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE,
+        SC_RESTORE, SC_SIZE, SetMenuDefaultItem, SetWindowsHookExW, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TPM_TOPALIGN,
+        TrackPopupMenu, UnhookWindowsHookEx, WH_MSGFILTER, WINDOW_STYLE, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_NCLBUTTONDBLCLK,
+        WM_NCLBUTTONDOWN, WM_SYSCOMMAND, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME,
     };
 
     fn window(hwnd: isize) -> HWND {
         HWND(hwnd as *mut core::ffi::c_void)
+    }
+
+    thread_local! {
+        /// The icon's place on the screen while a menu opened from it shows.
+        static ICON: Cell<RECT> = const { Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) };
+        /// That menu got the second press of a double-click on the icon.
+        static DOUBLE_CLICKED: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Sees the messages a menu takes while it shows (`WH_MSGFILTER`), and passes them all on.
+    unsafe extern "system" fn menu_message(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        unsafe {
+            if code == MSGF_MENU as i32 && lparam.0 != 0 {
+                let msg = &*(lparam.0 as *const MSG);
+                if matches!(msg.message, WM_LBUTTONDBLCLK | WM_NCLBUTTONDBLCLK) && PtInRect(&ICON.get(), msg.pt).as_bool() {
+                    DOUBLE_CLICKED.set(true);
+                }
+            }
+            CallNextHookEx(None, code, wparam, lparam)
+        }
     }
 
     pub(super) fn show(hwnd: isize, icon: IconRect, by: OpenedBy) {
@@ -86,21 +107,33 @@ mod imp {
                 // Windows' menu mode, and the next key typed is lost.)
                 let _ = PostMessageW(Some(hwnd), WM_KEYDOWN, WPARAM(VK_DOWN.0 as usize), LPARAM(0x0150_0001));
             }
-            let opened = GetTickCount();
+            let place = RECT { left: from.x, top: from.y, right: to.x, bottom: to.y };
+            // The first press of a double-click on the icon opens the menu, which then takes the second
+            // one for itself: nothing of it is left for the app, so it is looked for on its way there.
+            ICON.set(place);
+            DOUBLE_CLICKED.set(false);
+            let hook = (by == OpenedBy::Icon)
+                .then(|| SetWindowsHookExW(WH_MSGFILTER, Some(menu_message), None, GetCurrentThreadId()).ok())
+                .flatten();
             // (the right button chooses in it too, as in Windows' own)
             let flags = TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD | TPM_RIGHTBUTTON;
             let chosen = TrackPopupMenu(menu, flags, at.x, at.y, None, hwnd, None);
+            if let Some(hook) = hook {
+                let _ = UnhookWindowsHookEx(hook);
+            }
             if chosen.0 != 0 {
                 let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(chosen.0 as usize), LPARAM(0));
+                return;
+            }
+            if by == OpenedBy::Icon && DOUBLE_CLICKED.get() {
+                let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
                 return;
             }
             if matches!(by, OpenedBy::Pointer { .. }) {
                 return;
             }
-            // The press that closes the menu goes on to what is under it. On the icon it would open the
-            // menu again: there it only closes it. As the second press of a double-click it closes the
-            // window; the app cannot see that one itself, since the first press opened the menu.
-            let place = RECT { left: from.x, top: from.y, right: to.x, bottom: to.y };
+            // Any other press that closes the menu goes on to what is under it. On the icon it would open
+            // the menu again: there it only closes it.
             for (first, last) in [(WM_NCLBUTTONDOWN, WM_NCLBUTTONDBLCLK), (WM_LBUTTONDOWN, WM_LBUTTONDBLCLK)] {
                 let mut msg = MSG::default();
                 if PeekMessageW(&mut msg, Some(hwnd), first, last, PM_NOREMOVE).as_bool()
@@ -108,11 +141,6 @@ mod imp {
                     && PtInRect(&place, msg.pt).as_bool()
                 {
                     let _ = PeekMessageW(&mut msg, Some(hwnd), msg.message, msg.message, PM_REMOVE);
-                    let since = msg.time.wrapping_sub(opened) as i32;
-                    if by == OpenedBy::Icon && since <= GetDoubleClickTime() as i32 {
-                        let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
-                    }
-                    return;
                 }
             }
         }
