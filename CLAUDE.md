@@ -316,7 +316,7 @@ a separate single-instance group.
   through `a11y_synthetic_children(|b| b.parent_node().set_disabled())`. A `Role::Label`'s words are
   its value (`aria_value`), not its label. Text that changes and should be heard (the find bar's
   count, warnings) is a live region (`set_live(Live::Polite)` the same way); a message in the window's
-  corner goes through `workspace::notice`, which is one. In Settings a control is
+  corner goes through `workspace::notice`, which says it once from the window's own live region. In Settings a control is
   named by its card: build cards with `card!` / `card_with_notes!` / `expander!` / `sub_row!`, or
   `named(title, desc, || control)` for a control made earlier.
 
