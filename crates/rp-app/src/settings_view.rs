@@ -10,6 +10,7 @@ use gpui_kit::assets::IconName as L;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::{Icon, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -1468,7 +1469,7 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
                     std::env::current_exe().map_err(anyhow::Error::from).and_then(|exe| rp_win::assoc::register(&exe, &exts, t!("A fast text editor with syntax highlighting")))
                 };
                 if let Err(e) = result {
-                    window.push_notification(gpui_kit::component::notification::Notification::error(e.to_string()), cx);
+                    crate::workspace::notice(NotificationType::Error, e.to_string(), window, cx);
                 }
                 window.refresh();
             }))
@@ -1536,7 +1537,7 @@ fn confirm_remove_appimage(image: std::path::PathBuf, window: &mut Window, cx: &
                     // outside this window's update: quitting goes through every window
                     cx.defer(crate::quit_all);
                 }
-                Err(e) => window.push_notification(gpui_kit::component::notification::Notification::error(e.to_string()), cx),
+                Err(e) => crate::workspace::notice(NotificationType::Error, e.to_string(), window, cx),
             });
         })
         .detach();

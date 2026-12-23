@@ -43,6 +43,10 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
   shows it, with a switch in the Print dialog that starts as the tab's preview is, on or off. Markdown
   comes out formatted, with its tables, alerts, pictures and coloured code; a CSV as a table with its
   head on every page; a JSON as the tree with the nodes you opened.
+- **Export to PDF** (File › Export › PDF Document) without opening the Print dialog: it asks only for
+  the file's name and uses the Print dialog's last paper, orientation, margins, scale, header and
+  footer, always with every page, one to a sheet, in colour. While the tab's preview is on, the PDF
+  shows the preview, else the text.
 - **Fully customisable keyboard shortcuts** (Settings › Actions).
 - **Screen-reader ready**: every part of the window is exposed to UI Automation. This covers the
   tabs, menus, toolbar, editor, find bar, command palette, status bar, dialogs, the Print dialog and

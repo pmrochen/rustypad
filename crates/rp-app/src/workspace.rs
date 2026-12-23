@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName as L;
+use gpui_kit::component::notification::{Notification, NotificationType};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::{Icon, TitleBar, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -1003,7 +1004,7 @@ impl Workspace {
 
     pub fn error(&self, message: &str, window: &mut Window, cx: &mut App) {
         log::warn!("{message}");
-        window.push_notification(gpui_kit::component::notification::Notification::error(message.to_string()), cx);
+        notice(NotificationType::Error, message.to_string(), window, cx);
     }
 
     // ------------------------------------------------------------ editing commands
@@ -1638,6 +1639,71 @@ pub trait OnPress: StatefulInteractiveElement {
 }
 impl<E: StatefulInteractiveElement> OnPress for E {}
 
+/// The words of each window's newest notice, for its live region (`notice_region`), and a number that
+/// tells it from the ones before.
+#[derive(Default)]
+struct Notices {
+    said: std::collections::HashMap<WindowId, (usize, SharedString)>,
+    count: usize,
+}
+impl Global for Notices {}
+
+/// How long a notice's words stay in the live region, about as long as the notice is on show.
+const NOTICE_SAID: Duration = Duration::from_secs(5);
+
+/// A short message in the window's corner that goes by itself (an error, a finished export). Its text
+/// is in the accessibility tree (gpui-component's own is not), and a screen reader says it from the
+/// window's live region: the notice itself is another element once it starts to go (its animation's
+/// id is part of its own), so as a live region it would be said again then.
+pub fn notice(kind: NotificationType, words: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
+    let words: SharedString = words.into();
+    let id = window.window_handle().window_id();
+    let notices = cx.default_global::<Notices>();
+    notices.count += 1;
+    let number = notices.count;
+    notices.said.insert(id, (number, words.clone()));
+    window.refresh();
+    let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(NOTICE_SAID).await;
+        cx.update(|cx| {
+            let said = &mut cx.default_global::<Notices>().said;
+            // (not a newer notice's words; and the same words can be said again later)
+            if said.get(&id).is_some_and(|(n, _)| *n == number) {
+                said.remove(&id);
+                let _ = handle.update(cx, |_, window, _| window.refresh());
+            }
+        });
+    })
+    .detach();
+    let notice = Notification::new().with_type(kind).content(move |_, _, cx| {
+        div()
+            // (one id for each notice: several can be on show)
+            .id(("notice", cx.entity_id().as_u64()))
+            .role(Role::Label)
+            .aria_value(words.clone())
+            // (as gpui-component draws a message)
+            .text_sm()
+            .line_height(rems(1.25))
+            .child(words.clone())
+            .into_any_element()
+    });
+    window.push_notification(notice, cx);
+}
+
+/// The live region the window's notices are said from: always there, empty between them, so that each
+/// is one change of its words.
+fn notice_region(window: &Window, cx: &App) -> impl IntoElement {
+    let words = cx.try_global::<Notices>().and_then(|n| n.said.get(&window.window_handle().window_id())).map(|(_, words)| words.clone());
+    div()
+        .id("notice-said")
+        .role(Role::Label)
+        .when_some(words, |d, words| d.aria_value(words))
+        .a11y_synthetic_children(|b| b.parent_node().set_live(gpui_kit::accesskit::Live::Polite))
+        .absolute()
+        .size_0()
+}
+
 /// The user's Documents folder (where Save As and printing to a file start).
 pub fn documents_dir() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(|h| PathBuf::from(h).join("Documents")).filter(|p| p.is_dir())
@@ -1708,6 +1774,7 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &SaveAll, window, cx| this.save_all(window, cx)))
+            .on_action(cx.listener(|this, _: &ExportPdf, window, cx| crate::print_dialog::export_pdf(this, window, cx)))
             .on_action(cx.listener(|this, _: &Print, window, cx| crate::print_dialog::open(this, window, cx)))
             .on_action(cx.listener(|this, _: &Revert, window, cx| {
                 if let Some(d) = this.active_doc().cloned()
@@ -1892,7 +1959,7 @@ impl Render for Workspace {
             .children(self.context_menu.clone());
         // A question (prompt.rs) goes over all of it, beside the element with the commands rather
         // than inside it: while the question has the keyboard, the app's shortcuts find no handler.
-        div().relative().size_full().child(content).children(crate::prompt::current(window, cx))
+        div().relative().size_full().child(content).children(crate::prompt::current(window, cx)).child(notice_region(window, cx))
     }
 }
 
