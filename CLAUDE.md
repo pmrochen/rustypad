@@ -619,9 +619,16 @@ release build and a start-up check (PORTING.md).
     grayed out. "Current page" is the cursor's block; a JSON tree has none.
   - *Fonts*: the preview's text in the UI's font, on Windows Segoe UI (GDI cannot print Segoe UI Variable
     at every weight; its semibold is GDI's family "Segoe UI Semibold").
+  - *Windows, `rp_win::print::dwrite`* (plain text too): letters the font does not have (Chinese, symbols)
+    come from the font DirectWrite chooses, as on the screen, not from GDI's linked fonts, which mixed two
+    in one sentence; emoji are drawn in colour by Direct2D as small pictures (GDI prints outlines). Not
+    for right-to-left text, and an emoji among Arabic or Hebrew letters stays an outline.
+  - Right-to-left lines: GDI and DirectWrite lay out a piece of text from the left, so `rich::draw_segment`
+    puts the signs at the ends of Arabic and Hebrew words into items of their own.
   - A text over 64 KB, and Markdown with pictures, is made ready in the background: "Preparing the
     pages…", Print waits. When there is no preview (over 2 MiB, not valid JSON, empty) the switch is off and
     grayed out with the reason, and the text prints.
+  - In black and white the dialog's pages still show emoji in colour (GPUI draws them); paper does not.
   - *Not done*: links are not clickable in the PDF; web pictures show their description, as in the preview.
 - **Possible future enhancements** (not done; ask the owner first):
   - Task-list checkboxes in the Markdown preview that tick `[ ]` / `[x]` in the source (gpui-base's

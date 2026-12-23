@@ -560,24 +560,39 @@ fn is_rtl(c: char) -> bool {
 
 /// Signs of right-to-left text without its letters, as they stand from left to right: in the other
 /// order, brackets turned round (among letters the text system does it itself).
-fn mirrored(text: &str) -> String {
+fn mirrored(chars: &[char], advances: &[f32]) -> (String, Vec<f32>) {
     let pairs = ["()", "[]", "{}", "<>", "«»", "‹›"];
-    text.chars()
-        .rev()
-        .map(|c| {
-            let of = |p: &&str| {
-                let (a, b) = (p.chars().next(), p.chars().nth(1));
-                if a == Some(c) {
-                    b
-                } else if b == Some(c) {
-                    a
-                } else {
-                    None
-                }
-            };
-            pairs.iter().find_map(of).unwrap_or(c)
-        })
-        .collect()
+    let turned = |c: char| {
+        let of = |p: &&str| {
+            let (a, b) = (p.chars().next(), p.chars().nth(1));
+            if a == Some(c) {
+                b
+            } else if b == Some(c) {
+                a
+            } else {
+                None
+            }
+        };
+        pairs.iter().find_map(of).unwrap_or(c)
+    };
+    // an emoji of several characters (a skin tone, a family, a flag) stays as it is
+    let flag = |c: char| ('\u{1F1E6}'..='\u{1F1FF}').contains(&c);
+    let tone = |c: char| ('\u{1F3FB}'..='\u{1F3FF}').contains(&c);
+    let mut groups: Vec<std::ops::Range<usize>> = Vec::new();
+    for (i, &c) in chars.iter().enumerate() {
+        let joins = |g: &std::ops::Range<usize>| {
+            matches!(bidi_class(c), BidiClass::NSM | BidiClass::BN)
+                || tone(c)
+                || chars[i - 1] == '\u{200D}'
+                || flag(c) && g.len() == 1 && flag(chars[g.start])
+        };
+        match groups.last_mut() {
+            Some(g) if joins(g) => g.end = i + 1,
+            _ => groups.push(i..i + 1),
+        }
+    }
+    let order = || groups.iter().rev().cloned().flatten();
+    (order().map(|i| turned(chars[i])).collect(), order().map(|i| advances[i]).collect())
 }
 
 /// The cut lines, drawn: each stretch of one style in its place, right-to-left text in its order.
@@ -755,13 +770,13 @@ fn draw_segment(
                 if part.is_empty() {
                     continue;
                 }
-                let text: String = chars[part.clone()].iter().collect();
-                let letters = part == (from..to);
-                let mut advances = advances[part].to_vec();
-                if !letters {
-                    advances.reverse();
+                let (chars, advances) = (&chars[part.clone()], &advances[part.clone()]);
+                if part == (from..to) {
+                    put(x, chars.iter().collect(), advances);
+                } else {
+                    let (text, advances) = mirrored(chars, advances);
+                    put(x, text, &advances);
                 }
-                put(x, if letters { text } else { mirrored(&text) }, &advances);
                 x += advances.iter().sum::<f32>();
             }
         }
@@ -1693,6 +1708,16 @@ mod tests {
         let names: Vec<&str> = texts.iter().map(|t| t.1.as_str()).collect();
         assert_eq!(names, ["abc ", "42", " (", "שלום (עולם", "."], "{texts:?}");
         assert!(texts.windows(2).all(|w| w[0].0 < w[1].0), "{texts:?}");
+    }
+
+    #[test]
+    fn signs_are_turned_round_but_not_emoji() {
+        let turned = |s: &str| {
+            let chars: Vec<char> = s.chars().collect();
+            mirrored(&chars, &vec![1.0; chars.len()]).0
+        };
+        assert_eq!(turned(" (!"), "!) ");
+        assert_eq!(turned("👍🏽 👨\u{200D}👩. 🇵🇱"), "🇵🇱 .👨\u{200D}👩 👍🏽");
     }
 
     #[test]

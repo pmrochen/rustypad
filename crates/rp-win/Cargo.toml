@@ -53,6 +53,8 @@ yeslogic-fontconfig-sys = "6"
 # the tray thread's queue
 parking_lot.workspace = true
 windows-registry = "0.6"
+# (for the interface print/dwrite.rs implements: the macro names this crate; in the build anyway)
+windows-core = "0.62"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Globalization",
@@ -64,6 +66,10 @@ windows = { version = "0.62", features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_Graphics_Dwm",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Printing",
     "Win32_Storage_Packaging_Appx",
