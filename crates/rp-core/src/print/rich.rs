@@ -558,12 +558,9 @@ fn is_rtl(c: char) -> bool {
     matches!(bidi_class(c), BidiClass::R | BidiClass::AL)
 }
 
-/// The mirror image of a bracket alone in right-to-left text (with a letter beside it, the text system
-/// turns it round itself).
+/// Signs of right-to-left text without its letters, as they stand from left to right: in the other
+/// order, brackets turned round (among letters the text system does it itself).
 fn mirrored(text: &str) -> String {
-    if text.chars().any(is_rtl) {
-        return text.to_string();
-    }
     let pairs = ["()", "[]", "{}", "<>", "«»", "‹›"];
     text.chars()
         .rev()
@@ -729,17 +726,44 @@ fn draw_segment(
             if text.is_empty() {
                 return;
             }
-            items.push(Item::Text(Text {
-                x: inner_x,
-                top: baseline - m.ascent * run.size,
-                baseline,
-                size: run.size,
-                height: (m.ascent + m.descent) * run.size,
-                text: if turned { mirrored(&text) } else { text },
-                advances,
-                font: run.font,
-                color: run.color,
-            }));
+            let mut put = |x: f32, text: String, advances: &[f32]| {
+                items.push(Item::Text(Text {
+                    x,
+                    top: baseline - m.ascent * run.size,
+                    baseline,
+                    size: run.size,
+                    height: (m.ascent + m.descent) * run.size,
+                    text,
+                    advances: advances.to_vec(),
+                    font: run.font,
+                    color: run.color,
+                }));
+            };
+            if !turned {
+                return put(inner_x, text, &advances);
+            }
+            // what stands before the first letter and after the last one goes on its own: Windows would
+            // put a space or a full stop there on the wrong side, as in left-to-right text
+            let chars: Vec<char> = text.chars().collect();
+            let from = chars.iter().position(|&c| is_rtl(c)).unwrap_or(chars.len());
+            let mut to = chars.iter().rposition(|&c| is_rtl(c)).map_or(from, |i| i + 1);
+            while to < chars.len() && bidi_class(chars[to]) == BidiClass::NSM {
+                to += 1;
+            }
+            let mut x = inner_x;
+            for part in [to..chars.len(), from..to, 0..from] {
+                if part.is_empty() {
+                    continue;
+                }
+                let text: String = chars[part.clone()].iter().collect();
+                let letters = part == (from..to);
+                let mut advances = advances[part].to_vec();
+                if !letters {
+                    advances.reverse();
+                }
+                put(x, if letters { text } else { mirrored(&text) }, &advances);
+                x += advances.iter().sum::<f32>();
+            }
         }
     }
 }
@@ -1102,7 +1126,17 @@ impl Flow<'_, '_> {
     fn grid(&mut self, p: &Place, rows: &[(usize, Vec<String>)]) {
         const PAD: (f32, f32) = (8.0, 4.0);
         let look = self.look;
-        let natural = grid_widths(rows, self.ty);
+        let mut natural = grid_widths(rows, GRID_COLUMN_MAX, self.ty);
+        // long texts wrap in columns of the preview's greatest width, or wider when the page has room
+        let room = p.w - natural.iter().sum::<f32>();
+        if room > 0.0 {
+            let full = grid_widths(rows, p.w, self.ty);
+            let missing: Vec<f32> = full.iter().zip(&natural).map(|(f, n)| (f - n).max(0.0)).collect();
+            let share = (room / missing.iter().sum::<f32>().max(1.0)).min(1.0);
+            for (w, m) in natural.iter_mut().zip(missing) {
+                *w += m * share;
+            }
+        }
         let mut from = 0;
         while from < natural.len() {
             // the columns that fit, at least one
@@ -1265,16 +1299,16 @@ fn grid_prose(head: bool, color: Color) -> Prose {
 }
 
 /// The CSV table's columns as wide as their widest cell, within the preview's limits.
-fn grid_widths(rows: &[(usize, Vec<String>)], ty: &mut Type) -> Vec<f32> {
+fn grid_widths(rows: &[(usize, Vec<String>)], max: f32, ty: &mut Type) -> Vec<f32> {
     let count = rows.iter().map(|r| r.1.len()).max().unwrap_or(0);
     let mut widths = vec![GRID_COLUMN_MIN; count];
     for (r, (_, row)) in rows.iter().enumerate() {
         let prose = grid_prose(r == 0, Color::BLACK);
         for (w, text) in widths.iter_mut().zip(row) {
-            if *w < GRID_COLUMN_MAX {
+            if *w < max {
                 let spans = [Span::Text { text: text.clone(), style: Style::default() }];
                 let c = cells(&spans, &prose, &Look::default(), false, (1.0, 1.0), ty);
-                *w = w.max(c.width()).min(GRID_COLUMN_MAX);
+                *w = w.max(c.width()).min(max);
             }
         }
     }
@@ -1343,7 +1377,7 @@ pub fn layout(doc: &Doc, cursor: usize, setup: &Setup, shaper: &mut dyn Shaper) 
         setup.scale.clamp(SCALE_MIN as f32 / 100.0, SCALE_MAX as f32 / 100.0)
     } else if let [Block { kind: Kind::Grid(rows), .. }] = doc.blocks.as_slice() {
         // (only a CSV table can be wider than the page: everything else wraps)
-        let total: f32 = grid_widths(rows, &mut ty).iter().sum();
+        let total: f32 = grid_widths(rows, GRID_COLUMN_MAX, &mut ty).iter().sum();
         (g.body.w / (total.max(1.0) * MM_PER_PX)).clamp(FIT_MIN, 1.0)
     } else {
         1.0
@@ -1649,6 +1683,25 @@ mod tests {
             t.into_iter().map(|t| t.2).collect()
         };
         assert!(order.starts_with("(abc)"), "{order}");
+    }
+
+    #[test]
+    fn signs_at_the_ends_of_right_to_left_text_stand_alone() {
+        let l = lay(vec![block(Kind::Paragraph(vec![text("abc שלום (עולם) 42.")]))], &a4());
+        let texts: Vec<(f32, String)> = texts(&l, 0).into_iter().map(|t| (t.0, t.2)).collect();
+        // left to right: a run of letters holds none of the signs around it
+        let names: Vec<&str> = texts.iter().map(|t| t.1.as_str()).collect();
+        assert_eq!(names, ["abc ", "42", " (", "שלום (עולם", "."], "{texts:?}");
+        assert!(texts.windows(2).all(|w| w[0].0 < w[1].0), "{texts:?}");
+    }
+
+    #[test]
+    fn a_csv_table_uses_the_page_s_free_room() {
+        let long = "word ".repeat(60);
+        let l = lay(vec![block(Kind::Grid(vec![(0, vec!["a".into(), long])]))], &a4());
+        let right = l.pages[0].items.iter().filter_map(|i| if let Item::Frame { rect, .. } = i { Some(rect.x + rect.w) } else { None });
+        let right = right.fold(0.0, f32::max);
+        assert!((right - l.body_left - l.body_width).abs() < 0.1, "{right}");
     }
 
     #[test]

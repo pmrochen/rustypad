@@ -76,6 +76,13 @@ impl Content {
         self.large() || (self.kind == PreviewKind::Markdown && (self.text.contains("![") || self.text.contains("<img")))
     }
 
+    /// Whether it is worth looking at once if there is a preview at all (invalid JSON, an empty
+    /// document), so that the switch says so before it is pressed. Not for Markdown, which always has one
+    /// and takes longer.
+    pub fn quick(&self) -> bool {
+        !self.slow() && (self.kind != PreviewKind::Markdown || self.text.trim().is_empty())
+    }
+
     /// Whether its blocks know their places in the document (a JSON tree's rows do not), so that
     /// there is a current page.
     pub fn has_places(&self) -> bool {

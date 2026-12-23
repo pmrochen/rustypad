@@ -254,6 +254,9 @@ impl PrintDialog {
             _subs: subs,
         };
         cx.on_release(|this, cx| this.pictures.clear(cx)).detach();
+        if let Some(content) = this.content.clone().filter(|c| c.quick()) {
+            this.set_built(content.build(this.cursor));
+        }
         this.relayout(cx);
         this.load_printers(cx);
         this

@@ -681,7 +681,13 @@ fn flatten(
         serde_json::Value::Array(a) => (format!("[{}]", a.len()), a.iter().enumerate().map(|(i, v)| (i.to_string(), v)).collect()),
         _ => {
             let (text, tone) = match v {
-                serde_json::Value::String(s) => (format!("\"{}\"", s.chars().take(MAX_VALUE_CHARS).collect::<String>()), Tone::Str),
+                serde_json::Value::String(s) => (
+                    match s.char_indices().nth(MAX_VALUE_CHARS) {
+                        Some((end, _)) => format!("\"{}…\"", &s[..end]),
+                        None => format!("\"{s}\""),
+                    },
+                    Tone::Str,
+                ),
                 serde_json::Value::Number(n) => (n.to_string(), Tone::Num),
                 serde_json::Value::Bool(b) => (b.to_string(), Tone::Bool),
                 _ => ("null".into(), Tone::Null),
