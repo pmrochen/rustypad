@@ -486,12 +486,8 @@ mod imp {
         let mut result = send(job, Some(part.as_deref().unwrap_or(path)), sheets, done, cancelled);
         let Some(part) = part else { return result };
         if matches!(result, Ok(true)) {
-            // (cancelled as the spooler finished: still nothing the user would have to undo)
-            if cancelled() {
-                result = Ok(false);
-            } else if let Err(e) = put_in_place(&part, path) {
-                result = Err(anyhow::anyhow!("{}: {e}", path.display()));
-            } else {
+            result = put_in_place(&part, path, cancelled).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()));
+            if matches!(result, Ok(true)) {
                 return result;
             }
         }
@@ -502,14 +498,20 @@ mod imp {
     }
 
     /// The finished `part` becomes the file `path`. Where another program holds the old file open so that
-    /// it can be written but not replaced, the PDF is written into it.
-    fn put_in_place(part: &Path, path: &Path) -> std::io::Result<()> {
-        if patiently(|| std::fs::rename(part, path)).is_ok() {
-            return Ok(());
+    /// it can be written but not replaced, the PDF is written into it. `Ok(false)`: cancelled meanwhile, or
+    /// as the spooler finished, and the old file is as it was.
+    fn put_in_place(part: &Path, path: &Path, cancelled: &(dyn Fn() -> bool + Sync)) -> std::io::Result<bool> {
+        let replaced = patiently(|| if cancelled() { Ok(false) } else { std::fs::rename(part, path).map(|()| true) });
+        if let Ok(replaced) = replaced {
+            return Ok(replaced);
         }
-        std::fs::write(path, std::fs::read(part)?)?;
+        let pdf = std::fs::read(part)?;
+        if cancelled() {
+            return Ok(false);
+        }
+        std::fs::write(path, pdf)?;
         let _ = std::fs::remove_file(part);
-        Ok(())
+        Ok(true)
     }
 
     /// An empty file beside `path` for the driver to write. `None` where the folder takes no new files:
@@ -523,7 +525,7 @@ mod imp {
     }
 
     /// Tries `f` again for a few seconds while the spooler still holds the file.
-    fn patiently(f: impl Fn() -> std::io::Result<()>) -> std::io::Result<()> {
+    fn patiently<T>(f: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
         for _ in 0..50 {
             match f() {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(e),
