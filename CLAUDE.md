@@ -71,7 +71,7 @@ crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings
 crates/rp-win    Windows integration with the same API everywhere (stubs where not ported): tray,
                  file associations, Notepad (IFEO) redirect, start with Windows, accent/version (on
                  Linux the accent and reduced motion from the XDG settings portal), spell checking
-                 (ISpellChecker on its own COM thread), HTML on the clipboard (clipboard.rs, for Copy as HTML:
+                 (ISpellChecker on its own COM thread), HTML on the clipboard (clipboard.rs, for Copy and Cut:
                  GPUI's takes only text, pictures and files), whether rustypad runs inside another app's
                  package (package.rs), which processes of a program show a taskbar window (process.rs),
                  a window's own (system) menu (window_menu.rs), the menus' popup windows (no activation on click, rounded
@@ -135,8 +135,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       and put in its place at the end, because the driver empties its file at the start
   src/export.rs       File › Export: what its formats share (the question for the file, the extension, the
                       messages), and HTML of every document (`export_html`, the command `ExportHtml`), made by
-                      `HtmlSource` from plain data, without a window; Copy as HTML (`copy_html`, the command
-                      `CopyAsHtml`, in the Edit and right-click menus). Neither has a default key. See "Export
+                      `HtmlSource` from plain data, without a window. No
+                      default key. The HTML that Copy and Cut add in the editor (`copy`). See "Export
                       to HTML", below
   src/print_pages.rs  what the Print dialog, the PDF export and the export from the command line share, all
                       without a window: the pages' fonts and set-up (`Type`), measuring, drawing the sheets
@@ -720,15 +720,26 @@ release build and a start-up check (PORTING.md).
     element it reads, which took over 30 s for that table (`html::direction` writes `ltr` or `rtl`).
   - *Colours*: each theme's rules are in a media query of their own. A name with a colour in the light theme
     only (`variable`) otherwise keeps it in the dark one, nearly black.
-  - **Copy as HTML** (`HtmlSource::fragment`): the selections, else the whole document. The looks are on the
-    elements, always the light theme's, as mail programs drop style sheets. Code is highlighted from the
-    document's start, so that a selection inside a comment is coloured right; a piece of one line is a
-    `<span>`, to be pasted within a sentence. Markdown: a selection finds reference links defined elsewhere
-    in the document, links inside the document and to other files are left as text, `on…` attributes and
-    `javascript:` addresses are taken out (no page's policy protects the place it is pasted into). CSV is a
-    table, JSON coloured code (a tree cannot be pasted). Local pictures go in as `data:` URLs.
+  - **Copy and Cut** (`export::copy`, before the editor's own, which put only text on the clipboard) add the
+    selection as HTML: Markdown, CSV and TSV always, code with the setting Copy code with colors
+    (`copy_code_colors`, off by default), plain text never. The owner's choice (December 2026), instead of
+    a separate command Copy as HTML, which was never released.
+    - *When*: Copy waits up to 40 ms for the HTML, so that the clipboard is set once. If it takes longer, the
+      text is there at once and the HTML is added when it is ready, unless something else was copied. Over
+      2 MB, and in a file over the Large files setting, only the text is copied.
+    - *Looks* (`HtmlSource::fragment`) are on the elements, always the light theme's, as mail programs drop
+      style sheets. Code is highlighted from the document's start, so that a selection inside a comment is
+      coloured right. A piece of one line has no element of its own line, to be pasted within a sentence.
+      CSV is a table, JSON coloured code (a tree cannot be pasted). Local pictures go in as `data:` URLs.
+    - *Text only*, although the document is Markdown or CSV: a word without formatting, a part of one cell,
+      and what would show nothing (a comment, a link's definition). HTML would only bring the target
+      program's default font, or paste nothing.
+    - *Markdown* (`markdown::html::parts`): a selection inside code is code, not Markdown (`__init__` would
+      turn bold). It finds reference links defined elsewhere in the document; links inside the document and
+      to other files are left as text; `on…` attributes and `javascript:` addresses are taken out (no page's
+      policy protects the place it is pasted into).
   - *The clipboard* (`rp_win::clipboard`): "HTML Format" and text on Windows; on Linux see PORTING.md. On X11
-    more than the server's largest request (16 MB) is refused with a message.
+    HTML over the server's largest request (16 MB) is left out.
   - *Checked* (24 December 2026): pasted into LibreOffice Writer on Linux (x86_64) and into an editable page in
     Edge on Windows 11 (x64), the clipboard's bytes read back on both. Not checked: Word, Excel and Outlook,
     ARM64, and on Windows the code, CSV and JSON pages through the save dialog (made without it, they are right).

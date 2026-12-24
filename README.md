@@ -69,10 +69,10 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
     neither selected nor copied with the code.
   - *CSV and TSV* become a table whose head stays in sight, *JSON* a tree whose nodes open and close with
     a click.
-- **Copy as HTML** (Edit menu, right-click menu): paste the selection, or the whole document when nothing
-  is selected, already formatted into an email, a word processor or a spreadsheet. Markdown comes out
-  with its headings, tables and links, code with its syntax colours, CSV as a table. A plain text editor
-  gets the text as you wrote it.
+- **Copy with formatting**: what you copy from Markdown pastes into an email, a word processor or a
+  spreadsheet with its headings, tables and links, and CSV pastes as a table. A plain text editor still
+  gets the text as you wrote it. Turn on *Copy code with colors* (Settings › Editor) and code pastes with
+  its syntax colours too.
 - **Export from a script**: `rustypad --export pdf notes.md` makes the same PDF and HTML files without
   opening a window ([Command line](#exporting-from-a-script)).
 - **Fully customisable keyboard shortcuts** (Settings › Actions).

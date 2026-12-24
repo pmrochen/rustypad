@@ -1288,14 +1288,25 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
             None,
             sw("beyond", p, s.scroll_beyond_last_line, |s, v| s.scroll_beyond_last_line = v),
         ),
-        card!(
-            p,
-            L::Gauge,
-            t!("Large files"),
-            Some(t!("Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.")),
-            number("large", p, s.large_file_mb, 8, 1, 1024, " MB", |s, v| s.large_file_mb = v),
-        ),
     ]);
+    if rp_win::clipboard::AVAILABLE {
+        v.push(card!(
+            p,
+            L::Copy,
+            t!("Copy code with colors"),
+            Some(t!(
+                "Copied code keeps its colors when you paste it into an email or a word processor. Text editors still get plain text. Markdown and CSV are always copied formatted too."
+            )),
+            sw("copy-colors", p, s.copy_code_colors, |s, v| s.copy_code_colors = v),
+        ));
+    }
+    v.extend([card!(
+        p,
+        L::Gauge,
+        t!("Large files"),
+        Some(t!("Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.")),
+        number("large", p, s.large_file_mb, 8, 1, 1024, " MB", |s, v| s.large_file_mb = v),
+    )]);
     v
 }
 

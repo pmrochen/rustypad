@@ -6,7 +6,7 @@
 //! Linux the program that copied hands the content over when another one pastes, so a thread of its own
 //! waits for that until something else is copied: GPUI's windows read the clipboard on the UI thread
 //! (a menu asks whether there is something to paste) and must not wait for themselves. As with any
-//! copy there, the content goes with the app unless the desktop keeps it.
+//! copy there, the content goes with the app unless the desktop keeps it (see [`hand_over`]).
 
 use raw_window_handle::HasDisplayHandle;
 
@@ -37,6 +37,19 @@ pub fn set_html(window: &impl HasDisplayHandle, html: &str, text: &str) -> anyho
         let _ = (window, html, text);
         anyhow::bail!("not available on this system")
     }
+}
+
+/// Whether a window without the focus is told what others copy: not on Wayland, where the clipboard still
+/// seems to have what the app put there.
+pub fn seen_without_focus(window: &impl HasDisplayHandle) -> bool {
+    !matches!(window.display_handle().map(|d| d.as_raw()), Ok(raw_window_handle::RawDisplayHandle::Wayland(_)))
+}
+
+/// Before the app ends: on X11 the content would go with it, so it is given to the desktop's clipboard
+/// manager when there is one, as GPUI does with its own copies.
+pub fn hand_over() {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    linux::x11::hand_over();
 }
 
 /// Windows' "HTML Format": a header with the places (in bytes) of the page and of the part to paste.
@@ -431,7 +444,8 @@ mod linux {
     pub mod x11 {
         //! A window nobody sees owns the selection and answers for it, on a connection of its own.
 
-        use std::sync::Arc;
+        use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+        use std::time::Duration;
 
         use x11rb::connection::{Connection, RequestConnection as _};
         use x11rb::protocol::Event;
@@ -449,9 +463,38 @@ mod linux {
             conn: RustConnection,
             window: Window,
             targets: Atom,
+            multiple: Atom,
+            atom_pair: Atom,
+            save_targets: Atom,
             /// The names the content goes by, as atoms.
             names: Vec<(Atom, &'static str)>,
             content: Arc<Content>,
+            /// How far the clipboard manager is, once it was asked to take the content.
+            handover: Mutex<Handover>,
+            handed_over: Condvar,
+        }
+
+        #[derive(Default)]
+        struct Handover {
+            asked: bool,
+            taken: bool,
+            answered: bool,
+        }
+
+        /// The owner of the selection while it is ours.
+        static OWNER: Mutex<Option<Arc<Owner>>> = Mutex::new(None);
+
+        fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+            m.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+
+        pub fn hand_over() {
+            let owner = lock(&OWNER).clone();
+            if let Some(owner) = owner
+                && let Err(e) = owner.hand_over()
+            {
+                log::debug!("clipboard: {e}");
+            }
         }
 
         pub fn offer(content: Arc<Content>) -> anyhow::Result<()> {
@@ -482,11 +525,15 @@ mod linux {
             .check()?;
             conn.set_selection_owner(window, clipboard, CURRENT_TIME)?.check()?;
             anyhow::ensure!(conn.get_selection_owner(clipboard)?.reply()?.owner == window, "the clipboard is in use");
-            let owner = Owner { conn, window, targets, names, content };
+            let (multiple, atom_pair, save_targets) = (atom("MULTIPLE")?, atom("ATOM_PAIR")?, atom("SAVE_TARGETS")?);
+            let (handover, handed_over) = Default::default();
+            let owner = Arc::new(Owner { conn, window, targets, multiple, atom_pair, save_targets, names, content, handover, handed_over });
+            *lock(&OWNER) = Some(owner.clone());
             std::thread::Builder::new().name("clipboard".into()).spawn(move || {
                 if let Err(e) = owner.answer() {
                     log::debug!("clipboard: {e}");
                 }
+                lock(&OWNER).take_if(|o| Arc::ptr_eq(o, &owner));
             })?;
             Ok(())
         }
@@ -503,20 +550,74 @@ mod linux {
                             }
                         }
                         Event::SelectionClear(c) if c.owner == self.window => return Ok(()),
+                        // (only the clipboard manager is ever asked for something)
+                        Event::SelectionNotify(_) => {
+                            lock(&self.handover).answered = true;
+                            self.handed_over.notify_all();
+                        }
                         _ => {}
                     }
                 }
             }
 
+            /// Asks the clipboard manager to take the content, and waits a moment until it has.
+            fn hand_over(&self) -> anyhow::Result<()> {
+                let atom = |name: &str| anyhow::Ok(self.conn.intern_atom(false, name.as_bytes())?.reply()?.atom);
+                let manager = atom("CLIPBOARD_MANAGER")?;
+                if self.conn.get_selection_owner(manager)?.reply()?.owner == NONE {
+                    return Ok(());
+                }
+                let property = atom("RUSTYPAD_CLIPBOARD")?;
+                let mut state = lock(&self.handover);
+                state.asked = true;
+                self.conn.convert_selection(self.window, manager, self.save_targets, property, CURRENT_TIME)?;
+                self.conn.flush()?;
+                // (some answer before they ask for the content)
+                let wait = Duration::from_millis(200);
+                let _ = self.handed_over.wait_timeout_while(state, wait, |s| !(s.taken && s.answered));
+                Ok(())
+            }
+
+            /// Puts the content into `property` of `to`, in the form `target`; whether there is one.
+            fn put(&self, to: Window, target: Atom, property: Atom) -> anyhow::Result<bool> {
+                if target == self.targets {
+                    let own = [self.targets, self.multiple, self.save_targets];
+                    let all: Vec<Atom> = own.into_iter().chain(self.names.iter().map(|n| n.0)).collect();
+                    self.conn.change_property32(PropMode::REPLACE, to, property, AtomEnum::ATOM, &all)?.check()?;
+                } else if let Some(bytes) = self.names.iter().find(|n| n.0 == target).and_then(|n| self.content.named(n.1)) {
+                    self.conn.change_property8(PropMode::REPLACE, to, property, target, bytes.as_bytes())?.check()?;
+                    let mut state = lock(&self.handover);
+                    state.taken = state.asked;
+                    self.handed_over.notify_all();
+                } else {
+                    return Ok(false);
+                }
+                Ok(true)
+            }
+
+            /// Several forms at once, as clipboard managers ask: the property has pairs of a form and where
+            /// it goes. A form there is none of gets no place.
+            fn put_all(&self, to: Window, property: Atom) -> anyhow::Result<bool> {
+                let pairs = self.conn.get_property(false, to, property, self.atom_pair, 0, 1024)?.reply()?;
+                let mut pairs: Vec<Atom> = pairs.value32().into_iter().flatten().collect();
+                for pair in pairs.as_chunks_mut::<2>().0 {
+                    if !self.put(to, pair[0], pair[1])? {
+                        pair[1] = NONE;
+                    }
+                }
+                self.conn.change_property32(PropMode::REPLACE, to, property, self.atom_pair, &pairs)?.check()?;
+                Ok(true)
+            }
+
             fn give(&self, r: &SelectionRequestEvent) -> anyhow::Result<()> {
                 // (an old program names no property: the target's name is used)
                 let mut property = if r.property == NONE { r.target } else { r.property };
-                if r.target == self.targets {
-                    let all: Vec<Atom> = std::iter::once(self.targets).chain(self.names.iter().map(|n| n.0)).collect();
-                    self.conn.change_property32(PropMode::REPLACE, r.requestor, property, AtomEnum::ATOM, &all)?.check()?;
-                } else if let Some(bytes) = self.names.iter().find(|n| n.0 == r.target).and_then(|n| self.content.named(n.1)) {
-                    self.conn.change_property8(PropMode::REPLACE, r.requestor, property, r.target, bytes.as_bytes())?.check()?;
+                let given = if r.target == self.multiple && r.property != NONE {
+                    self.put_all(r.requestor, property)?
                 } else {
+                    self.put(r.requestor, r.target, property)?
+                };
+                if !given {
                     property = NONE;
                 }
                 let told = SelectionNotifyEvent {
