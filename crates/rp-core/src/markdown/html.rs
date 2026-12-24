@@ -124,33 +124,97 @@ fn write(source: &str, options: &Options, fragment: bool) -> (Option<String>, St
     (w.title.take(), w.out)
 }
 
-/// The definitions of a document's reference links (`[name]: address`), as written. A part of the
-/// document needs them for its links (`[text][name]`) when they are elsewhere: put before it, they
-/// show nothing.
-pub fn definitions(source: &str) -> String {
-    fn collect(node: &Node, source: &str, depth: usize, out: &mut String) {
-        if let (Node::Definition(_), Some(p)) = (node, node.position()) {
-            // (one written over several lines in a quote has the quote's signs in it: left out)
-            if let Some(text) = source.get(p.start.offset..p.end.offset).filter(|t| !t.contains('\n')) {
-                out.push_str(text);
-                out.push('\n');
+/// What a part of a Markdown document is, for the clipboard ([`parts`]).
+#[derive(Debug, PartialEq)]
+pub enum Part {
+    /// Markdown to be made into a fragment: the part with what it needs from elsewhere in the document.
+    Markdown(String),
+    /// It lies in a code block (`lang` its language, `from` where its code begins) or in code within a
+    /// line: the signs in it are not Markdown's.
+    Code { lang: String, from: usize },
+}
+
+/// What each of `ranges` of a document is. A part is read on its own, so it gets the definitions of the
+/// document's reference links (`[name]: address`, which show nothing), and the beginning of the code
+/// block that it starts in.
+pub fn parts(source: &str, ranges: &[Range<usize>]) -> Vec<Part> {
+    fn collect<'n>(node: &'n Node, source: &str, depth: usize, links: &mut String, code: &mut Vec<&'n Node>) {
+        match (node, node.position()) {
+            (Node::Definition(_), Some(p)) => {
+                // (one written over several lines in a quote has the quote's signs in it: left out)
+                if let Some(text) = source.get(p.start.offset..p.end.offset).filter(|t| !t.contains('\n')) {
+                    links.push_str(text);
+                    links.push('\n');
+                }
             }
+            (Node::Code(_) | Node::InlineCode(_), Some(_)) => code.push(node),
+            _ => {}
         }
         if depth < MAX_DEPTH {
-            node.children().into_iter().flatten().for_each(|c| collect(c, source, depth + 1, out));
+            node.children().into_iter().flatten().for_each(|c| collect(c, source, depth + 1, links, code));
         }
     }
-    let mut out = String::new();
-    // (most documents have none, and a large one takes a while to parse)
-    if source.contains("]:")
-        && let Ok(tree) = markdown::to_mdast(source, &markdown::ParseOptions::gfm())
-    {
-        collect(&tree, source, 0, &mut out);
+    let (mut links, mut code) = (String::new(), Vec::new());
+    // (all of it needs nothing from elsewhere, and a large document takes a while to parse)
+    let tree = match ranges {
+        [all] if *all == (0..source.len()) => None,
+        _ => markdown::to_mdast(source, &markdown::ParseOptions::gfm()).ok(),
+    };
+    if let Some(tree) = &tree {
+        collect(tree, source, 0, &mut links, &mut code);
     }
-    if !out.is_empty() {
-        out.push('\n');
+    if !links.is_empty() {
+        links.push('\n');
     }
-    out
+    let part = |range: &Range<usize>| {
+        let piece = source.get(range.clone()).unwrap_or_default();
+        let mut before = "";
+        for node in &code {
+            let Some(p) = node.position() else { continue };
+            let (start, end) = (p.start.offset, p.end.offset);
+            if range.start < start || range.start >= end {
+                continue;
+            }
+            let Node::Code(c) = node else {
+                // within a line, the ticks not both in it
+                if range.end <= end && *range != (start..end) {
+                    return Part::Code { lang: String::new(), from: range.start };
+                }
+                continue;
+            };
+            // its code is between the fences (an indented block has none, one left open no last one)
+            let block = &source[start..end];
+            let fence = ["```", "~~~"].into_iter().find(|f| block.starts_with(f));
+            let from = if fence.is_some() { block.find('\n').map_or(end, |n| start + n + 1) } else { start };
+            let last = block.rfind('\n').map_or(start, |n| start + n + 1);
+            let is_fence = |line: &str| fence.is_some_and(|f| line.trim_start_matches([' ', '>']).starts_with(f));
+            let to = if last >= from && is_fence(&source[last..end]) { last } else { end };
+            if range.start < from {
+                // the opening line, or a part of it
+                if range.start > start && range.end < from {
+                    return Part::Code { lang: String::new(), from: range.start };
+                }
+            } else if range.end <= to {
+                return Part::Code { lang: c.lang.clone().unwrap_or_default(), from };
+            } else if from > start && range.start < to {
+                before = &source[start..from];
+            }
+        }
+        let links = if piece.contains('[') { links.as_str() } else { "" };
+        Part::Markdown(format!("{links}{before}{piece}"))
+    };
+    ranges.iter().map(part).collect()
+}
+
+/// The HTML of a piece of one line without the paragraph around it, to be pasted within a sentence:
+/// with the spaces at its ends, which HTML would leave out. None: it is more than a paragraph.
+pub fn within_a_line(piece: &str, html: &str) -> Option<String> {
+    let inner = html.strip_prefix("<p>")?.strip_suffix("</p>")?;
+    if piece.contains('\n') || inner.contains("<p>") {
+        return None;
+    }
+    let space = |there: bool| if there { "&nbsp;" } else { "" };
+    Some(format!("{}{inner}{}", space(piece.starts_with([' ', '\t'])), space(piece.ends_with([' ', '\t']))))
 }
 
 struct Writer<'a> {
@@ -923,12 +987,53 @@ mod tests {
         assert_eq!(copied("<script>x</script>"), "&lt;script>x&lt;/script>");
     }
 
+    /// What `piece` of a document is (its first place there).
+    fn part(doc: &str, piece: &str) -> Part {
+        let at = doc.find(piece).unwrap();
+        parts(doc, &[at..at + piece.len()]).remove(0)
+    }
+
     #[test]
     fn a_part_of_a_document_finds_its_links() {
         let doc = "# T\n\n[a][b] and [c]\n\n[b]: https://e/\n[c]: https://f/ \"G\"\n";
-        assert_eq!(definitions(doc), "[b]: https://e/\n[c]: https://f/ \"G\"\n\n");
-        assert_eq!(definitions("a [b] c"), "");
-        assert_eq!(copied(&format!("{}[a][b]", definitions(doc))), "<p><a href=\"https://e/\">a</a></p>");
+        let Part::Markdown(text) = part(doc, "[a][b]") else { panic!() };
+        assert_eq!(text, "[b]: https://e/\n[c]: https://f/ \"G\"\n\n[a][b]");
+        assert_eq!(copied(&text), "<p><a href=\"https://e/\">a</a></p>");
+        assert_eq!(part(doc, "# T"), Part::Markdown("# T".into()));
+        assert_eq!(part(doc, doc), Part::Markdown(doc.into()));
+    }
+
+    #[test]
+    fn a_part_of_code_is_code() {
+        let code = |lang: &str, from| Part::Code { lang: lang.into(), from };
+        let md = |text: &str| Part::Markdown(text.into());
+        let doc = "a\n\n```py\n__init__ = 1\n# b\n```\n\nc `__d__` e\n\n    __f__\n\n~~~\n*g*\n~~~~\n";
+        assert_eq!(part(doc, "__init__"), code("py", 9));
+        assert_eq!(part(doc, "__init__ = 1\n# b\n"), code("py", 9));
+        assert_eq!(part(doc, "py"), code("", 6));
+        // its end, and what follows it
+        assert_eq!(part(doc, "# b\n```\n\nc"), md("```py\n# b\n```\n\nc"));
+        assert_eq!(part(doc, "```py\n__init__"), md("```py\n__init__"));
+        assert_eq!(part(doc, "a\n\n```py\n__init__"), md("a\n\n```py\n__init__"));
+        assert_eq!(part(doc, "```\n\nc"), md("```\n\nc"));
+        // within a line
+        assert_eq!(part(doc, "__d__"), code("", doc.find("__d__").unwrap()));
+        assert_eq!(part(doc, "`__d__`"), md("`__d__`"));
+        assert_eq!(part(doc, "c `__d__` e"), md("c `__d__` e"));
+        assert_eq!(part(doc, "__f__"), code("", doc.find("    __f__").unwrap()));
+        assert_eq!(part(doc, "*g*"), code("", doc.find("*g*").unwrap()));
+        assert_eq!(part("- a\n\n  ```\n  *b*\n  ```\n", "*b*"), code("", 11));
+        assert_eq!(part("```\n*b*", "*b*"), code("", 4));
+    }
+
+    #[test]
+    fn a_piece_of_a_line_is_no_paragraph() {
+        let within = |piece: &str| within_a_line(piece, &copied(piece));
+        assert_eq!(within("a *b*").as_deref(), Some("a <em>b</em>"));
+        assert_eq!(within(" *b* ").as_deref(), Some("&nbsp;<em>b</em>&nbsp;"));
+        assert_eq!(within("a\n"), None);
+        assert_eq!(within("# a"), None);
+        assert_eq!(within("- a"), None);
     }
 
     #[test]

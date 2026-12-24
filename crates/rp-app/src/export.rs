@@ -6,14 +6,17 @@
 //! The page is made and written in the background. Pictures next to the document go into it, so the
 //! one file can be moved or sent; pictures on the web keep their address.
 //!
-//! Copy as HTML puts the selection (or the whole document) on the clipboard in the same ways, for an
-//! email or a word processor, with its plain text beside it for programs that take only that.
+//! Copy and Cut in the editor put the selection on the clipboard in the same ways, beside its plain text
+//! (`copy`): Markdown and CSV always, code when the user wants its colours. An email or a word processor
+//! takes the HTML, a text editor the text.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use gpui_kit::base::input::HighlightStyleResolver;
 use gpui_kit::component::highlighter::{HighlightTheme, highlight_code};
@@ -112,54 +115,91 @@ impl HtmlSource {
         )
     }
 
+    /// Whether a copy of this document has HTML too: Markdown and tables always, code when `code` is on,
+    /// plain text never.
+    fn copied_as_html(&self, code: bool) -> bool {
+        match self.kind() {
+            Some(PreviewKind::Markdown | PreviewKind::Csv | PreviewKind::Tsv) => true,
+            Some(PreviewKind::Json) | None => code && !self.language.is_empty(),
+        }
+    }
+
     /// Parts of the document for the clipboard (one, or as many as there are selections), code in `font`
-    /// first.
-    pub fn fragment(&self, ranges: &[Range<usize>], font: &str, cancelled: &dyn Fn() -> bool) -> String {
-        let kind = self.kind();
-        // (a part's links may have their addresses elsewhere in the document)
-        let part = |r: &Range<usize>| r.start > 0 && self.text[r.clone()].contains('[');
-        let links =
-            if kind == Some(PreviewKind::Markdown) && ranges.iter().any(part) { html::definitions(&self.text) } else { String::new() };
-        // what comes before decides the colours of code (a comment that began there), to the end of the
-        // last line; asked for once
-        let tokens = std::cell::OnceCell::new();
-        let tokens = || {
-            tokens.get_or_init(|| {
-                let last = ranges.iter().map(|r| r.end).max().unwrap_or(0);
-                let end = self.text[last..].find('\n').map_or(self.text.len(), |n| last + n);
-                if self.colours { light_tokens(&self.language, &self.text[..end]) } else { Vec::new() }
-            })
-        };
+    /// first. None when there is nothing to format in them (a word, a cell), or nothing would be seen (a
+    /// comment of Markdown's): their text says it all.
+    pub fn fragment(&self, ranges: &[Range<usize>], font: &str, cancelled: &dyn Fn() -> bool) -> Option<String> {
         let mut out = String::new();
-        for range in ranges {
-            let piece = &self.text[range.clone()];
-            let html = match kind {
-                Some(PreviewKind::Markdown) => {
-                    let code = |lang: &str, code: &str| if cancelled() { Vec::new() } else { light_tokens(lang, code) };
-                    let links = if part(range) { &links } else { "" };
-                    self.with_markdown(&code, &String::new, cancelled, |options| html::fragment(&format!("{links}{piece}"), options))
-                }
-                Some(kind @ (PreviewKind::Csv | PreviewKind::Tsv)) => {
-                    let rows = rows(piece, kind);
-                    // (a word of a cell is no table)
-                    if rows.len() > 1 || rows.first().is_some_and(|r| r.len() > 1) {
-                        pages::table_fragment(&rows, range.start == 0)
-                    } else {
-                        pages::source_fragment(&self.text, range.clone(), &[], font)
-                    }
-                }
-                Some(PreviewKind::Json) | None => pages::source_fragment(&self.text, range.clone(), tokens(), font),
-            };
-            // (each selection on a line of its own, as Copy does)
-            if out.ends_with("</span>") {
+        // whether the last part stands within a line, and whether any part has a look
+        let (mut in_line, mut formatted) = (false, false);
+        // (each selection on a line of its own, as in the text)
+        let mut add = |html: &str, is_in_line: bool| {
+            if in_line {
                 out.push_str("<br>");
             }
             if !out.is_empty() {
                 out.push('\n');
             }
-            out.push_str(&html);
+            out.push_str(html);
+            in_line = is_in_line;
+        };
+        match self.kind() {
+            Some(PreviewKind::Markdown) => {
+                for (range, part) in ranges.iter().zip(html::parts(&self.text, ranges)) {
+                    let piece = &self.text[range.clone()];
+                    match part {
+                        html::Part::Code { lang, from } => {
+                            let tokens = if cancelled() { Vec::new() } else { self.tokens_before(&lang, from, range.end) };
+                            add(&pages::source_fragment(&self.text, range.clone(), &tokens, font), !piece.contains('\n'));
+                            formatted = true;
+                        }
+                        html::Part::Markdown(text) => {
+                            let code = |lang: &str, code: &str| if cancelled() { Vec::new() } else { light_tokens(lang, code) };
+                            let html = self.with_markdown(&code, &String::new, cancelled, |options| html::fragment(&text, options));
+                            if let Some(inner) = html::within_a_line(piece, &html) {
+                                formatted |= inner.contains('<');
+                                add(&inner, true);
+                            } else if pages::shows_nothing(&html) {
+                                add(&pages::plain_fragment(piece), true);
+                            } else {
+                                add(&html, false);
+                                formatted = true;
+                            }
+                        }
+                    }
+                }
+            }
+            Some(kind @ (PreviewKind::Csv | PreviewKind::Tsv)) => {
+                for range in ranges {
+                    let piece = &self.text[range.clone()];
+                    let rows = rows(piece, kind);
+                    // (a word of a cell is no table)
+                    if rows.len() > 1 || rows.first().is_some_and(|r| r.len() > 1) {
+                        add(&pages::table_fragment(&rows, range.start == 0), false);
+                        formatted = true;
+                    } else {
+                        add(&pages::plain_fragment(piece), true);
+                    }
+                }
+            }
+            Some(PreviewKind::Json) | None => {
+                let last = ranges.iter().map(|r| r.end).max().unwrap_or(0);
+                let tokens = if self.colours { self.tokens_before(&self.language, 0, last) } else { Vec::new() };
+                for range in ranges {
+                    let in_line = !self.text[range.clone()].contains('\n');
+                    add(&pages::source_fragment(&self.text, range.clone(), &tokens, font), in_line);
+                }
+                formatted = !tokens.is_empty();
+            }
         }
-        out
+        formatted.then_some(out)
+    }
+
+    /// The colours of code that begins at `from`, to the end of the line of `to`. (What comes before a
+    /// selection decides them, a comment that began there for one.)
+    fn tokens_before(&self, lang: &str, from: usize, to: usize) -> Vec<Token> {
+        let end = self.text[to..].find('\n').map_or(self.text.len(), |n| to + n);
+        let tokens = light_tokens(lang, &self.text[from..end]);
+        tokens.into_iter().map(|(r, look)| (r.start + from..r.end + from, look)).collect()
     }
 
     fn with_markdown(
@@ -225,39 +265,66 @@ pub fn export_html(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Wor
     .detach();
 }
 
-/// Copy as HTML: the selection, or the whole document when nothing is selected.
-pub fn copy_html(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
-    let Some(doc) = ws.active_doc().cloned() else { return };
-    let source = HtmlSource::of(doc.read(cx), cx);
+/// A larger selection is copied as text only: no email takes it formatted.
+const MAX_COPY: usize = 2 * 1024 * 1024;
+
+/// How long Copy waits for the HTML, so that the clipboard is set once: most selections take less.
+const COPY_WAIT: Duration = Duration::from_millis(40);
+
+/// The number of the last copy: an older one that is still being made stops.
+static COPIES: AtomicUsize = AtomicUsize::new(0);
+
+/// Copy or Cut in the editor, before the editor's own: puts the selection on the clipboard as HTML and as
+/// text when the document has a look (`HtmlSource::copied_as_html`), else leaves it to the editor. The
+/// text is there at once in any case; HTML that takes longer is added when it is ready, unless something
+/// else was copied meanwhile.
+pub fn copy(doc: &WeakEntity<Document>, cut: bool, window: &mut Window, cx: &mut App) {
+    let number = COPIES.fetch_add(1, Ordering::Relaxed) + 1;
+    let Some(doc) = doc.upgrade().filter(|_| rp_win::clipboard::AVAILABLE) else { return };
     let mut ranges: Vec<_> = doc.read(cx).editor.read(cx).selections().into_iter().map(|s| s.0).filter(|r| !r.is_empty()).collect();
-    ranges.sort_by_key(|r| r.start);
-    if ranges.is_empty() {
-        ranges.push(0..source.text.len());
-    }
-    let text: Vec<&str> = ranges.iter().filter_map(|r| source.text.get(r.clone())).collect();
-    // (the ranges are the text's own; anything else must not end the app)
-    if source.text.is_empty() || text.len() != ranges.len() {
+    if doc.read(cx).large || ranges.is_empty() || ranges.iter().map(Range::len).sum::<usize>() > MAX_COPY {
         return;
     }
+    ranges.sort_by_key(|r| r.start);
+    let source = HtmlSource::of(doc.read(cx), cx);
+    if !source.copied_as_html(crate::settings::get(cx).copy_code_colors) {
+        return;
+    }
+    // (the ranges are the text's own; anything else must not end the app)
+    let Some(text) = ranges.iter().map(|r| source.text.get(r.clone())).collect::<Option<Vec<_>>>() else { return };
+    // as the editor puts it there
     let text = text.join("\n");
     let font = crate::theme::editor_font(window.text_system(), &crate::settings::get(cx).font_family);
-    cx.spawn_in(window, async move |ws, cx| {
-        let result = async {
-            let progress =
-                cx.update(|_, cx| crate::tasks::begin(t!("Copying as HTML"), t!("Formatting the text…"), |_, _| String::new(), cx))?;
-            let worker = progress.clone();
-            let html = cx.background_spawn(async move { source.fragment(&ranges, &font, &|| worker.cancelled()) });
-            let Some(html) = progress.unless_cancelled(html, cx).await.filter(|_| !progress.cancelled()) else { return Ok(()) };
-            cx.update(|window, _| rp_win::clipboard::set_html(window, &html, &text))?
+    let html = cx.background_spawn(async move { source.fragment(&ranges, &font, &|| COPIES.load(Ordering::Relaxed) != number) });
+    let set = move |html: &str, text: &str, window: &Window| {
+        rp_win::clipboard::set_html(window, html, text).inspect_err(|e| log::warn!("copied as text only: {e}")).is_ok()
+    };
+    match cx.foreground_executor().block_with_timeout(COPY_WAIT, html) {
+        Ok(None) => {}
+        // (Cut is the editor's: after it)
+        Ok(Some(html)) if cut => window.defer(cx, move |window, _| {
+            set(&html, &text, window);
+        }),
+        Ok(Some(html)) => {
+            if set(&html, &text, window) {
+                cx.stop_propagation();
+            }
         }
-        .await;
-        if let Err(e) = result {
-            let _ = ws.update_in(cx, |ws, window, cx| {
-                ws.error(&crate::i18n::tf("Couldn't copy: {error}", &[("error", &e.to_string())]), window, cx)
-            });
-        }
-    })
-    .detach();
+        Err(html) => window
+            .spawn(cx, async move |cx| {
+                let Some(html) = html.await else { return };
+                let _ = cx.update(|window, cx| {
+                    let ours = |c: ClipboardItem| c.text().is_some_and(|t| t.replace('\r', "") == text.replace('\r', ""));
+                    if COPIES.load(Ordering::Relaxed) == number
+                        && (window.is_window_active() || rp_win::clipboard::seen_without_focus(window))
+                        && cx.read_from_clipboard().is_some_and(ours)
+                    {
+                        set(&html, &text, window);
+                    }
+                });
+            })
+            .detach(),
+    }
 }
 
 /// Says how an export went. `None`: it was cancelled.
@@ -507,10 +574,11 @@ mod tests {
 
     #[test]
     fn a_selection_for_the_clipboard() {
-        let copy = |name, language, text: &str, piece: &str| {
+        let try_copy = |name, language, text: &str, piece: &str| {
             let at = text.find(piece).unwrap();
             source(name, language, text).fragment(&[at..at + piece.len()], "Consolas", &|| false)
         };
+        let copy = |name, language, text: &str, piece: &str| try_copy(name, language, text, piece).unwrap();
         // inside a comment that began before it
         let code = copy("a.rs", "rs", "/* one\ntwo\nthree */ let", "two\nthr");
         assert!(code.starts_with("<pre style=") && code.contains(">two\nthr</span></pre>") && code.contains("color: #"), "{code}");
@@ -522,9 +590,28 @@ mod tests {
         let table = copy("a.csv", "csv", "a,b\n1,2\n", "a,b\n1,2\n");
         assert!(table.matches("<th ").count() == 2 && table.matches("<td ").count() == 2);
         assert!(!copy("a.csv", "csv", "a,b\n1,2\n", "1,2").contains("<th "));
-        assert!(copy("a.csv", "csv", "a,b\n1,2\n", "1").starts_with("<span"));
-        let two = source("a.rs", "rs", "let x; let y;").fragment(&[0..3, 7..10], "", &|| false);
+        let two = source("a.rs", "rs", "let x; let y;").fragment(&[0..3, 7..10], "", &|| false).unwrap();
         assert!(two.matches("let</span></span>").count() == 2 && two.contains("</span><br>\n<span"), "{two}");
         assert!(copy("a.json", "json", "{\"a\": 1}", "\"a\": 1").contains("&quot;a&quot;"));
+        // code in Markdown: its signs stay, with its colours
+        let md = "a\n\n```rust\n/* __b__\n__c__ */\n```\n\n`__d__` e <!-- f -->\n\n<!-- g -->\n";
+        let code = copy("a.md", "md", md, "__c__");
+        assert!(code.starts_with("<span style=") && code.contains("color: #") && code.contains(">__c__</span></span>"), "{code}");
+        assert!(copy("a.md", "md", md, "__d__").contains(">__d__</span>"));
+        // nothing to format, or nothing to see
+        assert_eq!(try_copy("a.csv", "csv", "a,b\n1,2\n", "1"), None);
+        assert_eq!(try_copy("a.md", "md", md, "e"), None);
+        assert_eq!(try_copy("a.md", "md", md, "<!-- g -->\n"), None);
+        assert_eq!(try_copy("a.md", "md", "[a]: https://b/\n\nc", "[a]: https://b/\n"), None);
+        let both = source("a.md", "md", "*a* b\n\n# c\n").fragment(&[0..3, 4..5, 7..10], "", &|| false).unwrap();
+        assert_eq!(both, "<em>a</em><br>\nb<br>\n<h1>c</h1>");
+    }
+
+    #[test]
+    fn what_a_copy_has_beside_its_text() {
+        let html = |name, language, code| source(name, language, "a").copied_as_html(code);
+        assert!(html("a.md", "md", false) && html("a.csv", "csv", false) && html("a.tsv", "csv", false));
+        assert!(!html("a.rs", "rs", false) && !html("a.json", "json", false) && !html("a.txt", "", false));
+        assert!(html("a.rs", "rs", true) && html("a.json", "json", true) && !html("a.txt", "", true));
     }
 }

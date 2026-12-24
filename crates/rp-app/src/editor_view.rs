@@ -1,7 +1,7 @@
 //! The editor area of a document tab: the editor, the minimap beside it and the live preview.
 
 use gpui_kit::component::h_flex;
-use gpui_kit::component::input::Editor;
+use gpui_kit::component::input::{self as ed, Editor};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -23,6 +23,7 @@ pub fn render(
     let preview = d.shown_preview();
     let weak = doc.downgrade();
     let ws_preview = ws.clone();
+    let (copied, cut) = (weak.clone(), weak.clone());
     let width = f32::from(window.viewport_size().width);
     // (a hidden preview lets go of what it kept)
     crate::preview::release(doc, preview, cx);
@@ -33,24 +34,32 @@ pub fn render(
         .size_full()
         .bg(p.content_bg)
         .child(
-            div().flex_1().min_w_0().h_full().pl_1().child(
-                Editor::new(&editor)
-                    .aria_label(crate::t!("Editor"))
-                    .appearance(false)
-                    .bordered(false)
-                    .h_full()
-                    .font_family(SharedString::from(crate::theme::editor_font(window.text_system(), &s.font_family)))
-                    .text_size(font_size)
-                    // Line spacing (Settings › Editor): refines over gpui-component's fixed 1.5 rows,
-                    // and the gutter, the caret and scrolling follow the row height it lays out with
-                    .line_height(relative(s.line_spacing))
-                    // rustypad's own right-click menu (`ctx_menu`): the editor shows no menu of its
-                    // own when it gets an empty one
-                    .context_menu(move |_, window, cx| {
-                        crate::ctx_menu::open_editor_menu(&weak, &ws, window, cx);
-                        NativeMenu::new()
-                    }),
-            ),
+            // (before the editor's own Copy and Cut, which put only text on the clipboard)
+            div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .pl_1()
+                .capture_action(move |_: &ed::Copy, window, cx| crate::export::copy(&copied, false, window, cx))
+                .capture_action(move |_: &ed::Cut, window, cx| crate::export::copy(&cut, true, window, cx))
+                .child(
+                    Editor::new(&editor)
+                        .aria_label(crate::t!("Editor"))
+                        .appearance(false)
+                        .bordered(false)
+                        .h_full()
+                        .font_family(SharedString::from(crate::theme::editor_font(window.text_system(), &s.font_family)))
+                        .text_size(font_size)
+                        // Line spacing (Settings › Editor): refines over gpui-component's fixed 1.5 rows,
+                        // and the gutter, the caret and scrolling follow the row height it lays out with
+                        .line_height(relative(s.line_spacing))
+                        // rustypad's own right-click menu (`ctx_menu`): the editor shows no menu of its
+                        // own when it gets an empty one
+                        .context_menu(move |_, window, cx| {
+                            crate::ctx_menu::open_editor_menu(&weak, &ws, window, cx);
+                            NativeMenu::new()
+                        }),
+                ),
         )
         .when(show_minimap, |el| el.child(crate::minimap::Minimap::new(doc.clone(), *p, text_w)))
         .when_some(preview, |el, kind| {

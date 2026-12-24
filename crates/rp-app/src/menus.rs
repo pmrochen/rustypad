@@ -574,7 +574,7 @@ fn edit_items(b: &Build, st: &DocState) -> Vec<Item> {
     use gpui_kit::component::input as ed;
     let search = crate::i18n::tf("Search with {engine}", &[("engine", crate::settings::get(b.cx).web_search.name())]);
     let doc = st.doc;
-    let mut items = vec![
+    vec![
         // (gpui-component does not tell whether there is something to undo or redo)
         b.cmd_if(t!("Undo"), L::Undo2, a(ed::Undo), doc),
         b.cmd_if(t!("Redo"), L::Redo2, a(ed::Redo), doc),
@@ -635,13 +635,7 @@ fn edit_items(b: &Build, st: &DocState) -> Vec<Item> {
             ],
             st.json,
         ),
-    ];
-    if rp_win::clipboard::AVAILABLE {
-        let after_copy =
-            1 + items.iter().position(|i| matches!(i, Item::Action { label, .. } if label.as_ref() == t!("Copy"))).unwrap_or(4);
-        items.insert(after_copy, b.cmd_if(t!("Copy as HTML"), L::FileCode, a(CopyAsHtml), st.text));
-    }
-    items
+    ]
 }
 
 fn view_items(b: &Build, ws: &WeakEntity<Workspace>, st: &DocState) -> Vec<Item> {

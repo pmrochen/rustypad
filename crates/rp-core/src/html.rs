@@ -3,7 +3,7 @@
 //! [`markdown::html`](crate::markdown::html), and here code with its colours, a CSV as a table and a
 //! JSON as a tree that opens and closes, as their previews.
 //!
-//! A fragment (Copy as HTML) is made for the clipboard: an email or a word processor drops a page's
+//! A fragment (Copy and Cut) is made for the clipboard: an email or a word processor drops a page's
 //! style sheet, so the looks are on the elements themselves, in the light theme's colours.
 //!
 //! The highlighter is the app's: the coloured pieces of a text come as [`Token`]s.
@@ -141,6 +141,31 @@ pub fn source_fragment(text: &str, range: Range<usize>, tokens: &[Token], font: 
     coloured(text, range, tokens, "style", &mut out);
     let _ = write!(out, "</{tag}>");
     out
+}
+
+/// Text for the clipboard as it is, without a look of its own.
+pub fn plain_fragment(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    escape(text, &mut out);
+    out.replace('\n', "<br>\n")
+}
+
+/// Whether nothing is seen of a fragment: a comment, or a list's sign alone.
+pub fn shows_nothing(html: &str) -> bool {
+    let mut rest = html;
+    while let Some(at) = rest.find('<') {
+        if !rest[..at].trim().is_empty() {
+            return false;
+        }
+        rest = &rest[at..];
+        let end = if rest.starts_with("<!--") { "-->" } else { ">" };
+        if ["<img", "<hr", "<input", "<video", "<svg"].iter().any(|t| rest.get(..t.len()).is_some_and(|r| r.eq_ignore_ascii_case(t))) {
+            return false;
+        }
+        let Some(to) = rest.find(end) else { return true };
+        rest = &rest[to + end.len()..];
+    }
+    rest.trim().is_empty()
 }
 
 /// The fonts of code with `font` first, for a `style` attribute.
@@ -315,6 +340,17 @@ mod tests {
 
     fn source(text: &str, tokens: &[Token], numbers: bool) -> String {
         body(&source_page(text, &Source { title: "a<b", tokens, css: ".kw { color: red }\n", numbers, prose: false, tab: 4 })).to_string()
+    }
+
+    #[test]
+    fn a_fragment_that_shows_nothing() {
+        for html in ["", "<!-- a > b -->\n", "<ul>\n<li></li>\n</ul>", "<p"] {
+            assert!(shows_nothing(html), "{html}");
+        }
+        for html in ["a", "<p>a</p>", "<!-- a -->b", "<p><img src=\"a\"></p>", "<hr>", "<ł>a"] {
+            assert!(!shows_nothing(html), "{html}");
+        }
+        assert_eq!(plain_fragment("a <b>\nc"), "a &lt;b&gt;<br>\nc");
     }
 
     #[test]

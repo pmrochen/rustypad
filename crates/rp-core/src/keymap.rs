@@ -73,7 +73,6 @@ pub static COMMANDS: &[Command] = &[
     c("Redo", "Redo", Group::Edit, "secondary-y|secondary-shift-z"),
     c("Cut", "Cut", Group::Edit, "secondary-x"),
     c("Copy", "Copy", Group::Edit, "secondary-c"),
-    c("CopyAsHtml", "Copy as HTML", Group::Edit, ""),
     c("Paste", "Paste", Group::Edit, "secondary-v"),
     c("Delete", "Delete", Group::Edit, "delete"),
     c("InsertTimeDate", "Time/Date", Group::Edit, "f5"),
@@ -138,10 +137,9 @@ pub fn command(action: &str) -> Option<&'static Command> {
 }
 
 /// Commands that are not on macOS: printing is not ported yet (it works on Windows and Linux, and the
-/// PDF export with it), HTML is not put on the clipboard there yet (`rp_win::clipboard`), and windows
-/// have no menu of their own there. They have no keys, and the menus, the command palette and
+/// PDF export with it), and windows have no menu of their own there. They have no keys, and the menus, the command palette and
 /// Settings leave them out.
-pub const NOT_ON_MACOS: &[&str] = &["CopyAsHtml", "ExportPdf", "Print", "ShowWindowMenu"];
+pub const NOT_ON_MACOS: &[&str] = &["ExportPdf", "Print", "ShowWindowMenu"];
 
 /// Whether a command works on this platform (see `NOT_ON_MACOS`).
 pub fn available(action: &str) -> bool {

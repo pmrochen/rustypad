@@ -330,6 +330,7 @@ pub fn quit(cx: &mut App) {
     crate::single_instance::quitting();
     crate::settings::save_now(cx);
     rp_win::tray::hide();
+    rp_win::clipboard::hand_over();
     cx.quit();
 }
 
