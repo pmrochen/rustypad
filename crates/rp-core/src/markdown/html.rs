@@ -23,7 +23,7 @@ use std::ops::Range;
 use markdown::mdast::{AlignKind, Node};
 
 use super::{ALERT_KINDS, AlertTitle, Prepared, percent_decode, prepare};
-use crate::html::{CODE_FONTS, LINE, PANEL, Token, attribute, coloured, document, escape};
+use crate::html::{CODE_FONTS, LINE, PANEL, TABLE, Token, attribute, coloured, document, escape};
 
 /// Deeper than this, blocks and marks in one another become plain text: each level is a call.
 const MAX_DEPTH: usize = 100;
@@ -53,7 +53,6 @@ const FILTERED: [&str; 18] = [
 
 /// The looks of a fragment's elements, as the page's style sheet has them.
 mod look {
-    pub const TABLE: &str = "border-collapse:collapse";
     pub const QUOTE: &str = "margin:0 0 1em 0;padding:0 1em;color:#59636e";
     pub const TASK: &str = "list-style:none";
     pub const PICTURE: &str = "max-width:100%";
@@ -344,7 +343,7 @@ impl<'a> Writer<'a> {
                 if !self.fragment {
                     self.out.push_str("<div class=\"table\">");
                 }
-                self.open("table", look::TABLE);
+                self.out.push_str(if self.fragment { TABLE } else { "<table>" });
                 self.out.push('\n');
                 for (i, row) in t.children.iter().enumerate() {
                     let cell = if i == 0 { "th" } else { "td" };
@@ -362,7 +361,7 @@ impl<'a> Writer<'a> {
                         }
                         .to_string();
                         if self.fragment {
-                            let _ = write!(look, "{}border:1px solid {LINE};padding:4px 10px", if look.is_empty() { "" } else { ";" });
+                            let _ = write!(look, "{}border:1px solid {LINE}", if look.is_empty() { "" } else { ";" });
                             if i == 0 {
                                 let _ = write!(look, ";background-color:{PANEL}");
                             }
@@ -893,10 +892,7 @@ mod tests {
             "{code}"
         );
         let table = copied("|a|b|\n|--|-:|\n|1|2|");
-        assert!(
-            table.starts_with("<table style=\"border-collapse:collapse\">") && table.contains("text-align: right;border:1px solid"),
-            "{table}"
-        );
+        assert!(table.starts_with(TABLE) && table.contains("text-align: right;border:1px solid"), "{table}");
         let alert = copied("> [!TIP]\n> text");
         assert!(
             alert.contains("solid #1a7f37") && alert.contains("font-weight:600\">TIP</p>\n<p>text</p>") && !alert.contains("svg"),

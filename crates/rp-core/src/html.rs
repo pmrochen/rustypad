@@ -29,6 +29,10 @@ pub(crate) const TEXT: &str = "#1f2328";
 pub(crate) const PANEL: &str = "#f6f8fa";
 pub(crate) const LINE: &str = "#d1d9e0";
 
+/// A fragment's table. (Room around the words as an attribute: LibreOffice makes the columns too narrow
+/// for the words when it is in the cells' `style`.)
+pub(crate) const TABLE: &str = "<table cellspacing=\"0\" cellpadding=\"6\" style=\"border-collapse:collapse\">";
+
 /// A whole page around `body`. `css` follows the common look; `class` is the body's.
 pub fn document(title: &str, class: &str, css: &[&str], body: &str) -> String {
     let mut out = String::with_capacity(body.len() + PAGE.len() + 4096);
@@ -198,13 +202,13 @@ pub fn table_page(title: &str, rows: &[Vec<String>]) -> String {
 /// A table for the clipboard. `head`: its first row is one.
 pub fn table_fragment(rows: &[Vec<String>], head: bool) -> String {
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
-    let mut out = String::from("<table style=\"border-collapse:collapse\">\n");
+    let mut out = format!("{TABLE}\n");
     for (i, row) in rows.iter().enumerate() {
         let (cell, more) =
             if head && i == 0 { ("th", format!(";background-color:{PANEL};text-align:left")) } else { ("td", String::new()) };
         out.push_str("<tr>");
         for k in 0..columns {
-            let _ = write!(out, "<{cell} style=\"border:1px solid {LINE};padding:4px 8px;vertical-align:top{more}\">");
+            let _ = write!(out, "<{cell} style=\"border:1px solid {LINE};vertical-align:top{more}\">");
             for (n, line) in row.get(k).map_or("", |c| c).split('\n').enumerate() {
                 if n > 0 {
                     // (Excel would begin another cell)
