@@ -1,0 +1,12 @@
+/* a CSV table and a JSON tree: the width they need */
+body.data { max-width: none; padding: 1rem 1.5rem; font-size: 14px; }
+.data td, .data th { white-space: pre-wrap; max-width: 40em; vertical-align: top; text-align: start; }
+/* (the lines of a cell that stays in place are left behind, so the head draws its own) */
+.data thead th { position: sticky; top: 0; box-shadow: inset 0 1px var(--line), inset 0 -1px var(--line); }
+.tree details, .tree div { margin: 0; }
+.tree details > div, .tree details > details { margin-inline-start: 1.25em; }
+.tree div { padding-inline-start: 1.1em; }
+.tree summary { cursor: pointer; border-radius: 6px; }
+.tree summary:hover { background: var(--panel); }
+.tree div, .tree summary { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+.k { color: var(--soft); } .s { color: var(--tip); } .n { color: var(--link); } .b { color: var(--warning); } .o { color: var(--soft); opacity: .8; }

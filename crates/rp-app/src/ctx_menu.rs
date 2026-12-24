@@ -1786,6 +1786,10 @@ fn open_editor_menu_at(
         }
         items.push(Item::Separator);
     }
+    // the selection, or all of it, formatted for an email or a word processor
+    if rp_win::clipboard::AVAILABLE {
+        items.push(action(t!("Copy as HTML"), Some(L::FileCode), "CopyAsHtml", Box::new(crate::actions::CopyAsHtml), st.text));
+    }
     // the selection on the web, with the engine chosen in Settings
     let search = crate::i18n::tf("Search with {engine}", &[("engine", s.web_search.name())]);
     items.push(action(&search, Some(L::Globe), "SearchWeb", Box::new(crate::actions::SearchWeb), st.word));

@@ -426,8 +426,6 @@ pub struct DocState {
     /// The document can have a preview, and whether it is shown.
     pub preview: bool,
     pub preview_shown: bool,
-    /// It is Markdown, which can be exported to HTML.
-    pub markdown: bool,
     pub folds: bool,
     pub paste: bool,
     pub zoom: u16,
@@ -485,7 +483,6 @@ impl DocState {
         st.comment = lang.is_some_and(|l| !l.line_comment.is_empty() || !l.block_comment.0.is_empty());
         st.json = d.language == "json" || rope.chars().find(|c| !c.is_whitespace()).is_some_and(|c| c == '{' || c == '[');
         st.preview = d.preview_kind().is_some();
-        st.markdown = d.preview_kind() == Some(rp_core::language::PreviewKind::Markdown);
         st.preview_shown = d.shown_preview().is_some();
         st.folds = s.folding && !e.fold_candidates().is_empty();
         st
@@ -554,7 +551,7 @@ fn file_items(b: &Build, ws: &WeakEntity<Workspace>, st: &DocState) -> Vec<Item>
     if rp_win::print::AVAILABLE {
         formats.push(b.cmd_if(t!("PDF Document (*.pdf)"), L::FileText, a(ExportPdf), st.doc));
     }
-    formats.push(b.cmd_if(t!("HTML Document (*.html)"), L::FileCode, a(ExportHtml), st.markdown));
+    formats.push(b.cmd_if(t!("HTML Document (*.html)"), L::FileCode, a(ExportHtml), st.doc));
     items.push(list_sub_if(t!("Export"), L::Upload, formats, st.doc));
     if rp_win::print::AVAILABLE {
         items.push(b.cmd_if(t!("Print…"), L::Printer, a(Print), st.doc));
@@ -577,7 +574,7 @@ fn edit_items(b: &Build, st: &DocState) -> Vec<Item> {
     use gpui_kit::component::input as ed;
     let search = crate::i18n::tf("Search with {engine}", &[("engine", crate::settings::get(b.cx).web_search.name())]);
     let doc = st.doc;
-    vec![
+    let mut items = vec![
         // (gpui-component does not tell whether there is something to undo or redo)
         b.cmd_if(t!("Undo"), L::Undo2, a(ed::Undo), doc),
         b.cmd_if(t!("Redo"), L::Redo2, a(ed::Redo), doc),
@@ -638,7 +635,13 @@ fn edit_items(b: &Build, st: &DocState) -> Vec<Item> {
             ],
             st.json,
         ),
-    ]
+    ];
+    if rp_win::clipboard::AVAILABLE {
+        let after_copy =
+            1 + items.iter().position(|i| matches!(i, Item::Action { label, .. } if label.as_ref() == t!("Copy"))).unwrap_or(4);
+        items.insert(after_copy, b.cmd_if(t!("Copy as HTML"), L::FileCode, a(CopyAsHtml), st.text));
+    }
+    items
 }
 
 fn view_items(b: &Build, ws: &WeakEntity<Workspace>, st: &DocState) -> Vec<Item> {

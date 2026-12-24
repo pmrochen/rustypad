@@ -10,7 +10,12 @@
 //! made from somebody else's text must not run anything: the tags GitHub does not let through are
 //! shown as text, and the page's own policy forbids scripts, the ones in attributes and
 //! `javascript:` links too.
+//!
+//! The same document, or a part of it, for the clipboard ([`fragment`]) goes into an email or a word
+//! processor, which drops the style sheet and has no place for links inside the document: the looks
+//! are on the elements, in the light theme's colours, and only links to the web stay links.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::ops::Range;
@@ -18,6 +23,7 @@ use std::ops::Range;
 use markdown::mdast::{AlignKind, Node};
 
 use super::{ALERT_KINDS, AlertTitle, Prepared, percent_decode, prepare};
+use crate::html::{CODE_FONTS, LINE, PANEL, Token, attribute, coloured, document, escape};
 
 /// Deeper than this, blocks and marks in one another become plain text: each level is a call.
 const MAX_DEPTH: usize = 100;
@@ -45,11 +51,24 @@ const FILTERED: [&str; 18] = [
     "template",
 ];
 
-/// The look: the preview's sizes, GitHub's colours. The syntax colours follow it.
-const CSS: &str = include_str!("page.css");
+/// The looks of a fragment's elements, as the page's style sheet has them.
+mod look {
+    pub const TABLE: &str = "border-collapse:collapse";
+    pub const QUOTE: &str = "margin:0 0 1em 0;padding:0 1em;color:#59636e";
+    pub const TASK: &str = "list-style:none";
+    pub const PICTURE: &str = "max-width:100%";
+}
 
-/// A piece of code and the CSS class of its colour.
-pub type Token = (Range<usize>, String);
+/// The colour of an alert's bar and title in the light theme.
+fn alert_colour(kind: &str) -> &'static str {
+    match kind {
+        "tip" => "#1a7f37",
+        "important" => "#8250df",
+        "warning" => "#9a6700",
+        "caution" => "#d1242f",
+        _ => "#0969da",
+    }
+}
 
 /// What the app gives the page.
 pub struct Options<'a> {
@@ -57,7 +76,8 @@ pub struct Options<'a> {
     pub title: &'a str,
     /// The title and the icon (an SVG) of an alert of this kind (one of [`ALERT_KINDS`]).
     pub alert: &'a dyn Fn(&str) -> (String, String),
-    /// The coloured pieces of a block of code in this language, in order.
+    /// The coloured pieces of a block of code in this language, in order: classes for a page,
+    /// declarations for a fragment.
     pub code: &'a dyn Fn(&str, &str) -> Vec<Token>,
     /// A picture's content as a `data:` URL; `None` leaves the address as it is.
     pub picture: &'a dyn Fn(&str) -> Option<String>,
@@ -67,6 +87,18 @@ pub struct Options<'a> {
 
 /// The page for `source`, a Markdown document.
 pub fn page(source: &str, options: &Options) -> String {
+    let (title, body) = write(source, options, false);
+    let title = title.filter(|t| !t.is_empty()).unwrap_or_else(|| options.title.to_string());
+    document(&title, "", &[&(options.code_css)()], &body)
+}
+
+/// `source`, a Markdown document or a part of one, for the clipboard.
+pub fn fragment(source: &str, options: &Options) -> String {
+    write(source, options, true).1.trim_end().to_string()
+}
+
+/// The first first-level heading, and the document's blocks as HTML.
+fn write(source: &str, options: &Options, fragment: bool) -> (Option<String>, String) {
     let prepared = prepare(source);
     let tree = markdown::to_mdast(&prepared.text, &markdown::ParseOptions::gfm()).ok();
     let mut anchors: HashMap<usize, Vec<&str>> = HashMap::new();
@@ -76,6 +108,7 @@ pub fn page(source: &str, options: &Options) -> String {
     let mut w = Writer {
         prepared: &prepared,
         options,
+        fragment,
         links: HashMap::new(),
         anchors,
         ids: HashMap::new(),
@@ -89,21 +122,43 @@ pub fn page(source: &str, options: &Options) -> String {
             w.top(node);
         }
     }
-    let title = w.title.take().filter(|t| !t.is_empty()).unwrap_or_else(|| options.title.to_string());
-    let body = w.out;
-    let mut out = String::with_capacity(body.len() + CSS.len() + 2048);
-    out.push_str("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n");
-    // (no script runs, whatever the document's own HTML holds)
-    out.push_str("<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'none'; object-src 'none'; base-uri 'none'\">\n");
-    out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>");
-    escape(&title, &mut out);
-    let _ = write!(out, "</title>\n<style>\n{CSS}{}</style>\n</head>\n<body dir=\"auto\">\n{body}</body>\n</html>\n", (options.code_css)());
+    (w.title.take(), w.out)
+}
+
+/// The definitions of a document's reference links (`[name]: address`), as written. A part of the
+/// document needs them for its links (`[text][name]`) when they are elsewhere: put before it, they
+/// show nothing.
+pub fn definitions(source: &str) -> String {
+    fn collect(node: &Node, source: &str, depth: usize, out: &mut String) {
+        if let (Node::Definition(_), Some(p)) = (node, node.position()) {
+            // (one written over several lines in a quote has the quote's signs in it: left out)
+            if let Some(text) = source.get(p.start.offset..p.end.offset).filter(|t| !t.contains('\n')) {
+                out.push_str(text);
+                out.push('\n');
+            }
+        }
+        if depth < MAX_DEPTH {
+            node.children().into_iter().flatten().for_each(|c| collect(c, source, depth + 1, out));
+        }
+    }
+    let mut out = String::new();
+    // (most documents have none, and a large one takes a while to parse)
+    if source.contains("]:")
+        && let Ok(tree) = markdown::to_mdast(source, &markdown::ParseOptions::gfm())
+    {
+        collect(&tree, source, 0, &mut out);
+    }
+    if !out.is_empty() {
+        out.push('\n');
+    }
     out
 }
 
 struct Writer<'a> {
     prepared: &'a Prepared,
     options: &'a Options<'a>,
+    /// For the clipboard.
+    fragment: bool,
     /// Link reference definitions: the first of each name counts.
     links: HashMap<String, (String, Option<String>)>,
     /// The places links can point to, by where they are in the text.
@@ -154,6 +209,19 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// An element's opening tag; a fragment's has its look.
+    fn open(&mut self, tag: &str, look: &str) {
+        let _ = write!(self.out, "<{tag}");
+        self.look(look);
+        self.out.push('>');
+    }
+
+    fn look(&mut self, look: &str) {
+        if self.fragment {
+            attribute("style", look, &mut self.out);
+        }
+    }
+
     fn id(&self, node: &Node) -> Option<&'a str> {
         self.ids.get(&start(node)?).copied()
     }
@@ -164,7 +232,15 @@ impl<'a> Writer<'a> {
             && let Some((kind, own, first)) = self.alert(&q.children)
         {
             let (title, icon) = (self.options.alert)(kind);
-            let _ = write!(self.out, "<div class=\"alert {kind}\">\n<p class=\"alert-title\">{icon}");
+            if self.fragment {
+                // (no icon: few programs take an SVG)
+                let colour = alert_colour(kind);
+                self.open("blockquote", &format!("margin:0 0 1em 0;padding:4px 1em;border-left:4px solid {colour}"));
+                self.out.push('\n');
+                self.open("p", &format!("color:{colour};font-weight:600"));
+            } else {
+                let _ = write!(self.out, "<div class=\"alert {kind}\">\n<p class=\"alert-title\">{icon}");
+            }
             let title = own.and_then(|t| t.title.clone()).unwrap_or(title);
             escape(&title, &mut self.out);
             self.out.push_str("</p>\n");
@@ -178,7 +254,7 @@ impl<'a> Writer<'a> {
                 }
                 self.blocks(&q.children[1..], 1);
             }
-            self.out.push_str("</div>\n");
+            self.out.push_str(if self.fragment { "</blockquote>\n" } else { "</div>\n" });
             return;
         }
         self.block(node, 0);
@@ -234,7 +310,8 @@ impl<'a> Writer<'a> {
                 let _ = writeln!(self.out, "</h{}>", h.depth);
             }
             Node::Blockquote(q) => {
-                self.out.push_str("<blockquote>\n");
+                self.open("blockquote", &format!("{};border-left:4px solid {LINE}", look::QUOTE));
+                self.out.push('\n');
                 self.blocks(&q.children, depth);
                 self.out.push_str("</blockquote>\n");
             }
@@ -253,26 +330,22 @@ impl<'a> Writer<'a> {
                 let _ = writeln!(self.out, "</{tag}>");
             }
             Node::Code(c) => {
-                self.out.push_str("<pre><code>");
+                self.open(
+                    "pre",
+                    &format!("font-family:{CODE_FONTS};font-size:10pt;padding:12px;background-color:{PANEL};white-space:pre-wrap"),
+                );
+                self.out.push_str("<code>");
                 let lang = c.lang.as_deref().unwrap_or_default();
                 let tokens = if lang.is_empty() { Vec::new() } else { (self.options.code)(lang, &c.value) };
-                let mut at = 0;
-                for (r, class) in tokens {
-                    if r.start < at {
-                        continue;
-                    }
-                    let (Some(before), Some(text)) = (c.value.get(at..r.start), c.value.get(r.clone())) else { continue };
-                    escape(before, &mut self.out);
-                    let _ = write!(self.out, "<span class=\"{class}\">");
-                    escape(text, &mut self.out);
-                    self.out.push_str("</span>");
-                    at = r.end;
-                }
-                escape(&c.value[at..], &mut self.out);
+                coloured(&c.value, 0..c.value.len(), &tokens, if self.fragment { "style" } else { "class" }, &mut self.out);
                 self.out.push_str("</code></pre>\n");
             }
             Node::Table(t) => {
-                self.out.push_str("<div class=\"table\"><table>\n");
+                if !self.fragment {
+                    self.out.push_str("<div class=\"table\">");
+                }
+                self.open("table", look::TABLE);
+                self.out.push('\n');
                 for (i, row) in t.children.iter().enumerate() {
                     let cell = if i == 0 { "th" } else { "td" };
                     self.out.push_str(match i {
@@ -281,13 +354,24 @@ impl<'a> Writer<'a> {
                         _ => "<tr>",
                     });
                     for (k, c) in row.children().into_iter().flatten().enumerate() {
-                        let align = match t.align.get(k) {
-                            Some(AlignKind::Left) => " style=\"text-align: left\"",
-                            Some(AlignKind::Center) => " style=\"text-align: center\"",
-                            Some(AlignKind::Right) => " style=\"text-align: right\"",
+                        let mut look = match t.align.get(k) {
+                            Some(AlignKind::Left) => "text-align: left",
+                            Some(AlignKind::Center) => "text-align: center",
+                            Some(AlignKind::Right) => "text-align: right",
                             _ => "",
-                        };
-                        let _ = write!(self.out, "<{cell}{align}>");
+                        }
+                        .to_string();
+                        if self.fragment {
+                            let _ = write!(look, "{}border:1px solid {LINE};padding:4px 10px", if look.is_empty() { "" } else { ";" });
+                            if i == 0 {
+                                let _ = write!(look, ";background-color:{PANEL}");
+                            }
+                        }
+                        let _ = write!(self.out, "<{cell}");
+                        if !look.is_empty() {
+                            attribute("style", &look, &mut self.out);
+                        }
+                        self.out.push('>');
                         self.inlines(c.children().map_or(&[], Vec::as_slice), depth);
                         let _ = write!(self.out, "</{cell}>");
                     }
@@ -296,7 +380,8 @@ impl<'a> Writer<'a> {
                         self.out.push_str("</thead>\n");
                     }
                 }
-                self.out.push_str(if t.children.len() > 1 { "</tbody>\n</table></div>\n" } else { "</table></div>\n" });
+                self.out.push_str(if t.children.len() > 1 { "</tbody>\n</table>" } else { "</table>" });
+                self.out.push_str(if self.fragment { "\n" } else { "</div>\n" });
             }
             Node::ThematicBreak(_) => self.out.push_str("<hr>\n"),
             Node::Html(h) => {
@@ -312,11 +397,24 @@ impl<'a> Writer<'a> {
 
     fn item(&mut self, node: &Node, loose: bool, depth: usize) {
         let Node::ListItem(item) = node else { return };
-        self.out.push_str(if item.checked.is_some() { "<li class=\"task\"" } else { "<li" });
+        self.out.push_str("<li");
+        if item.checked.is_some() {
+            if self.fragment {
+                self.look(look::TASK);
+            } else {
+                self.out.push_str(" class=\"task\"");
+            }
+        }
         self.id_attribute(node);
         self.out.push('>');
         if let Some(checked) = item.checked {
-            self.out.push_str(if checked { "<input type=\"checkbox\" disabled checked> " } else { "<input type=\"checkbox\" disabled> " });
+            // (a text has no place for a check box: its letter)
+            self.out.push_str(match (self.fragment, checked) {
+                (false, true) => "<input type=\"checkbox\" disabled checked> ",
+                (false, false) => "<input type=\"checkbox\" disabled> ",
+                (true, true) => "☑ ",
+                (true, false) => "☐ ",
+            });
         }
         for (i, c) in item.children.iter().enumerate() {
             match c {
@@ -360,7 +458,7 @@ impl<'a> Writer<'a> {
             Node::Strong(s) => within(self, "strong", &s.children),
             Node::Delete(d) => within(self, "del", &d.children),
             Node::InlineCode(c) => {
-                self.out.push_str("<code>");
+                self.open("code", &format!("font-family:{CODE_FONTS};background-color:{PANEL}"));
                 escape(&c.value, &mut self.out);
                 self.out.push_str("</code>");
             }
@@ -371,6 +469,14 @@ impl<'a> Writer<'a> {
             }
             Node::Link(l) => {
                 // a footnote's number: raised by the page rather than by its letters
+                if self.fragment && self.ids.contains_key(&start(node).unwrap_or(usize::MAX)) && l.url.starts_with("#fn-") {
+                    let _ = write!(self.out, "<sup>{}</sup>", &l.url[4..]);
+                    return;
+                }
+                // (the way back from a footnote leads nowhere outside the page)
+                if self.fragment && l.url.starts_with("#fnref-") {
+                    return;
+                }
                 if let (Some(id), Some(n)) = (self.id(node), l.url.strip_prefix("#fn-")) {
                     let _ = write!(self.out, "<sup><a href=\"#fn-{n}\" id=\"{id}\">{n}</a></sup>");
                     return;
@@ -392,6 +498,10 @@ impl<'a> Writer<'a> {
     }
 
     fn link(&mut self, url: &str, title: Option<&str>, children: &[Node], depth: usize) {
+        if self.fragment && !on_the_web(url) {
+            self.inlines(children, depth);
+            return;
+        }
         self.out.push_str("<a");
         if !scripted(url) {
             let url = self.target(url);
@@ -421,11 +531,12 @@ impl<'a> Writer<'a> {
         if let Some(t) = title {
             attribute("title", t, &mut self.out);
         }
+        self.look(look::PICTURE);
         self.out.push('>');
     }
 
     fn id_attribute(&mut self, node: &Node) {
-        if let Some(id) = self.id(node) {
+        if let Some(id) = self.id(node).filter(|_| !self.fragment) {
             attribute("id", id, &mut self.out);
         }
     }
@@ -451,7 +562,11 @@ impl<'a> Writer<'a> {
                 rest = &rest[1..];
             } else if ["img", "source"].iter().any(|t| t.eq_ignore_ascii_case(name)) {
                 let end = tag_end(rest);
-                out.push_str(&self.picture_tag(&rest[..end]));
+                out.push_str(&self.picture_tag(&self.harmless(&rest[..end])));
+                rest = &rest[end..];
+            } else if self.fragment && !name.is_empty() {
+                let end = tag_end(rest);
+                out.push_str(&self.harmless(&rest[..end]));
                 rest = &rest[end..];
             } else {
                 // (a comment may hold what looks like a tag; it is changed too, and nobody sees it)
@@ -461,6 +576,28 @@ impl<'a> Writer<'a> {
         }
         out.push_str(rest);
         out
+    }
+
+    /// A tag for a fragment without what runs a script. (A page's own policy forbids it; where a
+    /// fragment goes, only that program's care does.)
+    fn harmless<'t>(&self, tag: &'t str) -> Cow<'t, str> {
+        if !self.fragment {
+            return tag.into();
+        }
+        let mut out = String::new();
+        let mut done = 0;
+        for (name, value) in attributes(tag) {
+            if name.get(..2).is_some_and(|p| p.eq_ignore_ascii_case("on")) || scripted(&unescape(&tag[value.clone()])) {
+                // (from the name to the end of the value, its quote included)
+                out.push_str(&tag[done..name.as_ptr() as usize - tag.as_ptr() as usize]);
+                done = value.end + usize::from(tag[..value.start].ends_with(['"', '\'']) && value.end < tag.len());
+            }
+        }
+        if done == 0 {
+            return tag.into();
+        }
+        out.push_str(&tag[done..]);
+        out.into()
     }
 
     /// An `<img>` or `<source>` tag with its pictures' content in place of their addresses.
@@ -535,22 +672,12 @@ fn scripted(url: &str) -> bool {
     url.contains(':') && ["javascript", "vbscript", "data"].iter().any(|s| s.eq_ignore_ascii_case(&scheme))
 }
 
-fn escape(s: &str, out: &mut String) {
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            c => out.push(c),
-        }
-    }
-}
-
-fn attribute(name: &str, value: &str, out: &mut String) {
-    let _ = write!(out, " {name}=\"");
-    escape(value, out);
-    out.push('"');
+/// Whether an address means the same outside the document's folder: a web page, a mail address.
+fn on_the_web(url: &str) -> bool {
+    url.starts_with("//")
+        || url.split_once(':').is_some_and(|(scheme, _)| {
+            scheme.len() > 1 && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) && !scripted(url)
+        }) && !url.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("file:"))
 }
 
 /// The entities an address is written with in HTML.
@@ -742,6 +869,70 @@ mod tests {
         assert_eq!(body("<div><IMG SRC=a.png></div>"), "<div><IMG SRC=\"data:a\"></div>\n");
         assert_eq!(body("<div><source srcset=\"a.png 1x, b.gif 2x\"></div>"), "<div><source srcset=\"data:a 1x, b.gif 2x\"></div>\n");
         assert_eq!(body("<div>\n<img src=\"a.png"), "<div>\n<img src=\"data:a\n");
+    }
+
+    fn copied(md: &str) -> String {
+        fragment(
+            md,
+            &Options {
+                title: "",
+                alert: &|kind| (kind.to_uppercase(), "<svg></svg>".into()),
+                code: &|_, _| vec![(0..2, "color: red".into())],
+                picture: &|url| url.ends_with(".png").then(|| format!("data:{}", url.trim_end_matches(".png"))),
+                code_css: &|| unreachable!("no style sheet"),
+            },
+        )
+    }
+
+    #[test]
+    fn a_fragment_has_its_looks_on_the_elements() {
+        assert_eq!(copied("# T\n\na *b*"), "<h1>T</h1>\n<p>a <em>b</em></p>");
+        let code = copied("```rs\nfn x\n```");
+        assert!(
+            code.starts_with("<pre style=\"font-family:") && code.ends_with("<code><span style=\"color: red\">fn</span> x</code></pre>"),
+            "{code}"
+        );
+        let table = copied("|a|b|\n|--|-:|\n|1|2|");
+        assert!(
+            table.starts_with("<table style=\"border-collapse:collapse\">") && table.contains("text-align: right;border:1px solid"),
+            "{table}"
+        );
+        let alert = copied("> [!TIP]\n> text");
+        assert!(
+            alert.contains("solid #1a7f37") && alert.contains("font-weight:600\">TIP</p>\n<p>text</p>") && !alert.contains("svg"),
+            "{alert}"
+        );
+        assert_eq!(copied("- [x] a").matches("☑ a").count(), 1);
+        for md in ["# T", "> [!TIP]\n> text", "- [x] a", "|a|\n|-|", "a[^1]\n\n[^1]: b"] {
+            let f = copied(md);
+            assert!(!f.contains("class=") && !f.contains(" id=") && !f.contains("href=\"#"), "{f}");
+        }
+    }
+
+    #[test]
+    fn a_fragment_keeps_links_to_the_web_only() {
+        assert_eq!(
+            copied("[a](https://e/) [b](x.md) [c](#d) [e](mailto:x@y) [f](javascript:g) [h](file:///i)"),
+            "<p><a href=\"https://e/\">a</a> b c <a href=\"mailto:x@y\">e</a> f h</p>"
+        );
+        let notes = copied("a[^n]\n\n[^n]: note");
+        assert!(notes.contains("a<sup>1</sup>") && notes.contains("<li>note") && !notes.contains('↩'), "{notes}");
+    }
+
+    #[test]
+    fn a_fragment_runs_nothing() {
+        assert_eq!(copied("<p align=\"center\" onclick=\"a('>')\" title=x>b</p>"), "<p align=\"center\"  title=x>b</p>");
+        assert_eq!(copied("<a ONMOUSEOVER=x href=' java\nscript:y'>b</a>"), "<p><a  >b</a></p>");
+        assert_eq!(copied("<div><img onerror=x src=\"a.png\"></div>"), "<div><img  src=\"data:a\"></div>");
+        assert_eq!(copied("<script>x</script>"), "&lt;script>x&lt;/script>");
+    }
+
+    #[test]
+    fn a_part_of_a_document_finds_its_links() {
+        let doc = "# T\n\n[a][b] and [c]\n\n[b]: https://e/\n[c]: https://f/ \"G\"\n";
+        assert_eq!(definitions(doc), "[b]: https://e/\n[c]: https://f/ \"G\"\n\n");
+        assert_eq!(definitions("a [b] c"), "");
+        assert_eq!(copied(&format!("{}[a][b]", definitions(doc))), "<p><a href=\"https://e/\">a</a></p>");
     }
 
     #[test]
