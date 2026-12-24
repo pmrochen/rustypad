@@ -43,6 +43,7 @@ use rp_win::print::{Capabilities, Job, Printer};
 
 use crate::ctx_menu::{self, ContextMenu, Item};
 use crate::document::Document;
+use crate::print_pages::{self, Names, Type, measure, page_label};
 use crate::print_preview::{self, Built, Content, Measured};
 use crate::t;
 use crate::tasks::{self, Progress};
@@ -72,16 +73,11 @@ pub struct PrintDialog {
     text: Arc<str>,
     selection: Option<(std::ops::Range<usize>, usize)>,
     cursor: usize,
-    title: String,
-    path: String,
-    date: String,
-    /// The fonts of the pages, the editor's first (`rich::faces`).
-    faces: Vec<layout::Face>,
-    font_size_mm: f32,
+    names: Names,
+    /// The fonts of the pages.
+    typ: Type,
     tab_size: usize,
     measure: Measure,
-    line_height: f32,
-    ascent: f32,
 
     prefs: PrintPrefs,
     printers: Option<Vec<Printer>>,
@@ -193,20 +189,6 @@ fn begin(title: String, cx: &mut App) -> Progress {
     tasks::begin(title, t!("Preparing the pages…"), page_label, cx)
 }
 
-/// "Page 3 of 10" in the UI's language.
-fn page_label(n: usize, count: usize) -> String {
-    crate::i18n::tf("Page {page} of {count}", &[("page", &n.to_string()), ("count", &count.to_string())])
-}
-
-/// Measures the editor's font (the first of `faces`), on any thread.
-fn measure(ts: Arc<TextSystem>, faces: &[layout::Face]) -> Measure {
-    let mut groups = Measured::new(ts.clone(), &faces[..1]);
-    let id = ts.resolve_font(&print_preview::gpui_font(&faces[0]));
-    let ts = WindowTextSystem::new(ts);
-    Measure::new(move |c| f32::from(ts.layout_width(id, px(100.), c)) / 100.)
-        .with_groups(move |text| layout::rich::Shaper::advances(&mut groups, 0, text))
-}
-
 fn no_pages() -> layout::Layout {
     layout::Layout {
         page_mm: (210., 297.),
@@ -251,21 +233,8 @@ impl PrintDialog {
         };
         let selection = (!sel.is_empty() && sel.end <= text.len() && text.is_char_boundary(sel.start) && text.is_char_boundary(sel.end))
             .then(|| (sel.clone(), text[..sel.start].matches('\n').count() + 1));
-        // the editor's font, measured by the same text system that draws the preview
-        let font = theme::editor_font(window, &s.font_family);
-        let ts = window.text_system().clone();
-        let f = Font { family: font.clone().into(), weight: FontWeight(s.font_weight as f32), ..gpui_kit::font(font.clone()) };
-        let id = ts.resolve_font(&f);
-        let reference = px(100.);
-        let ascent = f32::from(ts.ascent(id, reference)) / 100.;
-        let descent = f32::from(ts.descent(id, reference)).abs() / 100.;
-        let faces = layout::rich::faces(&font, s.font_weight, &print_preview::ui_family(cx));
-        let measure = measure(cx.text_system().clone(), &faces);
-        // the editor's line spacing (Settings › Editor, in ems of the font) unless the font's own lines
-        // are taller; the extra room is shared above and below the text
-        let line_height = (ascent + descent).max(s.line_spacing);
-        // the editor's size in points (its pixels are 1/96 inch)
-        let font_size_mm = s.font_size * 0.75 * layout::MM_PER_PT;
+        let typ = Type::new(&s, cx.text_system());
+        let measure = measure(cx.text_system().clone(), &typ.faces);
 
         let pages_input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("e.g. 2-4, 6-9")));
         let margin_inputs = prefs.custom_margins_mm.map(|v| cx.new(|cx| InputState::new(window, cx).default_value(fmt_mm(v))));
@@ -286,7 +255,6 @@ impl PrintDialog {
                 }
             }));
         }
-        let date = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
         let mut this = Self {
             ws,
             focus: cx.focus_handle(),
@@ -295,15 +263,10 @@ impl PrintDialog {
             text,
             selection,
             cursor,
-            title,
-            path: path.unwrap_or_default(),
-            date,
-            faces,
-            font_size_mm,
-            tab_size: tab_size.max(1) as usize,
+            names: Names::new(title, path.unwrap_or_default()),
+            typ,
+            tab_size: tab_size as usize,
             measure,
-            line_height,
-            ascent: ascent + (line_height - (ascent + descent)) / 2.,
             prefs,
             printers: None,
             caps: None,
@@ -444,15 +407,7 @@ impl PrintDialog {
     }
 
     fn paper(&self) -> Paper {
-        let papers = self.papers();
-        let regional = layout::regional_paper(&crate::i18n::system_locale());
-        papers
-            .iter()
-            .find(|p| p.id == self.prefs.paper)
-            .or_else(|| papers.iter().find(|p| p.id == regional))
-            .or_else(|| papers.first())
-            .cloned()
-            .unwrap_or_else(|| layout::standard_papers().remove(0))
+        print_pages::paper(&self.papers(), self.prefs.paper)
     }
 
     // ------------------------------------------------------------ the pages
@@ -472,26 +427,7 @@ impl PrintDialog {
             return;
         }
         let paper = self.paper();
-        let sheet_mm = if self.prefs.landscape { (paper.height_mm, paper.width_mm) } else { (paper.width_mm, paper.height_mm) };
-        let p = &self.prefs;
-        self.setup = Setup {
-            sheet_mm,
-            margins_mm: match p.margins {
-                Margins::Default => layout::DEFAULT_MARGINS_MM,
-                Margins::None => [0.; 4],
-                Margins::Minimum => self.min_margins.unwrap_or(layout::MINIMUM_MARGINS_MM),
-                Margins::Custom => p.custom_margins_mm,
-            },
-            font_size_mm: self.font_size_mm,
-            line_height: self.line_height,
-            ascent: self.ascent,
-            fit_width: p.fit_width,
-            scale: p.scale as f32 / 100.,
-            per_sheet: p.per_sheet,
-            headers: p.headers,
-            line_numbers: p.line_numbers,
-            tab_size: self.tab_size,
-        };
+        self.setup = self.typ.setup(&self.prefs, &paper, self.min_margins, self.tab_size);
         self.pages_task = None;
         if self.shows_preview() {
             self.lay_out_preview(cx);
@@ -502,7 +438,7 @@ impl PrintDialog {
             if self.exporting {
                 // (nobody waits for these pages: the user types on)
                 self.layout.pages.clear();
-                let (text, setup, faces, ts) = (self.text.clone(), self.setup.clone(), self.faces.clone(), cx.text_system().clone());
+                let (text, setup, faces, ts) = (self.text.clone(), self.setup.clone(), self.typ.faces.clone(), cx.text_system().clone());
                 self.lay_out_later(
                     move || layout::layout(Source { text: &text[range], first_line, cursor }, &setup, &mut measure(ts, &faces)),
                     cx,
@@ -558,7 +494,7 @@ impl PrintDialog {
             return;
         };
         let Ok(built) = built else { return };
-        let (setup, faces, ts) = (self.setup.clone(), self.faces.clone(), cx.text_system().clone());
+        let (setup, faces, ts) = (self.setup.clone(), self.typ.faces.clone(), cx.text_system().clone());
         let work = move || layout::rich::layout(&built.doc, built.cursor.unwrap_or(0), &setup, &mut Measured::new(ts, &faces));
         if !content.large() {
             self.layout = work();
@@ -617,8 +553,7 @@ impl PrintDialog {
     /// What is drawn on a sheet.
     fn sheet_items(&mut self, ix: usize) -> Vec<layout::Item> {
         let Some(on) = self.sheets.get(ix).cloned() else { return Vec::new() };
-        let f = layout::Furniture { title: &self.title, date: &self.date, path: &self.path, page_label: &page_label };
-        layout::sheet(&self.layout, &self.setup, &on, &f, &mut self.measure)
+        layout::sheet(&self.layout, &self.setup, &on, &self.names.furniture(), &mut self.measure)
     }
 
     /// How many sheets the job takes (both sides of a sheet are used when printing two-sided).
@@ -642,13 +577,13 @@ impl PrintDialog {
     fn job(&self, devmode: Option<Vec<u8>>) -> Job {
         Job {
             printer: self.prefs.printer.clone(),
-            title: self.title.clone(),
+            title: self.names.title.clone(),
             paper: self.paper().id,
             landscape: self.prefs.landscape,
             copies: self.copies.max(1),
             color: self.prefs.color,
             duplex: self.prefs.duplex,
-            fonts: self.faces.clone(),
+            fonts: self.typ.faces.clone(),
             sheet_mm: self.setup.sheet_mm,
             devmode,
             output: None,
@@ -700,20 +635,17 @@ impl PrintDialog {
 
     /// Asks for the file to write: named after the document, in its folder (else in Documents).
     fn ask_file(&self, ext: &str, cx: &mut Context<Self>) -> oneshot::Receiver<anyhow::Result<Option<std::path::PathBuf>>> {
-        crate::export::ask_file(&self.title, Some(std::path::Path::new(&self.path)), ext, cx)
+        crate::export::ask_file(&self.names.title, Some(std::path::Path::new(&self.names.path)), ext, cx)
     }
 
     /// Prints the selected sheets in the background. It takes the pages: the dialog is closing.
     fn start(&mut self, job: Job, progress: Progress, cx: &mut Context<Self>) -> Task<anyhow::Result<bool>> {
         let (pages, sheets) = (std::mem::replace(&mut self.layout, no_pages()), std::mem::take(&mut self.sheets));
-        let (setup, faces, ts) = (self.setup.clone(), self.faces.clone(), cx.text_system().clone());
-        let (title, date, path) = (self.title.clone(), self.date.clone(), self.path.clone());
+        let (setup, faces, ts) = (self.setup.clone(), self.typ.faces.clone(), cx.text_system().clone());
+        let names = self.names.clone();
         cx.background_spawn(async move {
             let started = std::time::Instant::now();
-            let f = layout::Furniture { title: &title, date: &date, path: &path, page_label: &page_label };
-            let mut m = measure(ts, &faces);
-            let sheets: Vec<Vec<layout::Item>> =
-                sheets.iter().take_while(|_| !progress.cancelled()).map(|on| layout::sheet(&pages, &setup, on, &f, &mut m)).collect();
+            let sheets = print_pages::draw(&pages, &sheets, &setup, &names, &mut measure(ts, &faces), &|| progress.cancelled());
             if progress.cancelled() {
                 return Ok(false);
             }
@@ -732,7 +664,7 @@ impl PrintDialog {
 
     /// Prints the selected sheets, remembers the choices and closes the dialog.
     fn send(&mut self, job: Job, window: &mut Window, cx: &mut Context<Self>) {
-        let progress = begin(crate::i18n::tf("Printing {file}", &[("file", &self.title)]), cx);
+        let progress = begin(crate::i18n::tf("Printing {file}", &[("file", &self.names.title)]), cx);
         let printing = self.start(job, progress, cx);
         let prefs = self.prefs.clone();
         crate::settings::update_quiet(cx, |s| s.print = prefs);
@@ -1162,7 +1094,7 @@ impl PrintDialog {
         let at = |r: &layout::Rect| div().absolute().left(px(r.x * scale)).top(px(r.y * scale)).w(px(r.w * scale)).h(px(r.h * scale));
         Some(match item {
             layout::Item::Text(t) => {
-                let face = &self.faces[t.font];
+                let face = &self.typ.faces[t.font];
                 div()
                     .absolute()
                     .left(px(t.x * scale))

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Starts a rustypad binary on a virtual X display with a file, waits for its window, takes a
 # screenshot and quits it. Catches what unit tests do not: a crash or a hang at start-up (fonts,
-# graphics, the window). Needs Xvfb, xdotool and ImageMagick (and Mesa's software Vulkan where the
-# machine has no GPU).
+# graphics, the window). Before that, exports a PDF from the command line without a display. Needs
+# Xvfb, xdotool and ImageMagick (and Mesa's software Vulkan where the machine has no GPU).
 #
 #   scripts/smoke_linux.sh target/release/rustypad [screenshot.png]
 set -euo pipefail
@@ -10,6 +10,10 @@ bin=$1
 shot=${2:-smoke.png}
 work=$(mktemp -d)
 trap 'kill "${app:-}" "${xvfb:-}" 2>/dev/null || true; rm -rf "$work"' EXIT
+
+printf '# Smoke test\n' >"$work/smoke.md"
+env -u DISPLAY -u WAYLAND_DISPLAY RUSTYPAD_CONFIG_DIR="$work/cfg" "$bin" --export pdf "$work/smoke.md"
+[ "$(head -c 4 "$work/smoke.pdf")" = "%PDF" ]
 
 display=:${SMOKE_DISPLAY:-97}
 Xvfb "$display" -screen 0 1280x800x24 &>"$work/xvfb.log" &

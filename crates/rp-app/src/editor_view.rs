@@ -39,7 +39,7 @@ pub fn render(
                     .appearance(false)
                     .bordered(false)
                     .h_full()
-                    .font_family(SharedString::from(crate::theme::editor_font(window, &s.font_family)))
+                    .font_family(SharedString::from(crate::theme::editor_font(window.text_system(), &s.font_family)))
                     .text_size(font_size)
                     // Line spacing (Settings › Editor): refines over gpui-component's fixed 1.5 rows,
                     // and the gutter, the caret and scrolling follow the row height it lays out with

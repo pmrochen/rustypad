@@ -73,6 +73,8 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
   is selected, already formatted into an email, a word processor or a spreadsheet. Markdown comes out
   with its headings, tables and links, code with its syntax colours, CSV as a table. A plain text editor
   gets the text as you wrote it.
+- **Export from a script**: `rustypad --export pdf notes.md` makes the same PDF and HTML files without
+  opening a window ([Command line](#exporting-from-a-script)).
 - **Fully customisable keyboard shortcuts** (Settings › Actions).
 - **Screen-reader ready**: every part of the window is exposed to UI Automation. This covers the
   tabs, menus, toolbar, editor, find bar, command palette, status bar, dialogs, the Print dialog and
@@ -136,6 +138,7 @@ Your settings, tabs and unsaved text are in `~/.config/rustypad` and `~/.local/s
 ```text
 rustypad [--new-window] [--line N] [--column N] [--encoding LABEL] [FILE[:LINE[:COL]]]...
 rustypad --settings
+rustypad --export pdf|html [--output FILE|FOLDER] [--force] [--encoding LABEL] FILE...
 ```
 
 A running rustypad receives the files of a later launch, so `rustypad file.rs:40` from rustyfiles
@@ -144,6 +147,36 @@ A running rustypad receives the files of a later launch, so `rustypad file.rs:40
 The other way round, Open containing folder shows the file in rustyfiles when it is installed, on
 Windows and on Linux (there an AppImage of rustyfiles has to be in the applications menu), else in the
 system's file manager.
+
+### Exporting from a script
+
+`--export` makes the same PDF or HTML files as File › Export, without opening a window, and ends:
+
+```bash
+rustypad --export pdf notes.md                       # writes notes.pdf beside it
+rustypad --export html *.md data.json -o site/       # each file as a page in the folder site
+rustypad --export pdf report.md -o out.pdf --force   # replaces an out.pdf that is there
+```
+
+- A Markdown, CSV, TSV or JSON document is exported as its preview shows it, anything else as text or
+  code. A PDF has the paper size, margins and other options you last chose in the export's dialog, and
+  the editor's font.
+- An existing file stays unless you add `--force`, and the document itself is never replaced. The
+  folder for `--output` is made if it is missing (end its name with a slash then).
+- Each file written is printed as a line, problems go to the error output. The exit code is 0 when all
+  files were exported, 1 when some were not, 2 when the options are wrong.
+- It works while rustypad is open, and on Linux also without a desktop, for example on a server.
+- On Windows the program is `%LOCALAPPDATA%\rustypad\current\rustypad.exe`. A batch file waits for it.
+  PowerShell does so, and sets `$LASTEXITCODE`, only when the output goes on to another command:
+
+  ```powershell
+  $rustypad = "$env:LOCALAPPDATA\rustypad\current\rustypad.exe"
+  & $rustypad --export pdf *.md | Out-Host
+  if ($LASTEXITCODE) { "Something was not exported" }
+  ```
+
+  The printed names are in UTF-8: set `[Console]::OutputEncoding = [Text.Encoding]::UTF8` before you
+  read names with other letters than English ones into a variable.
 
 ## Building
 

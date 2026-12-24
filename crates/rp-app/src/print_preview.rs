@@ -10,7 +10,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
@@ -58,14 +58,24 @@ impl Content {
     /// `whole`: for an export, which leaves nothing out that the preview hides or cuts.
     pub fn new(doc: &Document, kind: PreviewKind, text: Arc<str>, accent: Hsla, whole: bool, cx: &App) -> Self {
         Self {
-            kind,
-            text,
-            dir: doc.path.as_deref().and_then(|p| p.parent()).map(PathBuf::from),
             doc_id: doc.id,
             toggled: (!whole).then(|| if kind == PreviewKind::Json { preview::toggled(cx) } else { HashSet::new() }),
-            palette: Palette::light(accent),
             svg: cx.svg_renderer(),
-            assets: cx.asset_source().clone(),
+            ..Self::whole(kind, text, doc.path.as_deref(), accent, cx.asset_source().clone())
+        }
+    }
+
+    /// The whole content of a text (from the file `path`), without a document or an app.
+    pub fn whole(kind: PreviewKind, text: Arc<str>, path: Option<&Path>, accent: Hsla, assets: Arc<dyn AssetSource>) -> Self {
+        Self {
+            kind,
+            text,
+            dir: path.and_then(Path::parent).map(PathBuf::from),
+            doc_id: 0,
+            toggled: None,
+            palette: Palette::light(accent),
+            svg: SvgRenderer::new(assets.clone()),
+            assets,
         }
     }
 
@@ -516,12 +526,11 @@ fn code(lang: &str, text: &str) -> Vec<Span> {
 /// The family printed for the preview's text: the UI's, by the name the text system found it under
 /// (on Linux ".SystemUIFont" stands for one). On Windows Segoe UI rather than its variable version,
 /// which GDI cannot print at every weight.
-pub fn ui_family(cx: &App) -> String {
+pub fn ui_family(ts: &TextSystem) -> String {
     let name = crate::workspace::ui_font();
     if cfg!(windows) {
         return "Segoe UI".into();
     }
-    let ts = cx.text_system();
     let id = ts.resolve_font(&font(name));
     ts.get_font_for_id(id).map_or_else(|| "sans-serif".into(), |f| f.family.to_string())
 }

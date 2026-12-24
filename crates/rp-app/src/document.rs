@@ -151,6 +151,17 @@ pub fn read_file(path: &Path, forced: Option<TextEncoding>) -> Result<Loaded, St
     Ok(Loaded { text: d.text, encoding: d.encoding, eol: d.eol, lossy: d.lossy, stamp: rp_core::session::file_stamp(path) })
 }
 
+/// A text's indentation (whether with tabs, and how many columns): its own (Detect indentation) or the
+/// settings'.
+pub fn indentation(text: &str, s: &rp_core::settings::Settings) -> (bool, u8) {
+    match rp_core::indent::detect(text).filter(|_| s.detect_indentation) {
+        // a file indented with tabs shows them as wide as the Tab size setting
+        Some(i) if i.tabs => (true, s.tab_size),
+        Some(i) => (false, i.width),
+        None => (!s.insert_spaces, s.tab_size),
+    }
+}
+
 impl Document {
     /// A new, empty document (or one restored from the session when `text` is given).
     pub fn new(id: u64, untitled: u32, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -393,13 +404,7 @@ impl Document {
         if self.indent_forced {
             return;
         }
-        let s = crate::settings::get(cx);
-        let (tabs, width) = match rp_core::indent::detect(text).filter(|_| s.detect_indentation) {
-            // a file indented with tabs shows them as wide as the Tab size setting
-            Some(i) if i.tabs => (true, s.tab_size),
-            Some(i) => (false, i.width),
-            None => (!s.insert_spaces, s.tab_size),
-        };
+        let (tabs, width) = indentation(text, crate::settings::get(cx));
         self.set_tab_size(tabs, width, cx);
     }
 

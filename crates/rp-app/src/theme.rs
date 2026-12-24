@@ -58,8 +58,8 @@ pub fn parse_hex(s: &str) -> Option<u32> {
 }
 
 /// The accent: the colour chosen in Settings, else Windows' accent, else Fluent blue.
-fn accent(dark: bool, cx: &App) -> Hsla {
-    let chosen = parse_hex(&crate::settings::get(cx).accent_color);
+pub fn accent(dark: bool, s: &rp_core::settings::Settings) -> Hsla {
+    let chosen = parse_hex(&s.accent_color);
     match chosen.or_else(rp_win::system::accent_color) {
         // a lighter tone on dark surfaces, a deeper one on light ones (Fluent's light2 / dark1)
         Some(c) => {
@@ -156,7 +156,7 @@ impl Palette {
             ThemePref::Dark | ThemePref::Black => true,
             ThemePref::System => matches!(window.appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark),
         };
-        let a = accent(dark, cx);
+        let a = accent(dark, crate::settings::get(cx));
         let mut p = match theme {
             ThemePref::Black => return Self::black(a),
             _ if dark => Self::dark(a),
@@ -200,10 +200,10 @@ pub fn background_appearance(cx: &App) -> WindowBackgroundAppearance {
 
 /// The editor font: the first installed family of the chosen one (a family or a stack, see
 /// `rp_core::settings::DEFAULT_FONT`), else of the default stack.
-pub fn editor_font(window: &Window, chosen: &str) -> String {
+pub fn editor_font(fonts: &TextSystem, chosen: &str) -> String {
     use std::sync::OnceLock;
     static NAMES: OnceLock<Vec<String>> = OnceLock::new();
-    let names = NAMES.get_or_init(|| window.text_system().all_font_names());
+    let names = NAMES.get_or_init(|| fonts.all_font_names());
     let installed = |n: &str| names.iter().find(|f| f.eq_ignore_ascii_case(n)).cloned();
     // the chosen family or stack, then the default stack for when none of it is installed
     let mut stack = rp_core::settings::font_stack(chosen);
@@ -305,7 +305,7 @@ pub fn apply(window: &mut Window, cx: &mut App) {
     }
     let popover = menu_bg(&p, cx);
     Theme::update(cx, |t| {
-        t.mono_font_family = editor_font(window, &s.font_family).into();
+        t.mono_font_family = editor_font(window.text_system(), &s.font_family).into();
         t.mono_font_size = px(s.zoomed_font_size());
         t.radius = RADIUS_SM;
         t.radius_lg = RADIUS;
