@@ -5,7 +5,8 @@
 //! * `backup/<id>.txt` holds the text of each tab that has unsaved changes (or no file at all),
 //!   written a moment after the last keystroke (UTF-8, `\n` breaks).
 //!
-//! Both are written atomically; a backup file no tab refers to is deleted on the next save.
+//! Both are written atomically; a backup file no tab refers to is deleted on the next save. They are
+//! written from several threads, so each write has its `Turn` (see `latest`).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -13,6 +14,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::encoding::{Eol, TextEncoding};
+use crate::latest::{Turn, in_turn};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -84,28 +86,37 @@ impl Session {
         std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
     }
 
-    pub fn save(&self) -> std::io::Result<()> {
+    /// `turn`: when the session was collected.
+    pub fn save(&self, turn: Turn) -> std::io::Result<()> {
         let (Some(file), Some(backups)) = (crate::paths::session_file(), crate::paths::backup_dir()) else {
             return Ok(());
         };
-        self.save_to(&file, &backups)
+        self.save_to(&file, &backups, turn)
     }
 
-    /// Writes the session and deletes backups no tab refers to any more.
-    pub fn save_to(&self, file: &Path, backup_dir: &Path) -> std::io::Result<()> {
+    /// Writes the session and deletes backups no tab refers to any more, but not those written since
+    /// the session was collected: it does not know of their text yet. Does nothing when a later
+    /// session has been saved.
+    pub fn save_to(&self, file: &Path, backup_dir: &Path, turn: Turn) -> std::io::Result<()> {
         let json = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
-        crate::paths::write_atomic(file, &json)?;
+        in_turn(file, turn, || {
+            crate::paths::write_atomic(file, &json)?;
+            self.delete_orphans(backup_dir, turn);
+            Ok(())
+        })
+    }
+
+    fn delete_orphans(&self, backup_dir: &Path, turn: Turn) {
         let live: HashSet<u64> = self.windows.iter().flat_map(|w| &w.tabs).filter(|t| t.dirty || t.path.is_none()).map(|t| t.id).collect();
         if let Ok(rd) = std::fs::read_dir(backup_dir) {
             for e in rd.flatten() {
                 let name = e.file_name().to_string_lossy().to_string();
                 let id = name.strip_suffix(".txt").and_then(|n| n.parse::<u64>().ok());
-                if id.is_some_and(|id| !live.contains(&id)) {
-                    let _ = std::fs::remove_file(e.path());
+                if let Some(id) = id.filter(|id| !live.contains(id)) {
+                    Backups::new(backup_dir.to_path_buf()).remove(id, turn);
                 }
             }
         }
-        Ok(())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -143,16 +154,23 @@ impl Backups {
         self.dir.join(format!("{id}.txt"))
     }
 
-    pub fn write(&self, id: u64, text: &str) -> std::io::Result<()> {
-        crate::paths::write_atomic(&self.file(id), text.as_bytes())
+    /// `turn`: when the text was read from the tab.
+    pub fn write(&self, id: u64, text: &str, turn: Turn) -> std::io::Result<()> {
+        let file = self.file(id);
+        in_turn(&file, turn, || crate::paths::write_atomic(&file, text.as_bytes()))
     }
 
     pub fn read(&self, id: u64) -> Option<String> {
         std::fs::read_to_string(self.file(id)).ok()
     }
 
-    pub fn remove(&self, id: u64) {
-        let _ = std::fs::remove_file(self.file(id));
+    /// A text read from the tab before `turn` and still on its way to the disk is not written after this.
+    pub fn remove(&self, id: u64, turn: Turn) {
+        let file = self.file(id);
+        let _ = in_turn(&file, turn, || match std::fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        });
     }
 }
 
@@ -175,9 +193,9 @@ mod tests {
         let file = dir.path().join("session.json");
         let bdir = dir.path().join("backup");
         let store = Backups::new(bdir.clone());
-        store.write(1, "untitled text").unwrap();
-        store.write(2, "unsaved edit").unwrap();
-        store.write(3, "closed tab").unwrap();
+        store.write(1, "untitled text", Turn::next()).unwrap();
+        store.write(2, "unsaved edit", Turn::next()).unwrap();
+        store.write(3, "closed tab", Turn::next()).unwrap();
         let mut s = Session::default();
         s.windows.push(WindowSession {
             tabs: vec![
@@ -193,11 +211,57 @@ mod tests {
             ],
             active: 1,
         });
-        s.save_to(&file, &bdir).unwrap();
+        s.save_to(&file, &bdir, Turn::next()).unwrap();
         assert_eq!(Session::load_from(&file), s);
         assert_eq!(store.read(1).as_deref(), Some("untitled text"));
         assert_eq!(store.read(2).as_deref(), Some("unsaved edit"));
         assert_eq!(store.read(3), None, "no tab refers to it");
+    }
+
+    /// A session of one tab.
+    fn one_tab(dirty: bool) -> Session {
+        let tab = TabSession { id: 1, path: Some("a.txt".into()), dirty, ..Default::default() };
+        Session { windows: vec![WindowSession { tabs: vec![tab], active: 0 }], next_id: 2 }
+    }
+
+    #[test]
+    fn a_session_saved_late_does_not_undo_a_later_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, bdir) = (dir.path().join("session.json"), dir.path().join("backup"));
+        let store = Backups::new(bdir.clone());
+        // collected before the tab was edited, held up on its way to the disk
+        let early = Turn::next();
+        store.write(1, "typed since", Turn::next()).unwrap();
+        one_tab(true).save_to(&file, &bdir, Turn::next()).unwrap();
+        one_tab(false).save_to(&file, &bdir, early).unwrap();
+        assert_eq!(Session::load_from(&file), one_tab(true));
+        assert_eq!(store.read(1).as_deref(), Some("typed since"));
+    }
+
+    #[test]
+    fn a_session_keeps_backups_written_after_it_was_collected() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, bdir) = (dir.path().join("session.json"), dir.path().join("backup"));
+        let store = Backups::new(bdir.clone());
+        let early = Turn::next();
+        store.write(1, "typed since", Turn::next()).unwrap();
+        one_tab(false).save_to(&file, &bdir, early).unwrap();
+        assert_eq!(store.read(1).as_deref(), Some("typed since"));
+        one_tab(false).save_to(&file, &bdir, Turn::next()).unwrap();
+        assert_eq!(store.read(1), None, "no tab refers to it");
+    }
+
+    #[test]
+    fn a_backup_on_its_way_does_not_come_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Backups::new(dir.path().join("backup"));
+        // (nothing was there to remove yet: the first copy was still being written)
+        let early = Turn::next();
+        store.remove(1, Turn::next());
+        store.write(1, "saved to its file meanwhile", early).unwrap();
+        assert_eq!(store.read(1), None);
+        store.write(1, "edited again", Turn::next()).unwrap();
+        assert_eq!(store.read(1).as_deref(), Some("edited again"));
     }
 
     #[test]

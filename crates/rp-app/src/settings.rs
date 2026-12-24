@@ -2,6 +2,7 @@
 //! saves `settings.toml` (off the UI thread, coalesced) and re-applies what depends on it.
 
 use gpui_kit::*;
+use rp_core::latest::Turn;
 use rp_core::settings::Settings;
 
 struct Global_(Settings);
@@ -60,13 +61,13 @@ fn schedule_save(cx: &mut App) {
     cx.set_global(SavePending(true));
     cx.spawn(async move |cx| {
         cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
-        let s = cx.update(|cx| {
+        let (s, turn) = cx.update(|cx| {
             cx.set_global(SavePending(false));
-            get(cx).clone()
+            (get(cx).clone(), Turn::next())
         });
         cx.background_executor()
             .spawn(async move {
-                if let Err(e) = s.save() {
+                if let Err(e) = s.save(turn) {
                     log::error!("saving settings: {e}");
                 }
             })
@@ -77,7 +78,7 @@ fn schedule_save(cx: &mut App) {
 
 /// Saves now (on quit).
 pub fn save_now(cx: &App) {
-    if let Err(e) = get(cx).save() {
+    if let Err(e) = get(cx).save(Turn::next()) {
         log::error!("saving settings: {e}");
     }
 }

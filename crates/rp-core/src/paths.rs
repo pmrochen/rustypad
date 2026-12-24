@@ -9,6 +9,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const ENV_CONFIG_DIR: &str = "RUSTYPAD_CONFIG_DIR";
 
@@ -108,13 +109,22 @@ pub fn log_file() -> Option<PathBuf> {
     Some(local_dir()?.join("rustypad.log"))
 }
 
+/// A new temporary file's name for writing `path`, in the same folder. Each call gives another one: two
+/// threads writing the same file would otherwise take it from each other, and one of them fail.
+/// (Which of them comes last is for `latest` to decide.)
+fn temporary(path: &Path) -> PathBuf {
+    static CALLS: AtomicU64 = AtomicU64::new(0);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    path.with_file_name(format!(".{name}.{}-{}.tmp", std::process::id(), CALLS.fetch_add(1, Ordering::Relaxed)))
+}
+
 /// Writes `bytes` to `path` through a temporary file in the same folder, so a crash or a full
 /// disk never leaves a half-written file behind.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(dir)?;
-    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = temporary(path);
     match std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path)) {
         Ok(()) => Ok(()),
         Err(e) => {
@@ -218,6 +228,13 @@ mod tests {
         write_atomic(&f, b"two").unwrap();
         assert_eq!(std::fs::read(&f).unwrap(), b"two");
         assert_eq!(std::fs::read_dir(f.parent().unwrap()).unwrap().count(), 1, "no temporary file left");
+    }
+
+    #[test]
+    fn overlapping_writes_have_temporary_files_of_their_own() {
+        let (one, two) = (temporary(Path::new("a/x.txt")), temporary(Path::new("a/x.txt")));
+        assert_ne!(one, two);
+        assert!(one.parent() == Some(Path::new("a")) && two.parent() == Some(Path::new("a")), "the same folder, so the same disk");
     }
 
     /// `shorten_path` to at most `max` letters.

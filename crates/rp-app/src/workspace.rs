@@ -16,6 +16,7 @@ use gpui_kit::*;
 use rp_core::autosave::{self, Trigger};
 use rp_core::cli::OpenRequest;
 use rp_core::encoding::{Eol, TextEncoding};
+use rp_core::latest::Turn;
 use rp_core::session::{Backups, TabSession, WindowSession};
 use rp_core::text_ops;
 
@@ -471,7 +472,7 @@ impl Workspace {
             let d = doc.read(cx);
             let entry = d.session_entry(cx);
             if let Some(store) = Backups::default_store() {
-                store.remove(d.id);
+                store.remove(d.id, Turn::next());
             }
             // only files can be reopened (the text of an untitled tab is gone)
             if entry.path.is_some() {
@@ -944,7 +945,7 @@ impl Workspace {
         if let Some(store) = Backups::default_store() {
             for t in &self.tabs {
                 if let Some(d) = t.doc() {
-                    store.remove(d.read(cx).id);
+                    store.remove(d.read(cx).id, Turn::next());
                 }
             }
         }

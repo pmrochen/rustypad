@@ -11,6 +11,7 @@ use gpui_kit::component::input::{
 };
 use gpui_kit::*;
 use rp_core::encoding::{self, Eol, TextEncoding};
+use rp_core::latest::Turn;
 use rp_core::session::{Backups, TabSession, TopRow};
 
 use crate::t;
@@ -798,7 +799,7 @@ impl Document {
         self.conflict = false;
         self.file_stamp = rp_core::session::file_stamp(&target);
         if let Some(store) = Backups::default_store() {
-            store.remove(self.id);
+            store.remove(self.id, Turn::next());
         }
         if renamed {
             self.detect_language(cx);
@@ -948,32 +949,29 @@ impl Document {
             cx.background_executor().timer(Duration::from_millis(1500)).await;
             let Some(job) = this
                 .update(cx, |this, cx| {
-                    (this.edit_serial == serial && this.backup_written != serial).then(|| {
-                        this.backup_written = serial;
-                        (this.id, this.dirty, this.text(cx))
-                    })
+                    (this.edit_serial == serial && this.backup_written != serial)
+                        .then(|| (this.id, this.dirty, this.text(cx), Turn::next()))
                 })
                 .ok()
                 .flatten()
             else {
                 return;
             };
-            cx.background_executor()
+            let written = cx
+                .background_executor()
                 .spawn(async move {
-                    let Some(store) = Backups::default_store() else {
-                        return;
-                    };
-                    let (id, dirty, text) = job;
-                    if dirty {
-                        if let Err(e) = store.write(id, &text) {
-                            log::error!("recovery copy: {e}");
-                        }
-                    } else {
-                        store.remove(id);
-                    }
+                    let (id, dirty, text, turn) = job;
+                    write_backup(id, dirty.then_some(&text), turn)
                 })
                 .await;
-            let _ = this.update(cx, |_, cx| crate::app::session_dirty(cx));
+            let _ = this.update(cx, |this, cx| {
+                // (only now: a quit while the copy is on its way to the disk writes it itself, as the
+                // process would end under this one)
+                if written {
+                    this.backup_written = this.backup_written.max(serial);
+                }
+                crate::app::session_dirty(cx);
+            });
         })
         .detach();
     }
@@ -983,13 +981,9 @@ impl Document {
         if self.backup_written == self.edit_serial {
             return;
         }
-        self.backup_written = self.edit_serial;
-        if let Some(store) = Backups::default_store() {
-            if self.dirty {
-                let _ = store.write(self.id, &self.text(cx));
-            } else {
-                store.remove(self.id);
-            }
+        let text = self.dirty.then(|| self.text(cx));
+        if write_backup(self.id, text.as_ref(), Turn::next()) {
+            self.backup_written = self.edit_serial;
         }
     }
 
@@ -1187,6 +1181,19 @@ impl Document {
 /// "Scroll beyond the last line": half a window (the editor's default) or none.
 fn beyond_rows(on: bool) -> Option<usize> {
     if on { None } else { Some(0) }
+}
+
+/// Writes tab `id`'s recovery copy, or deletes it when there is no unsaved text. Returns whether it is
+/// up to date now; when not, the next quit or closing window tries again.
+fn write_backup(id: u64, text: Option<&String>, turn: Turn) -> bool {
+    let Some(store) = Backups::default_store() else { return false };
+    match text {
+        Some(text) => store.write(id, text, turn).inspect_err(|e| log::error!("recovery copy: {e}")).is_ok(),
+        None => {
+            store.remove(id, turn);
+            true
+        }
+    }
 }
 
 /// Writes a file in place (keeping its permissions, links and alternate streams), after
