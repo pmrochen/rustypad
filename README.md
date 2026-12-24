@@ -56,9 +56,18 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
   in the status bar fills up, and pointing at it shows which page it is at. A click on it cancels the
   export and leaves an older PDF of that name as it was. A window closed meanwhile does not stop the
   export.
-- **Export Markdown to HTML** (File › Export › HTML Document): one web page that holds everything it
-  needs, formatted as the preview, with its alerts, footnotes, tables, coloured code and the pictures
-  from your disk. It follows the browser's light or dark theme and runs no scripts.
+- **Export to HTML** (File › Export › HTML Document): any document as one web page that holds
+  everything it needs, follows the browser's light or dark theme and runs no scripts.
+  - *Markdown* is formatted as in the preview, with its alerts, footnotes, tables, coloured code and the
+    pictures from your disk.
+  - *Code* keeps its syntax colours, with line numbers when the editor shows them. The numbers are
+    neither selected nor copied with the code.
+  - *CSV and TSV* become a table whose head stays in sight, *JSON* a tree whose nodes open and close with
+    a click.
+- **Copy as HTML** (Edit menu, right-click menu): paste the selection, or the whole document when nothing
+  is selected, already formatted into an email, a word processor or a spreadsheet. Markdown comes out
+  with its headings, tables and links, code with its syntax colours, CSV as a table. A plain text editor
+  gets the text as you wrote it.
 - **Fully customisable keyboard shortcuts** (Settings › Actions).
 - **Screen-reader ready**: every part of the window is exposed to UI Automation. This covers the
   tabs, menus, toolbar, editor, find bar, command palette, status bar, dialogs, the Print dialog and

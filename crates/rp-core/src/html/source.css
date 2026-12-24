@@ -1,0 +1,11 @@
+/* code and plain text: as the editor shows it, wrapped */
+body.source { max-width: none; padding: 1rem 1.5rem; }
+.source pre { margin: 0; padding: 0; overflow: visible; border-radius: 0; background: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+.source.text pre { direction: inherit; unicode-bidi: plaintext; text-align: start; }
+/* a line: its number is drawn, so that it is neither selected nor copied with the text */
+.l { display: block; position: relative; min-height: 1.45em; padding-left: calc(var(--digits) * 1ch + 2ch); counter-increment: line; }
+.l::before { content: counter(line); position: absolute; left: 0; width: calc(var(--digits) * 1ch); text-align: right; color: var(--soft); }
+@media print {
+  .source pre { break-inside: auto; }
+  .l { break-inside: avoid; }
+}

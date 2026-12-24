@@ -21,6 +21,7 @@ gpui_kit::actions!(
         CloseWindow,
         OpenContainingFolder,
         CopyFilePath,
+        CopyAsHtml,
         Quit,
         InsertTimeDate,
         DuplicateLine,

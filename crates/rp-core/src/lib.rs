@@ -6,6 +6,7 @@ pub mod cli;
 pub mod desktop_entry;
 pub mod encoding;
 pub mod find;
+pub mod html;
 pub mod indent;
 pub mod keymap;
 pub mod language;
