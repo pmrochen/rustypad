@@ -163,6 +163,24 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
 
 ### After the first beta (December 2026)
 
+- **Copy as HTML** (`rp_win::clipboard`). GPUI's clipboard offers only text, so HTML is offered beside it,
+  by a thread that answers pastes until something else is copied (GPUI reads the clipboard on the UI
+  thread, which must not wait for itself).
+  - *X11*: a window of its own owns `CLIPBOARD`. No `INCR`: content over the server's largest request is
+    refused.
+  - *Wayland with a clipboard manager's protocol* (`ext-data-control-v1`, else `zwlr-data-control-v1`:
+    KDE, Sway, Hyprland, COSMIC): on a connection of its own.
+  - *GNOME* has neither: `wl_data_device` on GPUI's connection, as a guest like `activation.rs`. Setting
+    the selection needs the serial of a recent event, which GPUI does not tell; the answer to a
+    `wl_display.sync` carries the compositor's current one, and mutter only asks that it is not older
+    than the last. A guest's queue must never be dropped: an event for an object whose queue is gone
+    breaks the connection and ends the app (seen), so guests are kept and used again.
+  - As with every copy on Linux, the content goes when rustypad ends, unless the desktop keeps it.
+  - Checked in the sandbox (x86_64): Xvfb with `xclip`, Sway 1.9 and mutter 46 (both headless) with
+    `wl-paste`: the HTML and the text, HTML over HTML, an ordinary copy before and after it, pasting it
+    in rustypad, copying in another program. Not checked: real desktops, KDE, `ext-data-control`, ARM64.
+    Keys for mutter: `org.gnome.Mutter.RemoteDesktop`'s `NotifyKeyboardKeysym`; for Sway `wtype`, whose
+    first key of a run is lost.
 - **Raising the window on Wayland** (`rp_win::activation`). A compositor lets an app take the
   focus only with an XDG activation token from what the user clicked. A second launch reads
   `XDG_ACTIVATION_TOKEN` before GPUI starts and hands it to the running instance with its command
@@ -601,6 +619,8 @@ rustyfiles looks native, so that rule cannot hold there. The owner decides betwe
      `activateFileViewerSelectingURLs`, or `open -R`), or rustyfiles' Mac app when installed;
    - accent colour and dark mode from the system;
    - spell checking: NSSpellChecker (CLAUDE.md, Spelling);
+   - HTML on the clipboard: `NSPasteboard` with `public.html` beside the text (Copy as HTML is hidden
+     there until then: `rp_win::clipboard::AVAILABLE`, `keymap::NOT_ON_MACOS`);
    - printing: the Linux path may serve as it is (macOS has CUPS and its `lp` tools), with the
      fonts found through Core Text instead of fontconfig; or macOS's own print system;
    - window vibrancy in place of Mica;

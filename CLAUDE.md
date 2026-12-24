@@ -65,12 +65,14 @@ crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings
                  print/rich.rs a printed preview: Markdown blocks, a CSV table, a JSON tree, given as `Doc`),
                  Markdown made ready for the preview (`markdown::prepare`: front matter as a table,
                  alerts with Obsidian titles, footnotes, heading anchors), the same as a web page
-                 (`markdown::html`, with page.css), freedesktop entries
+                 (`markdown::html`), HTML of the other documents and what all of it shares (html.rs, with
+                 page.css, source.css and data.css), freedesktop entries
                  (desktop_entry: the menu entry with its MIME types, autostart)
 crates/rp-win    Windows integration with the same API everywhere (stubs where not ported): tray,
                  file associations, Notepad (IFEO) redirect, start with Windows, accent/version (on
                  Linux the accent and reduced motion from the XDG settings portal), spell checking
-                 (ISpellChecker on its own COM thread), whether rustypad runs inside another app's
+                 (ISpellChecker on its own COM thread), HTML on the clipboard (clipboard.rs, for Copy as HTML:
+                 GPUI's takes only text, pictures and files), whether rustypad runs inside another app's
                  package (package.rs), which processes of a program show a taskbar window (process.rs),
                  a window's own (system) menu (window_menu.rs), the menus' popup windows (no activation on click, rounded
                  corners, Mica / Mica Alt / Acrylic backdrop),
@@ -130,8 +132,10 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       cancelled. There the file is written beside the one asked for (`.name.pdf.<pid>-<n>.tmp`)
                       and put in its place at the end, because the driver empties its file at the start
   src/export.rs       File › Export: what its formats share (the question for the file, the extension, the
-                      messages), and HTML (`export_html`, the command `ExportHtml`, no default key, Markdown
-                      only: the item is grayed out for other documents). See "Export to HTML", below
+                      messages), and HTML of every document (`export_html`, the command `ExportHtml`), made by
+                      `HtmlSource` from plain data, without a window; Copy as HTML (`copy_html`, the command
+                      `CopyAsHtml`, in the Edit and right-click menus). Neither has a default key. See "Export
+                      to HTML", below
   src/tasks.rs        work in the background and its progress ring in the status bar (before the indentation),
                       with what it is and how far in the tooltip. For anything that takes a while: `begin`
                       gives a `Progress` that the worker counts on (`done(n, total)`) or names a stage of
@@ -667,7 +671,8 @@ release build and a start-up check (PORTING.md).
     grayed out with the reason, and the text prints.
   - In black and white the dialog's pages still show emoji in colour (GPUI draws them); paper does not.
   - *Not done*: links are not clickable in the PDF; web pictures show their description, as in the preview.
-- **Export to HTML** (December 2026; Markdown only, the owner's choice of what to start with). `rp_core::markdown::html`
+- **Export to HTML** (December 2026). Every document has a page (`HtmlSource::page` in export.rs), nothing is
+  refused. *Markdown*: `rp_core::markdown::html`
   parses `prepare`'s text with the preview's own `markdown` crate and writes the page itself from the syntax
   tree, because the crate's `to_html` has no heading ids, alerts or coloured code. The page is one file: its CSS inside
   (`page.css`: GitHub's colours, light and dark by the browser's setting, a print style), code as classes
@@ -676,7 +681,25 @@ release build and a start-up check (PORTING.md).
   their address. Links to other files stay as written, so they work from the document's folder.
   - *Safety*: the document's HTML is kept, but the page's Content-Security-Policy forbids scripts (tags,
     `onclick`, `javascript:`), and GFM's filtered tags and `<base>`, `<meta>`, `<link>`, `<object>`… are shown as text.
-  - *Not done*: code files, CSV and JSON as HTML (ask the owner).
+  - *Code and plain text* (`rp_core::html::source_page`): the highlighter's classes; no colours in a text over
+    the Large files setting. Line numbers as the editor's setting (never in plain text), each line an element
+    whose number the style sheet draws, so that it is not copied. Long lines wrap.
+  - *CSV and TSV* (`table_page`): all rows, not only the preview's 50,000. *JSON* (`tree_page`): `<details>`
+    elements, open as the preview's nodes are; one that is not valid is exported as code.
+  - *Large pages* (Chromium, this sandbox): 1 MB of Rust shows after 1.4 s, 100,000 rows after 4 s, 3.7 MB of
+    JSON after 5 s. Never put `dir="auto"` on the body: Chromium looks for the first letter again with each
+    element it reads, which took over 30 s for that table (`html::direction` writes `ltr` or `rtl`).
+  - *Colours*: each theme's rules are in a media query of their own. A name with a colour in the light theme
+    only (`variable`) otherwise keeps it in the dark one, nearly black.
+  - **Copy as HTML** (`HtmlSource::fragment`): the selections, else the whole document. The looks are on the
+    elements, always the light theme's, as mail programs drop style sheets. Code is highlighted from the
+    document's start, so that a selection inside a comment is coloured right; a piece of one line is a
+    `<span>`, to be pasted within a sentence. Markdown: a selection finds reference links defined elsewhere
+    in the document, links inside the document and to other files are left as text, `on…` attributes and
+    `javascript:` addresses are taken out (no page's policy protects the place it is pasted into). CSV is a
+    table, JSON coloured code (a tree cannot be pasted). Local pictures go in as `data:` URLs.
+  - *The clipboard* (`rp_win::clipboard`): "HTML Format" and text on Windows; on Linux see PORTING.md. On X11
+    more than the server's largest request (16 MB) is refused with a message.
 - **Possible future enhancements** (not done; ask the owner first):
   - Task-list checkboxes in the Markdown preview that tick `[ ]` / `[x]` in the source (gpui-base's
     `on_task_toggle`), as an edit of the document that Undo can take back.
