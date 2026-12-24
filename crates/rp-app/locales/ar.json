@@ -384,7 +384,6 @@
  "The file manager and the command line open files in the window you used last, or in a window of their own.": "يفتح مدير الملفات وسطر الأوامر الملفات في آخر نافذة مستخدمة أو في نافذة خاصة بها.",
  "The height of a line, in percent of the font size. Printing uses it too.": "ارتفاع السطر كنسبة مئوية من حجم الخط. يُستخدم أيضًا عند الطباعة.",
  "The menu bar, its buttons and the menus get smaller, with less space around their items. Text and icons stay the same size.": "يصبح شريط القوائم وأزراره والقوائم أصغر، مع مساحة أقل حول عناصرها. تبقى الأيقونات والنص بالحجم نفسه.",
- "The printer Microsoft Print to PDF is not installed. It is one of Windows' optional features.": "الطابعة Microsoft Print to PDF غير مثبّتة. وهي إحدى الميزات الاختيارية في Windows.",
  "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "يعرض شريط الحالة عدد الكلمات في النص وفي التحديد. يعمل مع ملفات النص العادي وMarkdown فقط.",
  "The tab strip gets thinner. Icons and text stay the same size.": "يصبح شريط علامات التبويب أرفع. تبقى الأيقونات والنص بالحجم نفسه.",
  "Theme": "السمة",

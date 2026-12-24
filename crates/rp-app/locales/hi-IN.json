@@ -384,7 +384,6 @@
  "The file manager and the command line open files in the window you used last, or in a window of their own.": "फ़ाइल प्रबंधक और कमांड लाइन फ़ाइलों को उस विंडो में खोलते हैं जिसका आपने पिछली बार उपयोग किया था, या उनकी अपनी विंडो में।",
  "The height of a line, in percent of the font size. Printing uses it too.": "एक पंक्ति की ऊँचाई, फ़ॉन्ट आकार के प्रतिशत में। प्रिंटिंग भी इसका उपयोग करती है।",
  "The menu bar, its buttons and the menus get smaller, with less space around their items. Text and icons stay the same size.": "मेनू बार, उसके बटन और मेनू छोटे हो जाते हैं, उनके आइटम के आसपास कम जगह के साथ। आइकन और टेक्स्ट का आकार वही रहता है।",
- "The printer Microsoft Print to PDF is not installed. It is one of Windows' optional features.": "Microsoft Print to PDF प्रिंटर इंस्टॉल नहीं है। यह Windows की वैकल्पिक सुविधाओं में से एक है।",
  "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "स्थिति बार टेक्स्ट में और चयन में शब्दों की संख्या दिखाता है। केवल सादा टेक्स्ट और Markdown फ़ाइलों पर काम करता है।",
  "The tab strip gets thinner. Icons and text stay the same size.": "टैब पट्टी पतली हो जाती है। आइकन और टेक्स्ट का आकार वही रहता है।",
  "Theme": "थीम",

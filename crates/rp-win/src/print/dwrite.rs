@@ -1,12 +1,15 @@
 //! What GDI cannot do with text by itself when printing on Windows: the font for the letters the
-//! chosen one does not have, and emoji in colour.
+//! chosen one does not have, and emoji in colour. It also finds the font files that a PDF embeds
+//! ([`System`]).
 //!
 //! GDI takes missing letters from a fixed list of linked fonts, whichever has each letter first, so a
 //! Chinese sentence came out in two fonts of different weight. DirectWrite chooses as it does for the
 //! screen (GPUI asks it too), so the paper shows the dialog's fonts. GDI also draws only the outlines of
 //! emoji: Direct2D draws them as a small picture instead.
 
+use std::collections::HashMap;
 use std::ops::Range;
+use std::os::windows::ffi::OsStringExt as _;
 
 use rp_core::print::{Color, Face, Picture};
 use windows::Win32::Graphics::Direct2D::Common::*;
@@ -15,6 +18,8 @@ use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::*;
 use windows::core::{BOOL, Interface as _, OutRef, PCWSTR, Result, implement};
+
+use super::pdf::{self, EmojiPicture, FontRef, Place};
 
 /// Where a stretch of a text takes its letters from.
 pub enum Origin {
@@ -57,28 +62,12 @@ impl Writer {
 
     /// The fonts of `units` (UTF-16), stretch by stretch, when it is written in `face`.
     pub fn fonts(&self, units: &[u16], face: &Face) -> Vec<(Range<usize>, Origin)> {
-        let family = crate::wide(&face.family);
         let source: IDWriteTextAnalysisSource = Source { text: units.to_vec(), locale: self.locale.clone() }.into();
         let mut out: Vec<(Range<usize>, Origin)> = Vec::new();
         let mut at = 0;
         while at < units.len() {
-            let (mut len, mut font, mut scale) = (0u32, None, 1.0f32);
-            let mapped = unsafe {
-                self.fallback.MapCharacters(
-                    &source,
-                    at as u32,
-                    (units.len() - at) as u32,
-                    &self.installed,
-                    PCWSTR(family.as_ptr()),
-                    DWRITE_FONT_WEIGHT(face.weight as i32),
-                    style(face),
-                    DWRITE_FONT_STRETCH_NORMAL,
-                    &mut len,
-                    &mut font,
-                    &mut scale,
-                )
-            };
-            let end = if mapped.is_ok() && len > 0 { (at + len as usize).min(units.len()) } else { units.len() };
+            let (len, font) = self.map(&source, at..units.len(), face).unwrap_or((units.len(), None));
+            let end = (at + len).min(units.len());
             let from = font.and_then(|f| self.named(&f, face)).unwrap_or(Origin::Own);
             match (out.last_mut(), &from) {
                 (Some((r, Origin::Own)), Origin::Own) | (Some((r, Origin::Emoji)), Origin::Emoji) => r.end = end,
@@ -91,6 +80,41 @@ impl Writer {
         out
     }
 
+    /// How many of the source's units from the start of `range` come from one font, and which it is.
+    fn map(&self, source: &IDWriteTextAnalysisSource, range: Range<usize>, face: &Face) -> Option<(usize, Option<IDWriteFont>)> {
+        let family = crate::wide(&face.family);
+        let (mut len, mut font, mut scale) = (0u32, None, 1.0f32);
+        unsafe {
+            self.fallback.MapCharacters(
+                source,
+                range.start as u32,
+                range.len() as u32,
+                &self.installed,
+                PCWSTR(family.as_ptr()),
+                DWRITE_FONT_WEIGHT(face.weight as i32),
+                style(face),
+                DWRITE_FONT_STRETCH_NORMAL,
+                &mut len,
+                &mut font,
+                &mut scale,
+            )
+        }
+        .ok()?;
+        (len > 0).then_some((len as usize, font))
+    }
+
+    /// The installed font of that name, at its weight.
+    fn file(&self, face: &Face) -> Option<FontRef> {
+        let family = crate::wide(&face.family);
+        unsafe {
+            let (mut index, mut there) = (0u32, BOOL(0));
+            self.installed.FindFamilyName(PCWSTR(family.as_ptr()), &mut index, &mut there).ok()?;
+            let family = there.as_bool().then(|| self.installed.GetFontFamily(index).ok())??;
+            let font = family.GetFirstMatchingFont(DWRITE_FONT_WEIGHT(face.weight as i32), DWRITE_FONT_STRETCH_NORMAL, style(face)).ok()?;
+            file_of(&font)
+        }
+    }
+
     fn named(&self, font: &IDWriteFont, face: &Face) -> Option<Origin> {
         unsafe {
             let names = font.GetFontFamily().ok()?.GetFamilyNames().ok()?;
@@ -99,7 +123,7 @@ impl Writer {
                 let mut name = vec![0u16; names.GetStringLength(i).ok()? as usize + 1];
                 names.GetString(i, &mut name).ok()?;
                 let name = String::from_utf16_lossy(&name[..name.len() - 1]);
-                if name == "Segoe UI Emoji" {
+                if name == EMOJI {
                     return Some(Origin::Emoji);
                 }
                 own |= name.eq_ignore_ascii_case(&face.family);
@@ -184,6 +208,140 @@ impl Writer {
             target.EndDraw(None, None)
         }
     }
+}
+
+const EMOJI: &str = "Segoe UI Emoji";
+/// How many pixels an em of an emoji has in a PDF.
+const EMOJI_EM: f32 = 160.0;
+
+/// The document's fonts and their fallbacks for a PDF, as DirectWrite finds them, each asked once.
+#[derive(Default)]
+pub struct System {
+    /// Made at the first question; `None` inside where the system has none.
+    writer: Option<Option<Writer>>,
+    found: HashMap<Face, Option<FontRef>>,
+    asked: HashMap<(Face, char), Option<FontRef>>,
+}
+
+impl System {
+    fn writer(&mut self) -> Option<&Writer> {
+        self.writer.get_or_insert_with(Writer::new).as_ref()
+    }
+}
+
+impl pdf::Fonts for System {
+    fn primary(&mut self, face: &Face) -> Option<FontRef> {
+        if let Some(r) = self.found.get(face) {
+            return r.clone();
+        }
+        let usual = Face { family: "Segoe UI".into(), ..face.clone() };
+        let r = self.writer().and_then(|w| w.file(face).or_else(|| w.file(&usual)));
+        self.found.insert(face.clone(), r.clone());
+        r
+    }
+
+    fn fallback(&mut self, face: &Face, c: char) -> Option<FontRef> {
+        let key = (face.clone(), c);
+        if let Some(r) = self.asked.get(&key) {
+            return r.clone();
+        }
+        let r = self.writer().and_then(|w| {
+            let units = c.encode_utf16(&mut [0; 2]).to_vec();
+            let source: IDWriteTextAnalysisSource = Source { text: units.clone(), locale: w.locale.clone() }.into();
+            w.map(&source, 0..units.len(), face).and_then(|(_, font)| file_of(&font?))
+        });
+        self.asked.insert(key, r.clone());
+        r
+    }
+
+    fn emoji(&mut self) -> Option<FontRef> {
+        // (another family's font in place of a missing one would be no emoji)
+        self.writer()?.file(&Face { family: EMOJI.into(), weight: 400, italic: false })
+    }
+
+    fn emoji_in(&mut self, face: &Face, text: &str) -> Option<Vec<Range<usize>>> {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let emoji: Vec<Range<usize>> =
+            self.writer()?.fonts(&units, face).into_iter().filter_map(|(r, from)| matches!(from, Origin::Emoji).then_some(r)).collect();
+        // (its places count UTF-16 units; a space between two emoji is a space)
+        let mut out: Vec<Range<usize>> = Vec::new();
+        let mut unit = 0;
+        for (i, c) in text.char_indices() {
+            if !c.is_whitespace() && emoji.iter().any(|r| r.contains(&unit)) {
+                match out.last_mut() {
+                    Some(r) if r.end == i => r.end += c.len_utf8(),
+                    _ => out.push(i..i + c.len_utf8()),
+                }
+            }
+            unit += c.len_utf16();
+        }
+        Some(out)
+    }
+
+    fn emoji_picture(&mut self, text: &str) -> Option<EmojiPicture> {
+        let writer = self.writer()?;
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let face = Face { family: EMOJI.into(), weight: 400, italic: false };
+        // (some are several signs beside each other where the font has no picture of them all)
+        let (w, h, left, baseline) = (EMOJI_EM * 5.0, EMOJI_EM * 2.0, EMOJI_EM * 0.5, EMOJI_EM * 1.4);
+        let on = |back| writer.draw(&units, &face, EMOJI_EM, (w as i32, h as i32), baseline, left, Color::BLACK, back);
+        // drawn on white and on black: how much of the background shows through is the transparency
+        let (white, black) = (on(Color::WHITE)?, on(Color::BLACK)?);
+        let (width, height) = (white.width as usize, white.height as usize);
+        let pixels = white.rgb.as_chunks::<3>().0.iter().zip(black.rgb.as_chunks::<3>().0);
+        let pixels: Vec<([u8; 3], u8)> = pixels
+            .map(|(w, b)| {
+                let through = (0..3).map(|i| w[i].saturating_sub(b[i]) as u32).sum::<u32>() / 3;
+                let alpha = 255 - through;
+                (b.map(|v| (v as u32 * 255).checked_div(alpha).unwrap_or(0).min(255) as u8), alpha as u8)
+            })
+            .collect();
+        let seen = |x: usize, y: usize| pixels[y * width + x].1 > 0;
+        let columns: Vec<usize> = (0..width).filter(|&x| (0..height).any(|y| seen(x, y))).collect();
+        let rows: Vec<usize> = (0..height).filter(|&y| (0..width).any(|x| seen(x, y))).collect();
+        let (x0, x1, y0, y1) = (*columns.first()?, *columns.last()? + 1, *rows.first()?, *rows.last()? + 1);
+        let (mut rgb, mut alpha) = (Vec::new(), Vec::new());
+        for row in pixels.chunks_exact(width).take(y1).skip(y0) {
+            for (c, a) in &row[x0..x1] {
+                rgb.extend(c);
+                alpha.push(*a);
+            }
+        }
+        let place = Place([
+            (x0 as f32 - left) / EMOJI_EM,
+            (baseline - y1 as f32) / EMOJI_EM,
+            (x1 - x0) as f32 / EMOJI_EM,
+            (y1 - y0) as f32 / EMOJI_EM,
+        ]);
+        Some(EmojiPicture { picture: Picture { width: (x1 - x0) as u32, height: (y1 - y0) as u32, rgb }, alpha, place })
+    }
+}
+
+/// The font's file, when it is one on the disk.
+fn file_of(font: &IDWriteFont) -> Option<FontRef> {
+    unsafe {
+        let face = font.CreateFontFace().ok()?;
+        // (one file in every format that can be embedded)
+        let (mut count, mut file) = (1u32, None);
+        face.GetFiles(&mut count, Some(&mut file)).ok()?;
+        let file: IDWriteFontFile = file?;
+        let (mut key, mut size) = (std::ptr::null_mut(), 0u32);
+        file.GetReferenceKey(&mut key, &mut size).ok()?;
+        let loader = file.GetLoader().ok()?.cast::<IDWriteLocalFontFileLoader>().ok()?;
+        let mut path = vec![0u16; loader.GetFilePathLengthFromKey(key, size).ok()? as usize + 1];
+        loader.GetFilePathFromKey(key, size, &mut path).ok()?;
+        path.pop();
+        Some(FontRef { path: std::ffi::OsString::from_wide(&path).into(), index: face.GetIndex() })
+    }
+}
+
+/// The paper of the region set in Windows.
+pub fn regional_paper() -> u16 {
+    use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_IPAPERSIZE};
+    let mut text = [0u16; 8];
+    // (without a name the user's; the answer is one of the numbers papers have here)
+    let len = unsafe { GetLocaleInfoEx(PCWSTR::null(), LOCALE_IPAPERSIZE, Some(&mut text)) };
+    String::from_utf16_lossy(&text[..(len.max(1) as usize - 1).min(text.len())]).parse().unwrap_or(9)
 }
 
 /// Whether two names are of one font (whatever its height).
@@ -345,5 +503,14 @@ mod tests {
         let p = w.draw(&units, &face(), 40.0, (60, 60), 45.0, 5.0, Color::BLACK, Color::WHITE).unwrap();
         assert!(p.rgb.as_chunks::<3>().0.iter().any(|c| c[0] > 200 && c[2] < 120), "no yellow");
         assert_eq!(p.rgb[..3], [255; 3]);
+    }
+
+    #[test]
+    fn older_signs_are_emoji_where_the_screen_shows_them_so() {
+        use pdf::Fonts as _;
+        let text = "a ⚠️ ❤️ 👍🏽";
+        let found = System::default().emoji_in(&face(), text).unwrap();
+        assert_eq!(found.into_iter().map(|r| &text[r]).collect::<Vec<_>>(), ["⚠️", "❤️", "👍🏽"]);
+        assert!(System::default().emoji_in(&face(), "zażółć").unwrap().is_empty());
     }
 }

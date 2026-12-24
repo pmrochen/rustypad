@@ -6,9 +6,10 @@
 //! `DEVMODE`: the driver's own defaults (or what Windows' print dialog returned) with the paper,
 //! orientation, copies, colour and two-sided printing of rustypad's dialog on top.
 //!
-//! On Linux the pages are made into a PDF (`print/pdf.rs`) and handed to CUPS (`print/cups.rs`,
-//! through its command-line tools); a "Save to PDF" destination writes the same PDF to a file and
-//! works without CUPS. Paper numbers are Windows' (`DMPAPER_*`) there too, so the print settings
+//! A PDF file (File › Export, and "Save to PDF" in Linux's Print dialog) is written by the app itself on
+//! both systems (`print/save.rs`, `print/pdf.rs`), with no printer: only so can it have links that are
+//! clicked and an outline, and it is much faster than Microsoft Print to PDF. On Linux the same PDF is
+//! what goes to a printer, through CUPS (`print/cups.rs`, its command-line tools). Paper numbers are Windows' (`DMPAPER_*`) there too, so the print settings
 //! mean the same everywhere.
 //!
 //! Everything here may block (a network printer can take seconds to answer): call it off the UI
@@ -52,7 +53,7 @@ pub struct Job {
     pub duplex: Duplex,
     /// The fonts the text is in (`Text::font` counts in them).
     pub fonts: Vec<Face>,
-    /// The sheet as it lies (after the orientation), in mm: the PDF's page (Linux).
+    /// The sheet as it lies (after the orientation), in mm: the PDF's page.
     pub sheet_mm: (f32, f32),
     /// The `DEVMODE` Windows' print dialog returned (the driver's own options kept), if it was used.
     pub devmode: Option<Vec<u8>>,
@@ -77,8 +78,9 @@ pub struct SystemChoice {
 /// Whether printing works here: Windows and Linux (macOS has the stubs below).
 pub const AVAILABLE: bool = cfg!(any(windows, all(unix, not(target_os = "macos"))));
 
-/// The name of the destination that saves a PDF file instead of printing (Linux; it cannot be a
-/// CUPS printer's, which has no spaces). The dialog shows it in the UI's language.
+/// The name of the destination that saves a PDF file instead of printing (it cannot be a CUPS
+/// printer's, which has no spaces). The export goes there; the Print dialog has it on Linux, and shows
+/// it in the UI's language.
 pub const SAVE_TO_PDF: &str = "Save to PDF";
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -89,8 +91,18 @@ mod dwrite;
 mod fonts;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod linux;
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(any(windows, all(unix, not(target_os = "macos"))))]
+mod nav;
+#[cfg(any(windows, all(unix, not(target_os = "macos"))))]
 mod pdf;
+#[cfg(any(windows, all(unix, not(target_os = "macos"))))]
+mod save;
+
+/// What the PDF writer asks of the system: its fonts, and the paper of the user's region.
+#[cfg(windows)]
+use dwrite::{System, regional_paper};
+#[cfg(all(unix, not(target_os = "macos")))]
+use linux::{System, regional_paper};
 
 /// The installed printers, the default one first.
 pub fn printers() -> Vec<Printer> {
@@ -107,6 +119,10 @@ pub fn printers() -> Vec<Printer> {
 }
 
 pub fn capabilities(printer: &str) -> Option<Capabilities> {
+    #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
+    if printer == SAVE_TO_PDF {
+        return Some(save::capabilities(regional_paper()));
+    }
     #[cfg(windows)]
     {
         imp::capabilities(printer)
@@ -122,25 +138,12 @@ pub fn capabilities(printer: &str) -> Option<Capabilities> {
     }
 }
 
-/// The printer that saves a PDF file (File › Export): "Save to PDF" on Linux, Microsoft Print to PDF
-/// on Windows, or another PDF printer that takes the file's name when that one was removed (it is
-/// an optional feature of Windows). `None` when there is none.
-pub fn pdf_printer() -> Option<String> {
-    #[cfg(windows)]
-    {
-        imp::pdf_printer()
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        Some(SAVE_TO_PDF.to_string())
-    }
-    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
-    None
-}
-
 /// How close to the paper's edges the printer can print (top, right, bottom, left, in mm), with
 /// that paper and orientation.
 pub fn min_margins(printer: &str, paper: u16, landscape: bool) -> Option<[f32; 4]> {
+    if printer == SAVE_TO_PDF {
+        return Some([0.0; 4]);
+    }
     #[cfg(windows)]
     {
         imp::min_margins(printer, paper, landscape)
@@ -166,6 +169,10 @@ pub fn print(
     done: &(dyn Fn(usize) + Sync),
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> anyhow::Result<bool> {
+    #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
+    if job.printer == SAVE_TO_PDF {
+        return save::print(job, sheets, &mut System::default(), done, cancelled);
+    }
     #[cfg(windows)]
     {
         imp::print(job, sheets, done, cancelled)
@@ -309,16 +316,6 @@ mod imp {
         // the default first, then by name
         list.sort_by(|a, b| b.default.cmp(&a.default).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
         list
-    }
-
-    pub fn pdf_printer() -> Option<String> {
-        // (its name is the same in every language of Windows; asked for first, as listing the
-        // printers opens each of them, and one on the network can be slow to answer)
-        const MICROSOFT: &str = "Microsoft Print to PDF";
-        if prints_to_file(MICROSOFT) {
-            return Some(MICROSOFT.to_string());
-        }
-        printers().into_iter().find(|p| p.to_file && p.name.to_lowercase().contains("pdf")).map(|p| p.name)
     }
 
     /// A printer on the "PORTPROMPT:" port asks for a file to write.
@@ -616,6 +613,7 @@ mod imp {
                             Item::Frame { rect, width, color, radius } => page.frame(rect, *width, *color, *radius),
                             Item::Line { points, width, color } => page.line(points, *width, *color),
                             Item::Picture { rect, picture } => page.picture(rect, picture),
+                            Item::Link { .. } | Item::Place { .. } | Item::Heading { .. } => {}
                         }
                     }
                     if unsafe { EndPage(dc) } <= 0 {

@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use unicode_bidi::{BidiClass, Level, ParagraphBidiInfo, bidi_class};
 
-use super::{Color, FIT_MIN, Face, Item, Layout, MM_PER_PT, Page, Picture, Rect, SCALE_MAX, SCALE_MIN, Setup, Text, geometry};
+use super::{Color, FIT_MIN, Face, Item, Layout, Link, MM_PER_PT, Page, Picture, Rect, SCALE_MAX, SCALE_MIN, Setup, Text, geometry};
 
 /// A pixel of the preview on paper: 1/96 inch.
 pub const MM_PER_PX: f32 = 0.75 * MM_PER_PT;
@@ -172,7 +172,7 @@ pub struct Style {
     pub strike: bool,
     pub underline: bool,
     pub code: bool,
-    pub link: bool,
+    pub link: Option<Link>,
     /// `<mark>`'s background.
     pub mark: Option<Color>,
     /// The text's own colour (highlighted code).
@@ -199,6 +199,7 @@ pub struct Image {
     pub height: Option<Length>,
     /// In the middle of the line rather than standing on it.
     pub middle: bool,
+    pub link: Option<Link>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -301,6 +302,7 @@ struct Run {
     code: bool,
     underline: Option<Color>,
     strike: bool,
+    link: Option<Link>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -381,7 +383,7 @@ fn run_of(style: &Style, prose: &Prose, look: &Look, in_code_block: bool) -> Run
     let inline_code = style.code && !in_code_block;
     let scale = if inline_code { 0.875 } else { 1.0 } * if style.script == Script::Normal { 1.0 } else { 0.75 };
     let size = prose.size * scale;
-    let color = style.color.unwrap_or(if style.link { look.link } else { prose.color });
+    let color = style.color.unwrap_or(if style.link.is_some() { look.link } else { prose.color });
     Run {
         font: face(prose.mono || style.code, weight, style.italic),
         size,
@@ -393,8 +395,9 @@ fn run_of(style: &Style, prose: &Prose, look: &Look, in_code_block: bool) -> Run
         },
         back: style.mark.or(inline_code.then_some(look.inline_code)),
         code: inline_code,
-        underline: if style.link { Some(blend(look.link, 0.4)) } else { style.underline.then_some(color) },
+        underline: if style.link.is_some() { Some(blend(look.link, 0.4)) } else { style.underline.then_some(color) },
         strike: style.strike,
+        link: style.link.clone(),
     }
 }
 
@@ -410,16 +413,16 @@ fn cells(spans: &[Span], prose: &Prose, look: &Look, code_block: bool, (width, h
                 push_text(&mut out, text, run, code_block, &mut col, ty);
             }
             Span::Image(image) => {
+                let run = run_of(&Style { link: image.link.clone(), ..Style::default() }, prose, look, false);
                 let Some(picture) = &image.picture else {
                     // the crossed-out frame and the description, as the preview shows it
-                    let run = run_of(&Style::default(), prose, look, false);
                     let ix = add_run(&mut out, run.clone());
                     out.cells.push(Cell { what: What::Missing, run: ix, adv: prose.size, pre: 0.0, post: prose.size * 0.25 });
                     push_text(&mut out, &image.alt, run, false, &mut col, ty);
                     continue;
                 };
                 let (w, h) = image_size(image, width, height);
-                let run = add_run(&mut out, run_of(&Style::default(), prose, look, false));
+                let run = add_run(&mut out, run);
                 out.cells.push(Cell { what: What::Picture(out.pictures.len()), run, adv: w, pre: 0.0, post: 0.0 });
                 out.pictures.push(Placed { picture: picture.clone(), w, h, middle: image.middle });
             }
@@ -728,6 +731,20 @@ fn draw_segment(
 ) {
     let (Some(first), Some(last)) = (cells.first(), cells.last()) else { return };
     let run = &p.runs[first.run];
+    if let Some(to @ (Link::Uri(_) | Link::Place(_))) = &run.link {
+        let w = cells.iter().map(Cell::width).sum();
+        let (y, h) = match first.what {
+            What::Picture(i) => {
+                let pic = &p.pictures[i];
+                (if pic.middle { baseline - pic.h / 2.0 - run.size * 0.25 } else { baseline - pic.h }, pic.h)
+            }
+            _ => {
+                let m = ty.metrics(run.font);
+                (baseline - run.raise - m.ascent * run.size, (m.ascent + m.descent) * run.size)
+            }
+        };
+        add_link(items, Rect { x, y, w, h }, to);
+    }
     match first.what {
         What::Picture(i) => {
             let pic = &p.pictures[i];
@@ -813,6 +830,35 @@ fn draw_segment(
             }
         }
     }
+}
+
+/// A link's area in a line, one with the piece before it when that is of the same link (bold words in
+/// it, say).
+fn add_link(items: &mut Vec<Item>, r: Rect, to: &Link) {
+    let last = items.iter_mut().rev().find_map(|i| match i {
+        Item::Link { rect, to } => Some((rect, &*to)),
+        _ => None,
+    });
+    match last {
+        Some((l, link)) if link == to && (l.x + l.w - r.x).abs() < 0.1 => {
+            let bottom = (l.y + l.h).max(r.y + r.h);
+            l.y = l.y.min(r.y);
+            (l.w, l.h) = (r.x + r.w - l.x, bottom - l.y);
+        }
+        _ => items.push(Item::Link { rect: r, to: to.clone() }),
+    }
+}
+
+/// A heading's words for the outline.
+fn plain(spans: &[Span]) -> String {
+    let text: String = spans
+        .iter()
+        .map(|s| match s {
+            Span::Text { text, .. } => text.as_str(),
+            Span::Image(i) => i.alt.as_str(),
+        })
+        .collect();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// A picture frame crossed out, as the preview draws a picture it cannot show.
@@ -1001,7 +1047,12 @@ impl Flow<'_, '_> {
                 let (size, line, _) = heading_metrics(*level);
                 let size = BODY * size;
                 let color = if *level >= 6 { self.look.muted } else { p.color };
+                let from = self.strips.len();
                 self.paragraph(p, spans, &Prose { size, line: size * line, weight: 600, mono: false, color }, true);
+                let title = plain(spans);
+                if let Some(first) = self.strips.get_mut(from).filter(|_| !title.is_empty()) {
+                    first.items.push(Item::Heading { y: 0.0, level: *level, title: title.into() });
+                }
             }
             Kind::Quote(blocks) => {
                 self.decors.push(Decor::Bar { x: p.x, w: 2.0, color: self.look.border });
@@ -1577,6 +1628,10 @@ fn compose(strips: &[Strip], decors: &[Decor], heads: &[Range<usize>], h: f32, c
         }
         page.put(s, top);
         page.empty = false;
+        // (nothing links to a table's row)
+        if let Some(at) = s.at.filter(|_| s.table.is_none()) {
+            page.items.push(Item::Place { y: top, at });
+        }
         if let Some(at) = s.at
             && at <= cursor
             && cursor_at.is_none_or(|(best, _)| at > best)
@@ -1667,10 +1722,11 @@ mod tests {
                         let w: f32 = t.advances.iter().sum();
                         (t.x, t.x + w, t.top, t.top + t.height)
                     }
-                    Item::Fill { rect: r, .. } | Item::Frame { rect: r, .. } | Item::Picture { rect: r, .. } => {
-                        (r.x, r.x + r.w, r.y, r.y + r.h)
-                    }
-                    Item::Line { .. } => continue,
+                    Item::Fill { rect: r, .. }
+                    | Item::Frame { rect: r, .. }
+                    | Item::Picture { rect: r, .. }
+                    | Item::Link { rect: r, .. } => (r.x, r.x + r.w, r.y, r.y + r.h),
+                    Item::Line { .. } | Item::Place { .. } | Item::Heading { .. } => continue,
                 };
                 assert!(x0 >= g.body.x - 0.2 && x1 <= g.body.x + g.body.w + 0.2, "{i:?}");
                 assert!(y0 >= g.body.y - 0.2 && y1 <= g.body.y + g.body.h + 0.2, "{i:?}");
@@ -1712,6 +1768,73 @@ mod tests {
         assert_eq!(fonts, [face(false, 400, false), face(false, 700, false), face(false, 400, false), face(true, 400, false)]);
         assert!(fonts.iter().all(|&f| f < faces("a", 400, "b").len()));
         assert_eq!(faces("a", 400, "b")[face(true, 700, true)], Face { family: "a".into(), weight: 700, italic: true });
+    }
+
+    fn links(l: &Layout, page: usize) -> Vec<(Rect, Link)> {
+        let link = |i: &Item| if let Item::Link { rect, to } = i { Some((*rect, to.clone())) } else { None };
+        l.pages[page].items.iter().filter_map(link).collect()
+    }
+
+    #[test]
+    fn a_link_has_an_area_on_each_of_its_lines() {
+        let setup = a4();
+        let to = Link::Uri("https://example.com".into());
+        let link = Style { link: Some(to.clone()), ..Style::default() };
+        let bold = Style { bold: true, ..link.clone() };
+        let l = lay(vec![block(Kind::Paragraph(vec![text("see "), styled("one ", link.clone()), styled("two", bold), text(".")]))], &setup);
+        // (its bold word is in the same area)
+        let found = links(&l, 0);
+        assert_eq!(found.len(), 1);
+        let (r, t) = (&found[0].0, texts(&l, 0));
+        let (one, dot) = (&t[1], t.last().unwrap());
+        assert!((r.x - one.0).abs() < 0.01 && (r.x + r.w - dot.0).abs() < 0.01, "{r:?} {t:?}");
+        assert!(r.y < one.1 && r.y + r.h > one.1);
+        let l = lay(vec![block(Kind::Paragraph(vec![styled(&"word ".repeat(60), link)]))], &setup);
+        assert_eq!(links(&l, 0).len(), words(&l, 0).len());
+        inside(&l, &setup);
+        let dead = Style { link: Some(Link::Dead), ..Style::default() };
+        assert!(links(&lay(vec![block(Kind::Paragraph(vec![styled("gone", dead)]))], &setup), 0).is_empty());
+    }
+
+    #[test]
+    fn a_picture_can_be_a_link() {
+        let picture = Arc::new(Picture { width: 1, height: 1, rgb: vec![0; 3] });
+        let image = Image {
+            picture: Some(picture),
+            alt: "badge".into(),
+            size: (90.0, 20.0),
+            width: None,
+            height: None,
+            middle: false,
+            link: Some(Link::Place(7)),
+        };
+        let l = lay(vec![block(Kind::Paragraph(vec![Span::Image(image)]))], &a4());
+        let drawn = l.pages[0].items.iter().find_map(|i| if let Item::Picture { rect, .. } = i { Some(*rect) } else { None });
+        assert_eq!(links(&l, 0), [(drawn.unwrap(), Link::Place(7))]);
+    }
+
+    #[test]
+    fn headings_and_places_are_marked_where_they_stand() {
+        let heading = |at, s: &str| Block {
+            at: Some(at),
+            kind: Kind::Heading { level: 2, spans: vec![text(s), styled(" b\n c", Style::default())] },
+        };
+        let rest = |at| Block { at: Some(at), ..para(&"word ".repeat(1500)) };
+        let l = lay(vec![heading(0, "First"), rest(10), heading(9000, "Second")], &a4());
+        let marks = |page: usize| -> Vec<(f32, String)> {
+            let mark = |i: &Item| match i {
+                Item::Place { y, at } => Some((*y, at.to_string())),
+                Item::Heading { y, title, level: 2 } => Some((*y, title.to_string())),
+                _ => None,
+            };
+            l.pages[page].items.iter().filter_map(mark).collect()
+        };
+        let names = |page| marks(page).into_iter().map(|m| m.1).collect::<Vec<_>>();
+        assert_eq!(names(0), ["First b c", "0", "10"]);
+        assert!((marks(0)[0].0 - 20.0).abs() < 0.01);
+        let last = l.pages.len() - 1;
+        assert!(last > 0);
+        assert_eq!(names(last), ["Second b c", "9000"]);
     }
 
     #[test]
@@ -1899,13 +2022,21 @@ mod tests {
         let setup = a4();
         let picture = Some(Arc::new(Picture { width: 1, height: 1, rgb: vec![0; 3] }));
         let image = |w: f32, h: f32| {
-            Span::Image(Image { picture: picture.clone(), alt: String::new(), size: (w, h), width: None, height: None, middle: false })
+            Span::Image(Image {
+                picture: picture.clone(),
+                alt: String::new(),
+                size: (w, h),
+                width: None,
+                height: None,
+                middle: false,
+                link: None,
+            })
         };
         let l = lay(vec![block(Kind::Paragraph(vec![image(4000.0, 1000.0)])), block(Kind::Paragraph(vec![image(100.0, 9000.0)]))], &setup);
         assert_eq!(l.pages.len(), 2);
         inside(&l, &setup);
         // one that is missing shows its description
-        let gone = Image { picture: None, alt: "A cat".into(), size: (0.0, 0.0), width: None, height: None, middle: false };
+        let gone = Image { picture: None, alt: "A cat".into(), size: (0.0, 0.0), width: None, height: None, middle: false, link: None };
         assert_eq!(words(&lay(vec![block(Kind::Paragraph(vec![Span::Image(gone)]))], &setup), 0), ["A cat"]);
     }
 

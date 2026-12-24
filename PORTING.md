@@ -351,7 +351,8 @@ File › Print… (Ctrl+P) on Linux is the same Print dialog as on Windows (`pri
 layout): the owner chose it over GTK's dialog. Its destinations are the CUPS printers, the default
 one first, and "Save to PDF" (as Firefox's on Linux), which works without CUPS. File › Export › PDF
 Document writes the same PDF from a small dialog of its own, always of the preview when the document
-has one (on Windows through Microsoft Print to PDF). "Print using the system dialog…" stays Windows only.
+has one. Windows' export uses the same writer since December 2026 (CLAUDE.md, "PDF files"); only where the
+fonts come from differs. "Print using the system dialog…" stays Windows only.
 
 - **The pages as a PDF** (`rp_win::print::pdf`, with `pdf-writer` and `subsetter`, both new, approved
   by the owner). One PDF page per sheet, of the paper's size as it lies (a landscape sheet is a
@@ -372,6 +373,8 @@ has one (on Windows through Microsoft Print to PDF). "Print using the system dia
   areas, lines and pictures (stored once each, grey when printing in black and white). When the layout
   measured another font than the one drawn (a variable font's bold, which GPUI measures as Regular; another
   fallback), the run is stretched to its place, so that it stays clear of the next one.
+- **Links and the outline** (December 2026; `print/nav.rs`) are in every PDF of a Markdown preview, also in
+  the one that goes to CUPS, where nothing shows of them.
 - **Emoji** come from fontconfig's `emoji` family when it is a font of pictures (Noto Color Emoji with
   CBDT, Debian's and Ubuntu's): each is drawn as a picture, as a PDF cannot embed such a font. Skin tones
   and flags are right, also in plain text. A COLRv1 emoji font (Fedora's) is not read: its emoji come from

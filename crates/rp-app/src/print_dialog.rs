@@ -149,7 +149,9 @@ pub fn export_pdf(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Work
     let me = cx.entity().downgrade();
     let view = cx.new(|cx| {
         let mut dialog = PrintDialog::new(me, &doc, true, window, cx);
-        dialog.load_pdf_printer(window, cx);
+        // (the app's own writer: there is no printer to ask)
+        dialog.prefs.printer = rp_win::print::SAVE_TO_PDF.into();
+        dialog.set_caps(rp_win::print::capabilities(rp_win::print::SAVE_TO_PDF), cx);
         dialog
     });
     let focus = view.read(cx).focus.clone();
@@ -371,29 +373,6 @@ impl PrintDialog {
                 this.printers = Some(list);
                 this.prefs.printer = name.unwrap_or_default();
                 this.set_caps(caps, cx);
-            });
-        }));
-    }
-
-    /// The printer that writes the PDF, and its papers. Without one there is nothing to choose.
-    fn load_pdf_printer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.caps_task = Some(cx.spawn_in(window, async move |this, cx| {
-            let found = cx
-                .background_spawn(async move {
-                    let name = rp_win::print::pdf_printer()?;
-                    let caps = rp_win::print::capabilities(&name);
-                    Some((name, caps))
-                })
-                .await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if let Some((name, caps)) = found {
-                    this.prefs.printer = name;
-                    this.set_caps(caps, cx);
-                    return;
-                }
-                let e = t!("The printer Microsoft Print to PDF is not installed. It is one of Windows' optional features.");
-                notice(NotificationType::Error, crate::i18n::tf("Couldn't export: {error}", &[("error", e)]), window, cx);
-                close(&this.ws, window, cx);
             });
         }));
     }
@@ -706,10 +685,6 @@ impl PrintDialog {
 
     /// OK of the export's dialog: remembers the choices, closes it and exports.
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // (the printer is not known yet: a moment after the dialog opened)
-        if self.prefs.printer.is_empty() {
-            return;
-        }
         let prefs = (&self.prefs).into();
         crate::settings::update_quiet(cx, |s| s.export_pdf = prefs);
         close(&self.ws, window, cx);
@@ -743,7 +718,7 @@ impl PrintDialog {
                 return Ok(false);
             }
             log::info!("print: {} sheets placed in {:?}", sheets.len(), started.elapsed());
-            // (counted from the first page on: before it, Windows' PDF printer only takes them in)
+            // (counted from the first page on: before it, Microsoft Print to PDF only takes them in)
             let done = |done| {
                 if done < sheets.len() {
                     progress.done(done, sheets.len());
@@ -1181,11 +1156,11 @@ fn ink(c: layout::Color) -> Rgba {
 }
 
 impl PrintDialog {
-    /// One thing on the sheet, `scale` pixels to a millimetre.
-    fn draw(&mut self, item: layout::Item, scale: f32) -> AnyElement {
+    /// One thing on the sheet, `scale` pixels to a millimetre. `None` for what is not seen (a link's area).
+    fn draw(&mut self, item: layout::Item, scale: f32) -> Option<AnyElement> {
         let color = self.prefs.color;
         let at = |r: &layout::Rect| div().absolute().left(px(r.x * scale)).top(px(r.y * scale)).w(px(r.w * scale)).h(px(r.h * scale));
-        match item {
+        Some(match item {
             layout::Item::Text(t) => {
                 let face = &self.faces[t.font];
                 div()
@@ -1237,7 +1212,8 @@ impl PrintDialog {
                 let image = self.pictures.shown(&picture, color, rect.w * scale);
                 at(&rect).child(img(image).size_full().object_fit(ObjectFit::Fill)).into_any_element()
             }
-        }
+            layout::Item::Link { .. } | layout::Item::Place { .. } | layout::Item::Heading { .. } => return None,
+        })
     }
 
     fn render_preview(&mut self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -1249,7 +1225,7 @@ impl PrintDialog {
             div().relative().flex_shrink_0().w(px(sw * scale)).h(px(sh * scale)).bg(gpui_kit::white()).shadow_md().overflow_hidden();
         if scale > 0. {
             let items = self.sheet_items(self.sheet_ix);
-            sheet = sheet.children(items.into_iter().map(|i| self.draw(i, scale)));
+            sheet = sheet.children(items.into_iter().filter_map(|i| self.draw(i, scale)));
         }
         let busy = self.busy();
         let error = self.selected.as_ref().err().filter(|_| !busy).cloned();

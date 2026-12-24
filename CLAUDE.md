@@ -77,7 +77,8 @@ crates/rp-win    Windows integration with the same API everywhere (stubs where n
                  a window's own (system) menu (window_menu.rs), the menus' popup windows (no activation on click, rounded
                  corners, Mica / Mica Alt / Acrylic backdrop),
                  printing (printers and their papers via winspool, GDI output, the system print dialog;
-                 on Linux the pages as a PDF, print/pdf.rs, sent to CUPS through its tools, print/cups.rs).
+                 on Linux the pages as a PDF, sent to CUPS through its tools, print/cups.rs), PDF files
+                 on both ("PDF files", below: print/pdf.rs, nav.rs, save.rs).
                  On Linux: the tray as a StatusNotifierItem (ksni), file types and start at sign-in
                  through the user's desktop entries (desktop.rs, which also removes an AppImage and
                  its traces), rustyfiles or the file manager over D-Bus (system.rs, `reveal`), raising a
@@ -117,14 +118,15 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       in the background. File › Export › PDF Document (`export_pdf`, the command `ExportPdf`,
                       no default key) opens the same `PrintDialog` as a small options dialog (`export`,
                       `render_export`: no preview, the window dimmed), and OK makes the pages on
-                      `rp_win::print::pdf_printer` (Microsoft Print to PDF on Windows, "Save to PDF" on
-                      Linux). Its choices are its own (`Settings::export_pdf`, saved at OK; never the Print
+                      `rp_win::print::SAVE_TO_PDF`, the app's own writer on Windows and Linux ("PDF files",
+                      below). Its choices are its own (`Settings::export_pdf`, saved at OK; never the Print
                       dialog's, the owner's choice, December 2026); not asked: every page, one to a sheet, in
                       colour. It always exports the preview when the document has one, whether the tab
                       shows it or not, and waits for its pages. Nothing is left out: a JSON tree has every
                       node open and its long values whole, and data over the preview's 50,000 rows or
                       nodes is exported as text. Once the file is chosen everything runs in the background
-                      (layout, drawing, writing) and the ring counts the pages. Microsoft Print to PDF takes
+                      (layout, drawing, writing) and the ring counts the pages. Microsoft Print to PDF, one
+                      of the Print dialog's printers on Windows (the export used it up to 0.8.1), takes
                       the pages at once and makes the PDF from them inside `EndDoc` (1,100 pages: 5 s, then
                       199 s, one core busy in Windows' `printfilterpipelinesvc`), so for a job that writes a
                       file the count is the spooler's `PagesPrinted`, asked for from another thread
@@ -670,7 +672,29 @@ release build and a start-up check (PORTING.md).
     pages…", Print waits. When there is no preview (over 2 MiB, not valid JSON, empty) the switch is off and
     grayed out with the reason, and the text prints.
   - In black and white the dialog's pages still show emoji in colour (GPUI draws them); paper does not.
-  - *Not done*: links are not clickable in the PDF; web pictures show their description, as in the preview.
+  - *Not done*: web pictures show their description, as in the preview.
+- **PDF files** (December 2026): `rp_win::print::pdf` writes them on Windows too, for File › Export and
+  Linux's "Save to PDF" and CUPS. Up to 0.8.1 Windows' export went through Microsoft Print to PDF, which can have
+  neither links nor an outline and made about 5.5 pages a second. The Print dialog on Windows still
+  prints to that printer through GDI when it is chosen, without links.
+  - *Links and headings* are `print::Item`s that are not seen (`Link`, `Place`, `Heading`), so they move with
+    the pages' items (pages per sheet, scale); the dialog and GDI pass over them. `print_preview.rs` finds a
+    link's target (`Markdown::link`: `#id` as the preview's `scroll_to` does, reference links by their
+    definitions), `rich.rs` its area on each line and the places, `print/nav.rs` writes them. A link whose
+    place is not among the printed pages is left out.
+  - *Addresses* (`print::uri`): scripts and `data:` are left out; a link to another file stays as written, so
+    it is looked for from the PDF's folder, in viewers that follow such links.
+  - *The outline* shows the first two levels at once. Only Markdown previews have one.
+  - *Fonts on Windows* come from DirectWrite (`print/dwrite.rs`, `System`): the family's file at its weight,
+    and for each letter it does not have the font the screen would take. Emoji (Segoe UI Emoji, coloured layers,
+    which a PDF cannot embed) are drawn by Direct2D as pictures that name their characters.
+  - *Which signs are emoji* (⚠️, ✔, ❤️ and the other older ones too): on Windows what DirectWrite shows in colour,
+    as the editor; on Linux Unicode's rules (`pdf::emoji_ranges`).
+  - *Text to copy and search*: each glyph is mapped to its characters (ToUnicode); where that is not enough
+    (Hindi's vowels, marks over Latin letters) the text is written beside the glyphs (ActualText). Read back
+    with poppler, PDFium (Chrome) and MuPDF, which differ: change this only with all three. Known gaps: Hebrew
+    and Arabic *with vowel signs* come out with the signs beside the wrong letter in some readers, PDFium
+    puts a space into some Hindi words, and Persian's zero-width joiners are left out.
 - **Export to HTML** (December 2026). Every document has a page (`HtmlSource::page` in export.rs), nothing is
   refused. *Markdown*: `rp_core::markdown::html`
   parses `prepare`'s text with the preview's own `markdown` crate and writes the page itself from the syntax

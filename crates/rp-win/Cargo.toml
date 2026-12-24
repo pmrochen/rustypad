@@ -21,9 +21,8 @@ raw-window-handle = "0.6"
 ashpd = { version = "0.13", default-features = false, features = ["settings", "open_uri", "async-io"] }
 futures = "0.3"
 # the icon in the notification area (StatusNotifierItem over D-Bus; zbus and async-io are already in
-# the build through GPUI), and its picture decoded from the app's PNG
+# the build through GPUI), its picture decoded from the app's PNG (image, below)
 ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
 # XDG activation on the Wayland connection GPUI made (libwayland, loaded at run time, and the
 # protocols are in the build through GPUI, with the same features)
 wayland-client = { version = "0.31", features = ["system", "dlopen"] }
@@ -40,18 +39,21 @@ libc = "0.2"
 # the build through rp-core)
 spellbook = "0.4"
 encoding_rs = "0.8"
-# printing: the pages as a PDF (pdf-writer, and subsetter to embed only the glyphs used, with its
+yeslogic-fontconfig-sys = "6"
+
+[target.'cfg(any(windows, all(unix, not(target_os = "macos"))))'.dependencies]
+# printing and the export: the pages as a PDF (pdf-writer, and subsetter to embed only the glyphs used, with its
 # variable-font support, which makes an instance of a variable font at the printed weight and turns
 # CFF2 into TrueType: it brings write-fonts and its own versions of read-fonts and skrifa, about 1 MB),
 # its text shaped (rustybuzz, with ttf-parser), put in visual order (unicode-bidi) and compressed
-# (flate2), in the fonts fontconfig finds; all but the first two are in the build through GPUI, with
-# the same features
+# (flate2), in the fonts fontconfig or DirectWrite finds, and the pictures of emoji (image). All but
+# the first two are in the build through GPUI, with the same features
 pdf-writer = "0.16"
 subsetter = { version = "0.2.6", features = ["variable-fonts"] }
 rustybuzz = "0.20"
 unicode-bidi = "0.3"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
-yeslogic-fontconfig-sys = "6"
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(windows)'.dependencies]
 # the tray thread's queue

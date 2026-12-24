@@ -384,7 +384,6 @@
  "The file manager and the command line open files in the window you used last, or in a window of their own.": "文件管理器和命令行在上次使用的窗口或单独的窗口中打开文件。",
  "The height of a line, in percent of the font size. Printing uses it too.": "行的高度，以字号的百分比表示。打印时也会使用。",
  "The menu bar, its buttons and the menus get smaller, with less space around their items. Text and icons stay the same size.": "菜单栏及其按钮和菜单变小，项目周围的空白更少。图标和文字大小不变。",
- "The printer Microsoft Print to PDF is not installed. It is one of Windows' optional features.": "未安装打印机 Microsoft Print to PDF。它是 Windows 的可选功能之一。",
  "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "状态栏显示文本和所选内容中的字数。仅适用于纯文本和 Markdown 文件。",
  "The tab strip gets thinner. Icons and text stay the same size.": "标签栏变窄。图标和文字大小不变。",
  "Theme": "主题",

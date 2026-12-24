@@ -1,15 +1,17 @@
-//! The printed sheets as a PDF, which is what CUPS prints (its filters turn it into what each
-//! printer takes) and what "Save to PDF" writes.
+//! The printed sheets as a PDF: the file File › Export and "Save to PDF" write, on Windows and Linux,
+//! and what CUPS prints (its filters turn it into what each printer takes).
 //!
 //! Each sheet is one page of the paper's size as it lies (a landscape sheet is a landscape page).
 //! The text is in the editor's font, embedded as a subset; a character the font lacks comes from
-//! the font fontconfig falls back to (Chinese, Arabic, Hebrew…), as on the screen. Runs are shaped
+//! the font the system falls back to (Chinese, Arabic, Hebrew…), as on the screen. Runs are shaped
 //! with rustybuzz (Arabic joins, ligatures, marks) after the bidirectional algorithm has put them in
 //! their visual order, so right-to-left text reads as in the preview, starting at the run's left
 //! edge. Glyphs keep the advances the font gives them, which is what the preview draws (the
 //! layout's own widths are those of the same font). Every glyph is mapped back to its characters
-//! (ToUnicode), so the text can be selected, searched and copied, and the document's name is the
-//! PDF's title.
+//! (ToUnicode), so the text can be selected, searched and copied; where that is not enough, because a
+//! glyph stands for something else here than elsewhere or the glyphs are not in the letters' order
+//! (Hindi, Thai's marks), the letters are written beside them (ActualText). The document's name is
+//! the PDF's title.
 //!
 //! A variable font (Ubuntu Mono and Ubuntu Sans Mono on Ubuntu, Cascadia Mono, Fedora's Noto Sans
 //! CJK) is printed at the editor's weight, as CSS does: the weight axis is set to it, within the
@@ -19,8 +21,13 @@
 //! without an italic is slanted.
 //!
 //! A printed preview brings several fonts (the UI's for its text, bold, italic, the editor's for
-//! code), colours, areas, lines and pictures. Emoji come from a font of pictures (Noto Color Emoji),
-//! which a PDF cannot embed: each is drawn as a picture that names its character (ActualText).
+//! code), colours, areas, lines and pictures. Emoji come from a font of pictures (Noto Color Emoji)
+//! or of coloured layers (Segoe UI Emoji), which a PDF cannot embed: each is drawn as a picture that
+//! names its character (ActualText).
+//!
+//! Its links can be clicked: an address opens, and a link inside the document goes to its place on a
+//! page. The headings make the outline (bookmarks) that PDF viewers show beside the pages, as deep as
+//! their levels.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::Write as _;
@@ -34,7 +41,14 @@ use rp_core::print::{Color, Face, Item, MM_PER_PT, Picture, Text};
 use rustybuzz::ttf_parser;
 use unicode_bidi::{BidiClass, ParagraphBidiInfo};
 
-use super::fonts::FontRef;
+use super::nav::Nav;
+
+/// A font file and the face in it (a collection, `.ttc`, holds several).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FontRef {
+    pub path: PathBuf,
+    pub index: u32,
+}
 
 /// What the PDF is of.
 pub struct Doc<'a> {
@@ -57,12 +71,92 @@ pub trait Fonts {
     fn emoji(&mut self) -> Option<FontRef> {
         None
     }
+    /// The parts of a text written in `face` that the system shows as coloured emoji, where it can tell;
+    /// else Unicode's rules decide (`emoji_ranges`).
+    fn emoji_in(&mut self, _face: &Face, _text: &str) -> Option<Vec<Range<usize>>> {
+        None
+    }
+    /// An emoji drawn by the system, where that font has coloured layers instead of pictures.
+    fn emoji_picture(&mut self, _: &str) -> Option<EmojiPicture> {
+        None
+    }
 }
+
+/// An emoji's picture, its transparency (a byte a pixel), and its place.
+pub struct EmojiPicture {
+    pub picture: Picture,
+    pub alpha: Vec<u8>,
+    pub place: Place,
+}
+
+/// Where an emoji's picture goes: left, bottom, width and height in ems.
+#[derive(Clone, Copy)]
+pub struct Place(pub [f32; 4]);
 
 /// Characters that are drawn as coloured pictures: other fonts have some of them as plain signs, but
 /// not the ones made of several characters (skin tones, families, flags).
 fn is_emoji(c: char) -> bool {
-    matches!(c as u32, 0x1F1E6..=0x1F1FF | 0x1F300..=0x1F64F | 0x1F680..=0x1F6FF | 0x1F900..=0x1F9FF | 0x1FA70..=0x1FAFF)
+    matches!(c as u32, 0x1F1E6..=0x1F1FF | 0x1F300..=0x1F64F | 0x1F680..=0x1F6FF | 0x1F7E0..=0x1F7F0 | 0x1F900..=0x1F9FF | 0x1FA70..=0x1FAFF)
+}
+
+/// The older signs that Unicode shows in colour unless told otherwise (Emoji_Presentation).
+fn is_emoji_sign(c: char) -> bool {
+    matches!(c as u32,
+        0x231A..=0x231B | 0x23E9..=0x23EC | 0x23F0 | 0x23F3 | 0x25FD..=0x25FE | 0x2614..=0x2615 | 0x2648..=0x2653 | 0x267F
+        | 0x2693 | 0x26A1 | 0x26AA..=0x26AB | 0x26BD..=0x26BE | 0x26C4..=0x26C5 | 0x26CE | 0x26D4 | 0x26EA | 0x26F2..=0x26F3
+        | 0x26F5 | 0x26FA | 0x26FD | 0x2705 | 0x270A..=0x270B | 0x2728 | 0x274C | 0x274E | 0x2753..=0x2755 | 0x2757
+        | 0x2795..=0x2797 | 0x27B0 | 0x27BF | 0x2B1B..=0x2B1C | 0x2B50 | 0x2B55
+        | 0x1F004 | 0x1F0CF | 0x1F18E | 0x1F191..=0x1F19A | 0x1F201 | 0x1F21A | 0x1F22F | 0x1F232..=0x1F236 | 0x1F238..=0x1F23A
+        | 0x1F250..=0x1F251)
+}
+
+/// "Show the sign before in colour" and "as plain text".
+const IN_COLOUR: char = '\u{FE0F}';
+const AS_TEXT: char = '\u{FE0E}';
+
+/// Whether a text may have an emoji in it: most have none, and need no closer look.
+fn may_have_emoji(text: &str) -> bool {
+    !text.is_ascii()
+        && text
+            .chars()
+            .any(|c| c == IN_COLOUR || matches!(c as u32, 0x203C..=0x2BFF | 0x3030 | 0x303D | 0x3297 | 0x3299 | 0x1F000..=0x1FAFF))
+}
+
+/// The parts of a text to show as coloured emoji, by Unicode's rules: an emoji with all that belongs to
+/// it. `own` tells which characters the text's font has, `emoji` those of the emoji font.
+fn emoji_ranges(text: &str, own: &dyn Fn(char) -> bool, emoji: &dyn Fn(char) -> bool) -> Vec<Range<usize>> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let at = |i: usize| chars.get(i).map(|c| c.1);
+    let mut out: Vec<Range<usize>> = Vec::new();
+    let mut i = 0;
+    while let Some(c) = at(i) {
+        let shown = match at(i + 1) {
+            Some(AS_TEXT) => false,
+            // (a digit only in a keycap)
+            Some(IN_COLOUR) => !c.is_ascii() || at(i + 2) == Some('\u{20E3}'),
+            _ => is_emoji(c) || is_emoji_sign(c) && !own(c),
+        };
+        let start = i;
+        i += 1;
+        if !shown || !emoji(c) {
+            continue;
+        }
+        loop {
+            match at(i) {
+                // a keycap, a skin tone, the letters in a flag of a part of a country
+                Some(IN_COLOUR | '\u{20E3}' | '\u{1F3FB}'..='\u{1F3FF}' | '\u{E0020}'..='\u{E007F}') => i += 1,
+                // joined with the next one (a family)
+                Some('\u{200D}') if at(i + 1).is_some_and(emoji) => i += 2,
+                _ => break,
+            }
+        }
+        let end = chars.get(i).map_or(text.len(), |c| c.0);
+        match out.last_mut() {
+            Some(r) if r.end == chars[start].0 => r.end = end,
+            _ => out.push(chars[start].0..end),
+        }
+    }
+    out
 }
 
 /// How far a font without an italic of its own is slanted.
@@ -77,8 +171,11 @@ struct Glyph {
     gid: u16,
     x: f32,
     y: f32,
-    /// The characters it stands for, on the first glyph of each cluster.
+    /// Its cluster's characters, on the first glyph of each cluster.
     text: Option<String>,
+    /// The characters it stands for itself, where its cluster has several glyphs.
+    own: Option<String>,
+    rtl: bool,
 }
 
 /// A loaded font.
@@ -87,8 +184,17 @@ struct Font {
     index: u32,
     /// The weight axis' value to print at (a variable font asked for a weight other than its default).
     wght: Option<f32>,
-    /// It holds pictures instead of outlines (Noto Color Emoji).
-    bitmaps: bool,
+    emoji: Emoji,
+}
+
+/// Whether a font's letters are drawn as pictures.
+#[derive(Clone, Copy, PartialEq)]
+enum Emoji {
+    No,
+    /// It holds them (Noto Color Emoji).
+    Held,
+    /// The system draws them (`Fonts::emoji_picture`).
+    Drawn,
 }
 
 const WGHT: [u8; 4] = *b"wght";
@@ -99,6 +205,37 @@ struct Usage {
     remap: subsetter::GlyphRemapper,
     /// New glyph id → the characters it shows (the first ones it was used for).
     unicode: HashMap<u16, String>,
+}
+
+impl Usage {
+    /// Notes what a cluster's glyphs stand for. Whether their characters, read in order, are the
+    /// cluster's: else these have to be written beside it.
+    fn note(&mut self, cluster: &[Glyph]) -> bool {
+        let text = cluster[0].text.as_deref().unwrap_or_default();
+        // (a font often has one glyph for the space and the no-break space, which are alike to a reader)
+        let plain = |t: &str| t.replace('\u{A0}', " ");
+        let mut read = Vec::with_capacity(cluster.len());
+        for g in cluster {
+            let own = if cluster.len() == 1 { text } else { g.own.as_deref().unwrap_or_default() };
+            let new = self.remap.remap(g.gid);
+            // (a joiner's glyph is an empty one, often the space's)
+            if !own.chars().all(|c| unicode_bidi::bidi_class(c) == BidiClass::BN) {
+                self.unicode.entry(new).or_insert_with(|| plain(own));
+            }
+            read.push(new);
+        }
+        if cluster[0].rtl {
+            read.reverse();
+        }
+        let mut read = read.iter().map(|g| self.unicode.get(g).map_or("", String::as_str));
+        if let [_] = cluster {
+            // (nearly all of them)
+            let read = read.next_back().unwrap_or_default();
+            return read == text || read == plain(text);
+        }
+        // (a glyph without characters is read in each viewer's own way)
+        read.clone().all(|t| !t.is_empty()) && read.collect::<String>() == plain(text)
+    }
 }
 
 fn shaping_face(f: &Font) -> Option<rustybuzz::Face<'_>> {
@@ -145,8 +282,8 @@ fn load(files: &mut Files, r: &FontRef, weight: u16) -> Option<Font> {
         .map(|a| ((weight as f32).clamp(a.min_value, a.max_value), a.def_value))
         .and_then(|(w, default)| (w != default).then_some(w));
     let t = face.tables();
-    let bitmaps = t.glyf.is_none() && t.cff.is_none() && t.cff2.is_none();
-    Some(Font { data, index: r.index, wght, bitmaps })
+    let emoji = if t.glyf.is_none() && t.cff.is_none() && t.cff2.is_none() { Emoji::Held } else { Emoji::No };
+    Some(Font { data, index: r.index, wght, emoji })
 }
 
 /// Marks and joiners stay in the font of the character before them (when it has them), so a base
@@ -162,30 +299,52 @@ struct Chosen {
     of: HashMap<(usize, char), usize>,
     /// Each face's own font.
     primary: HashMap<usize, usize>,
+    /// The emoji font, and what each text (in its face) takes from it.
+    emoji: Option<usize>,
+    pictured: HashMap<(usize, String), Vec<Range<usize>>>,
 }
 
 impl Chosen {
     fn font(&self, face: usize, c: char) -> usize {
         self.of.get(&(face, c)).or(self.primary.get(&face)).copied().unwrap_or(0)
     }
+
+    fn pictured(&self, face: usize, text: &str) -> &[Range<usize>] {
+        if self.pictured.is_empty() || text.is_ascii() {
+            return &[];
+        }
+        self.pictured.get(&(face, text.to_string())).map_or(&[], Vec::as_slice)
+    }
 }
 
 /// Chooses a font for every character of the sheets: the face's own when it has it, else a fallback.
 fn assign(sheets: &[Vec<Item>], faces: &[Face], src: &mut dyn Fonts) -> anyhow::Result<Chosen> {
-    let mut chars: std::collections::BTreeMap<usize, BTreeSet<char>> = Default::default();
+    // each face's texts, those that may have emoji only once
+    let mut texts: std::collections::BTreeMap<usize, (BTreeSet<char>, BTreeSet<&str>)> = Default::default();
     for item in sheets.iter().flatten() {
         if let Item::Text(t) = item
             && !t.text.is_empty()
         {
-            chars.entry(t.font).or_default().extend(t.text.chars().filter(|c| !c.is_control()));
+            let (chars, special) = texts.entry(t.font).or_default();
+            if may_have_emoji(&t.text) {
+                special.insert(&t.text);
+            } else {
+                chars.extend(t.text.chars().filter(|c| !c.is_control()));
+            }
         }
     }
     let mut out = Chosen::default();
     let mut refs: Vec<(FontRef, Option<u32>)> = Vec::new();
     let mut files = Files::default();
+    let emoji = src.emoji();
+    // (asked once with a letter it surely has)
+    let drawn = emoji.is_some() && src.emoji_picture("\u{1F600}").is_some();
     // a font's place in the list; the same file at the same weight is one font
     let mut add = |fonts: &mut Vec<Font>, r: FontRef, weight: u16| -> Option<usize> {
-        let f = load(&mut files, &r, weight)?;
+        let mut f = load(&mut files, &r, weight)?;
+        if drawn && emoji.as_ref() == Some(&r) && f.emoji == Emoji::No {
+            (f.emoji, f.wght) = (Emoji::Drawn, None);
+        }
         let key = (r, f.wght.map(f32::to_bits));
         if let Some(i) = refs.iter().position(|x| *x == key) {
             return Some(i);
@@ -194,23 +353,39 @@ fn assign(sheets: &[Vec<Item>], faces: &[Face], src: &mut dyn Fonts) -> anyhow::
         refs.push(key);
         Some(fonts.len() - 1)
     };
-    for (ix, chars) in chars {
+    for (ix, (mut chars, special)) in texts {
         let face = faces.get(ix).ok_or_else(|| anyhow::anyhow!("a font is missing"))?;
         let r = src.primary(face).ok_or_else(|| anyhow::anyhow!("no font was found to print with"))?;
         let path = r.path.clone();
         let primary = add(&mut out.fonts, r, face.weight).ok_or_else(|| anyhow::anyhow!("couldn't read the font {}", path.display()))?;
         out.primary.insert(ix, primary);
+        for text in special {
+            let ranges = match &emoji {
+                Some(r) => src.emoji_in(face, text).unwrap_or_else(|| {
+                    // (a file read already, or one that is read only now that it is needed)
+                    let i = add(&mut out.fonts, r.clone(), 400);
+                    let has = |i: usize, c| covers(&out.fonts[i], c);
+                    i.map_or(vec![], |i| emoji_ranges(text, &|c| has(primary, c), &|c| has(i, c)))
+                }),
+                None => vec![],
+            };
+            let ranges = match (ranges.is_empty(), &emoji) {
+                (false, Some(r)) => {
+                    out.emoji = add(&mut out.fonts, r.clone(), 400).filter(|&i| out.fonts[i].emoji != Emoji::No);
+                    if out.emoji.is_some() { ranges } else { vec![] }
+                }
+                _ => vec![],
+            };
+            let rest = text.char_indices().filter(|(i, c)| !c.is_control() && !ranges.iter().any(|r| r.contains(i)));
+            chars.extend(rest.map(|(_, c)| c));
+            if !ranges.is_empty() {
+                out.pictured.insert((ix, text.to_string()), ranges);
+            }
+        }
         // the fonts this face has used so far
         let mut mine = vec![primary];
         for c in chars {
             let mut found = mine.iter().copied().find(|&i| covers(&out.fonts[i], c));
-            if is_emoji(c)
-                && let Some(i) = src.emoji().and_then(|r| add(&mut out.fonts, r, 400))
-                && out.fonts[i].bitmaps
-                && covers(&out.fonts[i], c)
-            {
-                found = Some(i);
-            }
             if found.is_none()
                 && !clings(c)
                 && let Some(i) = src.fallback(face, c).and_then(|r| add(&mut out.fonts, r, face.weight))
@@ -230,11 +405,16 @@ fn assign(sheets: &[Vec<Item>], faces: &[Face], src: &mut dyn Fonts) -> anyhow::
 
 /// The run's characters cut where the font changes (byte ranges of `text`, logical order).
 fn font_segments(text: &str, range: Range<usize>, face: usize, chosen: &Chosen) -> Vec<(Range<usize>, usize)> {
+    let pictured = chosen.pictured(face, text);
     let mut segs: Vec<(Range<usize>, usize)> = Vec::new();
     for (i, c) in text[range.clone()].char_indices() {
         let at = range.start + i;
         let mut font = chosen.font(face, c);
-        if clings(c)
+        if let Some(emoji) = chosen.emoji
+            && pictured.iter().any(|r| r.contains(&at))
+        {
+            font = emoji;
+        } else if clings(c)
             && let Some(last) = segs.last()
             && covers(&chosen.fonts[last.1], c)
         {
@@ -276,26 +456,52 @@ fn shape(text: &str, face: usize, chosen: &Chosen, faces: &[rustybuzz::Face]) ->
             let shaped = rustybuzz::shape(face, &[], buf);
             // each cluster's characters: from its start to the next cluster's
             let starts: BTreeSet<usize> = shaped.glyph_infos().iter().map(|g| g.cluster as usize).collect();
-            let mut named = BTreeSet::new();
-            for (info, pos) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
-                let start = info.cluster as usize;
-                let text = named.insert(start).then(|| {
-                    let end = starts.range(start + 1..).next().copied().unwrap_or(s.len());
-                    s.get(start..end).unwrap_or_default().to_string()
-                });
-                out.push(Glyph {
-                    at: seg.start + start,
-                    font,
-                    gid: info.glyph_id as u16,
-                    x: pen + pos.x_offset as f32 / upem,
-                    y: pos.y_offset as f32 / upem,
-                    text,
-                });
-                pen += pos.x_advance as f32 / upem;
+            let (infos, positions) = (shaped.glyph_infos(), shaped.glyph_positions());
+            let mut done = 0;
+            for cluster in infos.chunk_by(|a, b| a.cluster == b.cluster) {
+                let start = cluster[0].cluster as usize;
+                let end = starts.range(start + 1..).next().copied().unwrap_or(s.len());
+                let text = s.get(start..end).unwrap_or_default();
+                let mut own = if cluster.len() > 1 { own_characters(face, text, cluster) } else { vec![] }.into_iter();
+                // a joiner on its own has done its work and shows nothing; its empty glyph would only cut
+                // the word in two for who reads the PDF
+                let unseen = !text.is_empty() && text.chars().all(|c| unicode_bidi::bidi_class(c) == BidiClass::BN);
+                for (i, (info, pos)) in cluster.iter().zip(&positions[done..]).enumerate() {
+                    if unseen {
+                        pen += pos.x_advance as f32 / upem;
+                        continue;
+                    }
+                    out.push(Glyph {
+                        at: seg.start + start,
+                        font,
+                        gid: info.glyph_id as u16,
+                        x: pen + pos.x_offset as f32 / upem,
+                        y: pos.y_offset as f32 / upem,
+                        text: (i == 0).then(|| text.to_string()),
+                        own: own.next(),
+                        rtl,
+                    });
+                    pen += pos.x_advance as f32 / upem;
+                }
+                done += cluster.len();
             }
         }
     }
     (out, pen)
+}
+
+/// What each glyph of a cluster stands for: the character whose glyph it is, and the first of the
+/// others for the characters that are left.
+fn own_characters(face: &rustybuzz::Face, text: &str, cluster: &[rustybuzz::GlyphInfo]) -> Vec<String> {
+    let mut left: Vec<(char, Option<u32>)> = text.chars().map(|c| (c, face.glyph_index(c).map(|g| g.0 as u32))).collect();
+    let mut own: Vec<String> = cluster
+        .iter()
+        .map(|g| left.iter().position(|c| c.1 == Some(g.glyph_id)).map_or(String::new(), |i| left.remove(i).0.into()))
+        .collect();
+    if let Some(first) = own.iter_mut().find(|t| t.is_empty()) {
+        *first = left.iter().map(|c| c.0).collect();
+    }
+    own
 }
 
 fn compress(data: &[u8]) -> Vec<u8> {
@@ -309,8 +515,9 @@ fn compress(data: &[u8]) -> Vec<u8> {
 struct Images {
     list: Vec<Image>,
     pictures: HashMap<*const Picture, usize>,
-    /// Emoji, by font and glyph; `None` for one that could not be read.
-    glyphs: HashMap<(usize, u16), Option<(usize, Emoji)>>,
+    /// Emoji, by font and glyph, or by their characters; `None` for one that could not be read.
+    glyphs: HashMap<(usize, u16), Option<(usize, Place)>>,
+    drawn: HashMap<String, Option<(usize, Place)>>,
 }
 
 /// A picture as the PDF stores it.
@@ -323,10 +530,6 @@ struct Image {
     grey: bool,
     alpha: Option<(Ref, Vec<u8>)>,
 }
-
-/// Where an emoji's picture goes: left, bottom, width and height in ems.
-#[derive(Clone, Copy)]
-struct Emoji([f32; 4]);
 
 impl Images {
     fn add(&mut self, p: &Picture, alpha: Option<Vec<u8>>, color: bool, next: &mut impl FnMut() -> Ref) -> usize {
@@ -351,12 +554,25 @@ impl Images {
         i
     }
 
-    fn emoji(&mut self, font: usize, f: &Font, gid: u16, color: bool, next: &mut impl FnMut() -> Ref) -> Option<(usize, Emoji)> {
-        if let Some(e) = self.glyphs.get(&(font, gid)) {
+    fn emoji(&mut self, g: &Glyph, f: &Font, src: &mut dyn Fonts, color: bool, next: &mut impl FnMut() -> Ref) -> Option<(usize, Place)> {
+        // (what more glyphs an emoji's first one has are in the system's picture)
+        let words = if f.emoji == Emoji::Drawn { Some(g.text.as_deref().filter(|t| !t.is_empty())?) } else { None };
+        let known = match words {
+            Some(words) => self.drawn.get(words),
+            None => self.glyphs.get(&(g.font, g.gid)),
+        };
+        if let Some(e) = known {
             return *e;
         }
-        let made = emoji_picture(f, gid).map(|(p, alpha, at)| (self.add(&p, Some(alpha), color, next), at));
-        self.glyphs.insert((font, gid), made);
+        let made = match words {
+            Some(words) => src.emoji_picture(words),
+            None => held_picture(f, g.gid),
+        };
+        let made = made.map(|e| (self.add(&e.picture, Some(e.alpha), color, next), e.place));
+        match words {
+            Some(words) => self.drawn.insert(words.to_string(), made),
+            None => self.glyphs.insert((g.font, g.gid), made),
+        };
         made
     }
 
@@ -384,8 +600,8 @@ impl Images {
     }
 }
 
-/// An emoji's picture out of its font, its transparency, and its place.
-fn emoji_picture(f: &Font, gid: u16) -> Option<(Picture, Vec<u8>, Emoji)> {
+/// An emoji's picture out of its font.
+fn held_picture(f: &Font, gid: u16) -> Option<EmojiPicture> {
     let face = ttf_parser::Face::parse(&f.data, f.index).ok()?;
     let r = face.glyph_raster_image(ttf_parser::GlyphId(gid), 160)?;
     if r.format != ttf_parser::RasterImageFormat::PNG {
@@ -393,11 +609,11 @@ fn emoji_picture(f: &Font, gid: u16) -> Option<(Picture, Vec<u8>, Emoji)> {
     }
     let px = image::load_from_memory_with_format(r.data, image::ImageFormat::Png).ok()?.into_rgba8();
     let em = r.pixels_per_em.max(1) as f32;
-    let at = Emoji([r.x as f32 / em, r.y as f32 / em, r.width as f32 / em, r.height as f32 / em]);
+    let place = Place([r.x as f32 / em, r.y as f32 / em, r.width as f32 / em, r.height as f32 / em]);
     let (width, height) = px.dimensions();
     let rgb = px.pixels().flat_map(|p| [p[0], p[1], p[2]]).collect();
     let alpha = px.pixels().map(|p| p[3]).collect();
-    Some((Picture { width, height, rgb }, alpha, at))
+    Some(EmojiPicture { picture: Picture { width, height, rgb }, alpha, place })
 }
 
 /// A sheet's drawing instructions being written; lengths in points from the sheet's bottom left.
@@ -505,14 +721,16 @@ pub fn write(
 
     let (sw, sh) = (doc.sheet_mm.0 / MM_PER_PT, doc.sheet_mm.1 / MM_PER_PT);
     let mut pdf = Pdf::new();
-    let mut page_ids = Vec::new();
+    // (an empty document has a page too: a PDF needs one)
+    let page_ids: Vec<Ref> = (0..sheets.len().max(1)).map(|_| next()).collect();
+    let nav = Nav::new(sheets, sh);
     let mut images = Images::default();
     {
         let faces: Vec<rustybuzz::Face> = fonts
             .iter()
             .map(|f| shaping_face(f).ok_or_else(|| anyhow::anyhow!("a font couldn't be read")))
             .collect::<anyhow::Result<_>>()?;
-        for sheet in sheets {
+        for (n, sheet) in sheets.iter().enumerate() {
             if cancelled() {
                 return Ok(None);
             }
@@ -533,6 +751,7 @@ pub fn write(
                             &mut usage,
                             &mut images,
                             &mut on_page,
+                            src,
                             &mut next,
                         );
                     }
@@ -571,18 +790,22 @@ pub fn write(
                         let (w, h) = (rect.w / MM_PER_PT, rect.h / MM_PER_PT);
                         c.image(&image_name(i), [rect.x / MM_PER_PT, sh - rect.y / MM_PER_PT - h, w, h]);
                     }
+                    Item::Link { .. } | Item::Place { .. } | Item::Heading { .. } => {}
                 }
             }
-            let id = next();
+            let links = nav.links(&mut pdf, sheet, sh, &page_ids, &mut next);
             let content_id = next();
             let data = compress(&c.c.finish());
             pdf.stream(content_id, &data).filter(Filter::FlateDecode);
-            let mut page = pdf.page(id);
+            let mut page = pdf.page(page_ids[n]);
             page.media_box(Rect::new(0., 0., sw, sh)).parent(pages_id).contents(content_id);
+            if !links.is_empty() {
+                page.annotations(links);
+            }
             let mut res = page.resources();
             let mut fd = res.fonts();
             for (i, (name, fid)) in names.iter().zip(&font_ids).enumerate() {
-                if !fonts[i].bitmaps {
+                if fonts[i].emoji == Emoji::No {
                     fd.pair(Name(name.as_bytes()), *fid);
                 }
             }
@@ -596,30 +819,55 @@ pub fn write(
             }
             res.finish();
             page.finish();
-            page_ids.push(id);
-            done(page_ids.len());
+            done(n + 1);
         }
     }
-    if page_ids.is_empty() {
-        // (a PDF needs a page: an empty document prints an empty sheet)
-        let id = next();
-        pdf.page(id).media_box(Rect::new(0., 0., sw, sh)).parent(pages_id);
-        page_ids.push(id);
+    if sheets.is_empty() {
+        pdf.page(page_ids[0]).media_box(Rect::new(0., 0., sw, sh)).parent(pages_id);
     }
     pdf.pages(pages_id).kids(page_ids.iter().copied()).count(page_ids.len() as i32);
+    let outline = nav.outline(&mut pdf, &page_ids, &mut next);
     let mut cat = pdf.catalog(catalog_id);
     cat.pages(pages_id);
+    if let Some(id) = outline {
+        cat.outlines(id);
+    }
     cat.viewer_preferences().display_doc_title(true);
     cat.finish();
     pdf.document_info(info_id).title(TextStr(doc.title)).producer(TextStr("rustypad"));
 
     images.write(&mut pdf);
     for (i, f) in fonts.iter().enumerate() {
-        if !f.bitmaps {
+        if f.emoji == Emoji::No {
             write_font(&mut pdf, &mut next, font_ids[i], i, f, &usage[i], &widths[i])?;
         }
     }
     Ok(Some(pdf.finish()))
+}
+
+/// Letters of South-East Asia, written without spaces between the words.
+fn unspaced(c: char) -> bool {
+    matches!(c as u32, 0x0E00..=0x0FFF | 0x1000..=0x109F | 0x1780..=0x17FF)
+}
+
+/// Whether two clusters beside each other are of one word, whose text is given together where glyphs do
+/// not tell it: PDF readers put the pieces of a text in order by their places, and Hindi's vowels overlap
+/// the letters beside them. (Not from right to left: most readers turn the whole text round there.)
+fn same_word(a: &Glyph, b: &Glyph, fonts: &[Font]) -> bool {
+    let apart = |g: &Glyph| {
+        let own = |t: &str| t.starts_with(|c: char| c.is_whitespace() || unspaced(c));
+        g.rtl || fonts[g.font].emoji != Emoji::No || g.text.as_deref().is_some_and(own)
+    };
+    !apart(a) && !apart(b)
+}
+
+/// Whether a cluster has marks over or under its letter, which some readers take for a line of its own.
+/// (They read Thai's right, and from right to left the text beside them would be turned round.)
+fn marked(cluster: &[Glyph], widths: &[f32]) -> bool {
+    let over = |a: &Glyph, b: &Glyph| b.y != a.y || b.x + 0.001 < a.x + widths.get(a.gid as usize).copied().unwrap_or(0.) / 1000.;
+    !cluster[0].rtl
+        && !cluster[0].text.as_deref().is_some_and(|t| t.starts_with(unspaced))
+        && cluster.windows(2).any(|w| over(&w[0], &w[1]))
 }
 
 /// One run of text.
@@ -635,6 +883,7 @@ fn text(
     usage: &mut [Usage],
     images: &mut Images,
     on_page: &mut BTreeSet<usize>,
+    src: &mut dyn Fonts,
     next: &mut impl FnMut() -> Ref,
 ) {
     if glyphs.is_empty() {
@@ -668,7 +917,7 @@ fn text(
         let k = stretch(width, laid_width);
         places.extend(glyphs.iter().map(|g| (g.x * k, k)));
     } else {
-        for part in glyphs.chunk_by(|a, b| a.font == b.font && !fonts[a.font].bitmaps) {
+        for part in glyphs.chunk_by(|a, b| a.font == b.font && fonts[a.font].emoji == Emoji::No) {
             let end = glyphs.get(places.len() + part.len());
             let start = part[0].x;
             let own = end.map_or(width, |g| g.x) - start;
@@ -677,15 +926,50 @@ fn text(
             places.extend(part.iter().map(|g| (from + (g.x - start) * k, k)));
         }
     }
+    // the clusters in a row whose glyphs tell their characters, and the others with their text
+    let mut parts: Vec<(usize, Option<String>)> = Vec::new();
+    let mut at = 0;
+    for word in glyphs.chunk_by(|a, b| b.text.is_none() || same_word(a, b, fonts)) {
+        let clusters: Vec<&[Glyph]> = word.chunk_by(|_, b| b.text.is_none()).collect();
+        // (an emoji names its characters itself)
+        let known: Vec<bool> = clusters
+            .iter()
+            .map(|c| {
+                let font = c[0].font;
+                fonts[font].emoji != Emoji::No || (usage[font].note(c) & !marked(c, &widths[font]))
+            })
+            .collect();
+        // from the first to the last that has to be told
+        let from = known.iter().position(|k| !k).unwrap_or(known.len());
+        let to = known.iter().rposition(|k| !k).map_or(from, |i| i + 1);
+        let glyphs_of = |r: Range<usize>| clusters[r].iter().map(|c| c.len()).sum::<usize>();
+        for (range, told) in [(0..from, false), (from..to, true), (to..known.len(), false)] {
+            if range.is_empty() {
+                continue;
+            }
+            at += glyphs_of(range.clone());
+            match parts.last_mut() {
+                Some((end, None)) if !told => *end = at,
+                _ => parts.push((at, told.then(|| clusters[range].iter().filter_map(|c| c[0].text.as_deref()).collect()))),
+            }
+        }
+    }
     let ink = t.color.ink(c.color);
     let face = &doc.faces[t.font];
     let mut i = 0;
+    let mut part = 0;
     while i < glyphs.len() {
+        let (part_end, beside) = (parts[part].0, &parts[part].1);
+        if let Some(text) = beside
+            && (i == 0 || part > 0 && i == parts[part - 1].0)
+        {
+            c.c.begin_marked_content_with_properties(Name(b"Span")).properties().actual_text(TextStr(text));
+        }
         // a stretch in one font on one baseline
         let first = &glyphs[i];
         let font = first.font;
-        if fonts[font].bitmaps {
-            if let Some((n, Emoji([x, y, w, h]))) = images.emoji(font, &fonts[font], first.gid, c.color, next) {
+        if fonts[font].emoji != Emoji::No {
+            if let Some((n, Place([x, y, w, h]))) = images.emoji(first, &fonts[font], src, c.color, next) {
                 on_page.insert(n);
                 let (left, k) = places[i];
                 let place = [x0 + (left + x * k) * size, y0 + (first.y + y * k) * size, w * k * size, h * k * size];
@@ -699,10 +983,11 @@ fn text(
                 }
             }
             i += 1;
+            part += (i == part_end) as usize;
             continue;
         }
         let mut j = i + 1;
-        while j < glyphs.len() && glyphs[j].font == font && glyphs[j].y == first.y {
+        while j < part_end && glyphs[j].font == font && glyphs[j].y == first.y {
             j += 1;
         }
         let (left, stretch) = places[i];
@@ -734,13 +1019,7 @@ fn text(
                 }
                 items.adjust(adjust);
             }
-            let u = &mut usage[font];
-            let new = u.remap.remap(gl.gid);
-            if let Some(text) = &gl.text
-                && !text.is_empty()
-            {
-                u.unicode.entry(new).or_insert_with(|| text.clone());
-            }
+            let new = usage[font].remap.remap(gl.gid);
             run.extend_from_slice(&new.to_be_bytes());
             at = gl.x + widths[font].get(gl.gid as usize).copied().unwrap_or(0.) / 1000.;
         }
@@ -754,6 +1033,12 @@ fn text(
         }
         c.c.end_text();
         i = j;
+        if i == part_end {
+            if beside.is_some() {
+                c.c.end_marked_content();
+            }
+            part += 1;
+        }
     }
 }
 
@@ -877,9 +1162,68 @@ mod tests {
     use std::io::Read as _;
 
     use super::*;
+    #[cfg(not(windows))]
     use crate::print::fonts;
 
-    /// The system's fonts through fontconfig, as when printing.
+    /// Windows' fonts by the names fontconfig has for them.
+    #[cfg(windows)]
+    mod fonts {
+        use super::*;
+
+        fn face(family: &str, weight: u16, italic: bool) -> Face {
+            let family = if family == "emoji" { "Segoe UI Emoji" } else { "Consolas" };
+            Face { family: family.into(), weight, italic }
+        }
+
+        pub fn find(family: &str, weight: u16, italic: bool) -> Option<FontRef> {
+            crate::print::System::default().primary(&face(family, weight, italic))
+        }
+
+        pub fn fallback(family: &str, weight: u16, italic: bool, c: char) -> Option<FontRef> {
+            crate::print::System::default().fallback(&face(family, weight, italic), c)
+        }
+    }
+
+    /// The PDF's own instructions, as text (all but the streams).
+    fn body(pdf: &[u8]) -> String {
+        String::from_utf8_lossy(pdf).into_owned()
+    }
+
+    #[test]
+    fn links_lead_to_addresses_and_pages() {
+        use rp_core::print::Link;
+        let rect = rp_core::print::Rect { x: 25.4, y: 25.4, w: 25.4, h: 5.0 };
+        let link = |to| Item::Link { rect, to };
+        let heading = |y, level, title: &str| Item::Heading { y, level, title: title.into() };
+        let sheets = vec![
+            vec![
+                heading(20.0, 1, "Żółw"),
+                link(Link::Uri("https://example.com/(a)".into())),
+                link(Link::Place(40)),
+                link(Link::Place(41)),
+                link(Link::Dead),
+            ],
+            vec![heading(20.0, 2, "Part"), Item::Place { y: 127.0, at: 40 }, heading(130.0, 3, "Deep"), Item::Place { y: 9.0, at: 40 }],
+        ];
+        let s = body(&whole(&doc(&faces(400)), &sheets, &mut File("test-variable.ttf")));
+        // (the place that is not there and the dead link have no area)
+        assert_eq!(s.matches("/Subtype /Link").count(), 2);
+        assert!(s.contains("/URI (https://example.com/\\(a\\))") || s.contains("/URI (https://example.com/(a))"), "{s}");
+        assert!(s.contains("/Rect [72 "));
+        // the second page, 5 in down and a little above it
+        let second = s.split("/Kids [").nth(1).unwrap().split(']').next().unwrap().split(" 0 R").nth(1).unwrap().trim().to_string();
+        assert!(s.contains(&format!("/D [{second} 0 R /XYZ 0 487.889")), "{s}");
+        // the outline: a title in UTF-16, three levels, the third one closed
+        assert_eq!(s.matches("/Title").count(), 4);
+        assert!(s.contains("/Outlines") && s.contains("/Count -1") && s.contains("(Deep)"));
+    }
+
+    #[test]
+    fn a_document_without_headings_has_no_outline() {
+        assert!(!body(&print_l("test-variable.ttf", 400)).contains("/Outlines"));
+    }
+
+    /// The system's fonts, as when printing.
     struct System(&'static str);
 
     impl Fonts for System {
@@ -891,6 +1235,9 @@ mod tests {
         }
         fn emoji(&mut self) -> Option<FontRef> {
             fonts::find("emoji", 400, false)
+        }
+        fn emoji_picture(&mut self, text: &str) -> Option<EmojiPicture> {
+            crate::print::System::default().emoji_picture(text)
         }
     }
 
@@ -1167,16 +1514,64 @@ mod tests {
     }
 
     #[test]
+    fn emoji_follow_unicodes_rules() {
+        // (the text's font has the letters, the digits and "⚡"; the emoji font also has the digits)
+        let own = |c: char| c.is_alphanumeric() || c == '⚡';
+        let emoji = |c: char| c.is_ascii_digit() || (c as u32 >= 0x2600 && !clings(c));
+        let found = |text: &'static str| emoji_ranges(text, &own, &emoji).into_iter().map(|r| &text[r]).collect::<Vec<_>>();
+        assert_eq!(found("⚠️ ✔ ❤️ a"), ["⚠️", "❤️"]);
+        assert_eq!(found("✅ ⚡ ⚡️ ⭐"), ["✅", "⚡️", "⭐"]);
+        assert_eq!(found("1 1️⃣ 12"), ["1️⃣"]);
+        assert_eq!(found("👩‍❤️‍👩 👍🏽😀 ☀︎ 😀︎"), ["👩‍❤️‍👩", "👍🏽😀"]);
+    }
+
+    /// Glyph ids and what each stands for itself, as one cluster.
+    fn cluster(text: &str, glyphs: &[(u16, &str)], rtl: bool) -> Vec<Glyph> {
+        let glyph = |(i, &(gid, own)): (usize, &(u16, &str))| Glyph {
+            at: 0,
+            font: 0,
+            gid,
+            x: 0.0,
+            y: 0.0,
+            text: (i == 0).then(|| text.into()),
+            own: (glyphs.len() > 1).then(|| own.into()),
+            rtl,
+        };
+        glyphs.iter().enumerate().map(glyph).collect()
+    }
+
+    #[test]
+    fn glyphs_that_do_not_tell_their_characters_get_them_beside() {
+        let mut u = Usage::default();
+        // a Thai letter with a mark, then without it
+        assert!(u.note(&cluster("วั", &[(1, "ว"), (2, "ั")], false)));
+        assert!(u.note(&cluster("ว", &[(1, "")], false)));
+        // Hindi's "नि" shows its vowel first; the letter is itself all the same
+        assert!(!u.note(&cluster("नि", &[(3, "ि"), (4, "न")], false)));
+        assert!(u.note(&cluster("न", &[(4, "")], false)));
+        // Hebrew's glyphs come from the left, so a mark is before its letter
+        assert!(u.note(&cluster("בּ", &[(5, "ּ"), (6, "ב")], true)));
+        // one glyph for two letters, elsewhere for another; a glyph that stands for nothing
+        assert!(u.note(&cluster("fi", &[(7, "")], false)));
+        assert!(!u.note(&cluster("ﬁ", &[(7, "")], false)));
+        assert!(!u.note(&cluster("ab", &[(8, "ab"), (9, "")], false)));
+        // a joiner drawn with the space's empty glyph, and the no-break space
+        assert!(!u.note(&cluster("\u{200C}", &[(10, "")], false)));
+        assert!(u.note(&cluster("\u{A0}", &[(10, "")], false)));
+        assert!(u.note(&cluster(" ", &[(10, "")], false)));
+    }
+
+    #[test]
     fn emoji_are_pictures() {
         // (Noto Color Emoji has no outlines to embed: that must not stop the printing)
         let Some(f) = fonts::find("emoji", 400, false).and_then(|r| load(&mut Files::default(), &r, 400)) else { return };
-        if !f.bitmaps {
+        if !cfg!(windows) && f.emoji != Emoji::Held {
             eprintln!("no font of coloured emoji here: skipped");
             return;
         }
         // (a hand of a skin colour, two characters, is one picture)
-        let pdf = whole(&doc(&faces(400)), &[vec![run("a 😀 b 👍🏽", 20.0, 30.0, false)]], &mut System("monospace"));
-        assert_eq!(String::from_utf8_lossy(&pdf).matches("/SMask").count(), 2);
-        assert_eq!(inflated(&pdf).matches("/ActualText").count(), 2);
+        let pdf = whole(&doc(&faces(400)), &[vec![run("a 😀 b 👍🏽 ❤️", 20.0, 30.0, false)]], &mut System("monospace"));
+        assert_eq!(String::from_utf8_lossy(&pdf).matches("/SMask").count(), 3);
+        assert_eq!(inflated(&pdf).matches("/ActualText").count(), 3);
     }
 }

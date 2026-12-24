@@ -9,17 +9,18 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::base::text::editor_host::{BlockNode, ColumnAlign, InlineNode, Paragraph, TextMark, TextScript, parse_markdown};
+use gpui_kit::base::text::editor_host::{BlockNode, ColumnAlign, InlineNode, LinkMark, Paragraph, TextMark, TextScript, parse_markdown};
 use gpui_kit::component::highlighter::{HighlightTheme, highlight_code};
 use gpui_kit::*;
 use rp_core::language::PreviewKind;
 use rp_core::markdown::Prepared;
 use rp_core::print::rich::{self, Align, Block, Kind, Length, ListItem, Look, Metrics, Script, Shaper, Span, Style, TreeRow};
-use rp_core::print::{Color, Face, Picture};
+use rp_core::print::{Color, Face, Link, Picture};
 
 use crate::document::Document;
 use crate::preview;
@@ -105,7 +106,7 @@ impl Content {
                 let prepared = rp_core::markdown::prepare(&self.text);
                 let extensions = if prepared.titles.is_empty() { preview::ALERTS.clone() } else { preview::extensions(&prepared.titles) };
                 let nodes = parse_markdown(&prepared.text, Arc::new(extensions)).map_err(|e| e.to_string())?;
-                let blocks = Markdown::new(self, &prepared).blocks(&nodes);
+                let blocks = Markdown::new(self, &prepared, &nodes).blocks(&nodes);
                 if blocks.is_empty() {
                     return Err(t!("Nothing to show.").into());
                 }
@@ -169,15 +170,57 @@ struct Markdown<'a> {
     /// times, and each is large.
     pictures: RefCell<HashMap<String, Option<Shot>>>,
     icons: RefCell<HashMap<&'static str, Option<Arc<Picture>>>>,
+    /// Where the texts, tables and code blocks that show something are, in order: a link inside the
+    /// document goes to the start of one.
+    places: Vec<Range<usize>>,
+    /// The addresses given apart from their links (`[text][name]`, then `[name]: address`).
+    definitions: HashMap<SharedString, SharedString>,
 }
 
 /// A picture and its size in the preview.
 type Shot = (Arc<Picture>, (f32, f32));
 
 impl<'a> Markdown<'a> {
-    fn new(content: &'a Content, prepared: &'a Prepared) -> Self {
-        Self { content, prepared, pictures: RefCell::default(), icons: RefCell::default() }
+    fn new(content: &'a Content, prepared: &'a Prepared, nodes: &[BlockNode]) -> Self {
+        let mut this = Self {
+            content,
+            prepared,
+            pictures: RefCell::default(),
+            icons: RefCell::default(),
+            places: Vec::new(),
+            definitions: HashMap::new(),
+        };
+        this.look_for_places(nodes);
+        this
     }
+
+    fn look_for_places(&mut self, nodes: &[BlockNode]) {
+        for n in nodes {
+            match n {
+                BlockNode::Root { children, .. }
+                | BlockNode::Blockquote { children, .. }
+                | BlockNode::Surface { children, .. }
+                | BlockNode::List { children, .. }
+                | BlockNode::ListItem { children, .. } => self.look_for_places(children),
+                BlockNode::Paragraph(p) | BlockNode::Heading { children: p, .. } if !shows(p) => {}
+                BlockNode::Paragraph(_)
+                | BlockNode::Heading { .. }
+                | BlockNode::CodeBlock(_)
+                | BlockNode::Table(_)
+                | BlockNode::HorizontalRule { .. } => self.places.extend(n.span().map(|s| s.start..s.end)),
+                // (the first of a name counts)
+                BlockNode::Definition { identifier, url, .. } => {
+                    self.definitions.entry(identifier.clone()).or_insert_with(|| url.clone());
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Whether anything is drawn of a paragraph (nothing is of one with only an `<a name>` in it).
+fn shows(p: &Paragraph) -> bool {
+    p.children().iter().any(|n| n.as_image().is_some() || !n.text().trim().is_empty())
 }
 
 impl Markdown<'_> {
@@ -299,12 +342,45 @@ impl Markdown<'_> {
                     width: image.width.map(length),
                     height: image.height.map(length),
                     middle: image.vertical_align != Default::default(),
+                    link: image.link.as_ref().map(|l| self.link(l)),
                 }));
             } else {
-                styled(n, &mut out);
+                self.styled(n, &mut out);
             }
         }
         out
+    }
+
+    /// Where a link goes: `#id` to that heading or footnote (what is drawn from there on, as in the
+    /// preview), anything else to its address.
+    fn link(&self, link: &LinkMark) -> Link {
+        let url: &str = link.identifier.as_ref().and_then(|name| self.definitions.get(name)).unwrap_or(&link.url);
+        if let Some(fragment) = url.strip_prefix('#') {
+            let at = self.prepared.anchor(fragment);
+            let place = at.and_then(|at| self.places.get(self.places.partition_point(|p| p.end <= at)));
+            return place.map_or(Link::Dead, |p| Link::Place(p.start));
+        }
+        rp_core::print::uri(url).map_or(Link::Dead, |u| Link::Uri(u.into()))
+    }
+
+    /// A run of text cut where its marks change.
+    fn styled(&self, n: &InlineNode, out: &mut Vec<Span>) {
+        let (text, marks) = (n.text(), n.mark_runs());
+        let mut cuts: Vec<usize> = marks.iter().flat_map(|(r, _)| [r.start, r.end]).chain([0, text.len()]).collect();
+        cuts.retain(|&c| text.is_char_boundary(c));
+        cuts.sort_unstable();
+        cuts.dedup();
+        for w in cuts.windows(2) {
+            let (from, to) = (w[0], w[1]);
+            let mut style = Style::default();
+            for (_, m) in marks.iter().filter(|(r, _)| r.start <= from && r.end >= to) {
+                add_mark(&mut style, m);
+                if let Some(link) = &m.link {
+                    style.link = Some(self.link(link));
+                }
+            }
+            out.push(Span::Text { text: text[from..to].to_string(), style });
+        }
     }
 
     /// A picture of the document and its size in the preview.
@@ -390,30 +466,13 @@ fn averaged(p: &Picture, by: u32) -> Picture {
     Picture { width: w, height: h, rgb }
 }
 
-/// A run of text cut where its marks change.
-fn styled(n: &InlineNode, out: &mut Vec<Span>) {
-    let (text, marks) = (n.text(), n.mark_runs());
-    let mut cuts: Vec<usize> = marks.iter().flat_map(|(r, _)| [r.start, r.end]).chain([0, text.len()]).collect();
-    cuts.retain(|&c| text.is_char_boundary(c));
-    cuts.sort_unstable();
-    cuts.dedup();
-    for w in cuts.windows(2) {
-        let (from, to) = (w[0], w[1]);
-        let mut style = Style::default();
-        for (_, m) in marks.iter().filter(|(r, _)| r.start <= from && r.end >= to) {
-            add_mark(&mut style, m);
-        }
-        out.push(Span::Text { text: text[from..to].to_string(), style });
-    }
-}
-
+/// Adds a mark to a style, its link apart (`Markdown::link`).
 fn add_mark(s: &mut Style, m: &TextMark) {
     s.bold |= m.bold;
     s.italic |= m.italic;
     s.strike |= m.strikethrough;
     s.underline |= m.underline;
     s.code |= m.code;
-    s.link |= m.link.is_some();
     if let Some(c) = m.highlight {
         s.mark = Some(on_paper(c));
     }
@@ -655,6 +714,50 @@ mod tests {
         // the cursor is in the alert
         let cursor = built.cursor.unwrap();
         assert!(built.doc.blocks[2].at.unwrap() <= cursor && cursor < built.doc.blocks[3].at.unwrap());
+    }
+
+    #[test]
+    fn links_know_where_they_go() {
+        let src = "# Żółw & co\n\n[up](#żółw--co) [web](https://example.com) [ref][r] [file](a b.md) [no](#gone) [js](javascript:x)\n\n\
+            - item\n\n  <a name=\"here\"></a>\n\n  under it\n\n[x](#here), a note[^1] [![badge](b.png)](https://example.com/b)\n\n\
+            [r]: https://example.com/r\n[^1]: The note\n";
+        // (a file's name with a space needs its brackets)
+        let src = src.replace("(a b.md)", "(<a b.md>)");
+        let built = content(PreviewKind::Markdown, &src).build(0).unwrap();
+        fn links(blocks: &[Block], out: &mut Vec<(String, Link)>, places: &mut Vec<(usize, String)>) {
+            for b in blocks {
+                match &b.kind {
+                    Kind::Paragraph(spans) | Kind::Heading { spans, .. } => {
+                        let mut words = String::new();
+                        for s in spans {
+                            let (text, link) = match s {
+                                Span::Text { text, style } => (text, &style.link),
+                                Span::Image(i) => (&i.alt, &i.link),
+                            };
+                            words.push_str(text);
+                            out.extend(link.clone().map(|l| (text.clone(), l)));
+                        }
+                        places.push((b.at.unwrap(), words));
+                    }
+                    Kind::List { items, .. } => items.iter().for_each(|i| links(&i.blocks, out, places)),
+                    _ => {}
+                }
+            }
+        }
+        let (mut found, mut places) = (Vec::new(), Vec::new());
+        links(&built.doc.blocks, &mut found, &mut places);
+        let to = |text: &str| found.iter().find(|l| l.0 == text).unwrap_or_else(|| panic!("{text}: {found:?}")).1.clone();
+        let uri = |s: &str| Link::Uri(s.into());
+        let place = |start: &str| Link::Place(places.iter().find(|p| p.1.starts_with(start)).unwrap_or_else(|| panic!("{places:?}")).0);
+        assert_eq!(to("up"), place("Żółw"));
+        assert_eq!(to("web"), uri("https://example.com"));
+        assert_eq!(to("ref"), uri("https://example.com/r"));
+        assert_eq!(to("file"), uri("a%20b.md"));
+        assert_eq!((to("no"), to("js")), (Link::Dead, Link::Dead));
+        assert_eq!(to("x"), place("under it"));
+        assert_eq!(to("badge"), uri("https://example.com/b"));
+        assert_eq!(to("¹"), place("The note"));
+        assert_eq!(found.last().unwrap().1, place("x, a note"));
     }
 
     #[test]
