@@ -21,6 +21,37 @@ pub fn windows_build() -> u32 {
     }
 }
 
+/// Lets this program write to the console it was started from: a Windows program with windows has
+/// none of its own. Output sent to a file or a pipe stays there. Nothing to do elsewhere.
+pub fn attach_console() {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, HANDLE};
+        use windows::Win32::Storage::FileSystem::{
+            CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+        };
+        use windows::Win32::System::Console::{
+            ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
+        };
+        let given = |h| GetStdHandle(h).ok().filter(|h: &HANDLE| !h.is_invalid() && !h.0.is_null());
+        let before = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|h| (h, given(h)));
+        if AttachConsole(ATTACH_PARENT_PROCESS).is_err() {
+            return;
+        }
+        for (h, was) in before {
+            let to = was.or_else(|| {
+                let share = FILE_SHARE_READ | FILE_SHARE_WRITE;
+                let access = GENERIC_READ.0 | GENERIC_WRITE.0;
+                let flags = FILE_FLAGS_AND_ATTRIBUTES(0);
+                CreateFileW(windows::core::w!("CONOUT$"), access, share, None, OPEN_EXISTING, flags, None).ok()
+            });
+            if let Some(to) = to {
+                let _ = SetStdHandle(h, to);
+            }
+        }
+    }
+}
+
 /// Whether the window materials (Mica, Mica Alt, Acrylic) exist: Windows 11 22H2 (build 22621) and later.
 pub fn materials_available() -> bool {
     cfg!(windows) && windows_build() >= 22621

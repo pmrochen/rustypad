@@ -1,7 +1,8 @@
 //! rustypad: a fast Notepad replacement with syntax highlighting.
 //!
 //! Start-up order matters for speed and for the installer: Velopack's hooks first (they may exit),
-//! then the elevated helper commands and the window shown while an update is applied, then the
+//! then the elevated helper commands, the export from the command line (it writes its files and exits)
+//! and the window shown while an update is applied, then the
 //! single-instance check (a second launch hands its files over and exits before any window code
 //! runs), and only then GPUI.
 
@@ -9,6 +10,7 @@ pub mod actions;
 pub mod app;
 pub mod assets;
 pub mod background;
+pub mod cli_export;
 pub mod ctx_menu;
 pub mod document;
 pub mod editor_view;
@@ -22,6 +24,7 @@ pub mod minimap;
 pub mod palette;
 pub mod preview;
 pub mod print_dialog;
+pub mod print_pages;
 pub mod print_preview;
 pub mod prompt;
 pub mod settings;
@@ -66,6 +69,10 @@ pub fn main() {
             }
         };
         std::process::exit(code);
+    }
+    // an export for a script: no window, no update applied first, not handed to the running instance
+    if let Some(asked) = cli::parse_export(&args) {
+        std::process::exit(cli_export::run(asked));
     }
     // a copy of this exe showing the update window while the installed one is replaced
     if args.first().map(String::as_str) == Some(update_splash::ARG) {

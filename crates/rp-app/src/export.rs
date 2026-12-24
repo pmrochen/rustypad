@@ -240,7 +240,7 @@ pub fn copy_html(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Works
         return;
     }
     let text = text.join("\n");
-    let font = crate::theme::editor_font(window, &crate::settings::get(cx).font_family);
+    let font = crate::theme::editor_font(window.text_system(), &crate::settings::get(cx).font_family);
     cx.spawn_in(window, async move |ws, cx| {
         let result = async {
             let progress =

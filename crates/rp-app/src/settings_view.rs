@@ -1036,7 +1036,7 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
     let current = s.font_family.clone();
     // the default is a stack of fonts: shown as "Default" with the font it comes to here
     let default_label =
-        crate::i18n::tf("Default ({font})", &[("font", &crate::theme::editor_font(window, rp_core::settings::DEFAULT_FONT))]);
+        crate::i18n::tf("Default ({font})", &[("font", &crate::theme::editor_font(window.text_system(), rp_core::settings::DEFAULT_FONT))]);
     let is_default = current == rp_core::settings::DEFAULT_FONT;
     let label = if is_default { default_label.clone() } else { current.clone() };
     let font_field = named(

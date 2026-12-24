@@ -138,6 +138,11 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       `HtmlSource` from plain data, without a window; Copy as HTML (`copy_html`, the command
                       `CopyAsHtml`, in the Edit and right-click menus). Neither has a default key. See "Export
                       to HTML", below
+  src/print_pages.rs  what the Print dialog, the PDF export and the export from the command line share, all
+                      without a window: the pages' fonts and set-up (`Type`), measuring, drawing the sheets
+  src/cli_export.rs   `rustypad --export pdf|html FILE...` (parsed by `rp_core::cli::parse_export`), run first
+                      thing in `main`, before Velopack's update and the single instance. "Export from the
+                      command line", below
   src/tasks.rs        work in the background and its progress ring in the status bar (before the indentation),
                       with what it is and how far in the tooltip. For anything that takes a while: `begin`
                       gives a `Progress` that the worker counts on (`done(n, total)`) or names a stage of
@@ -727,6 +732,23 @@ release build and a start-up check (PORTING.md).
   - *Checked* (24 December 2026): pasted into LibreOffice Writer on Linux (x86_64) and into an editable page in
     Edge on Windows 11 (x64), the clipboard's bytes read back on both. Not checked: Word, Excel and Outlook,
     ARM64, and on Windows the code, CSV and JSON pages through the save dialog (made without it, they are right).
+- **Export from the command line** (December 2026): `rustypad --export pdf|html [--output FILE|FOLDER]
+  [--force] [--encoding LABEL] FILE...` makes the files File › Export makes.
+  - It is a process of its own without a window: GPUI's app is never started, so it needs no display and no
+    graphics card. Only GPUI's text system is taken from the platform (`cli_export::Pages`); on Windows
+    from the windowed platform, whose construction opens nothing, because the headless one measures no text.
+    So keep the export code callable without a `Window`, an `App` or a `Document`: `HtmlSource`,
+    `print_preview::Content::whole`, `print_pages`.
+  - An existing file is replaced only with `--force` (most names are made up, not typed: `index.js` would take
+    the place of `index.html`), and never the document itself. An unknown option is an error there, while
+    opening files only logs it. Wrong options are explained in English, the rest in the UI's language.
+  - The PDF options are those last chosen in the export's dialog; there are no options for them.
+  - rustypad.exe is a program with windows, so on Windows it writes to the console it was started from
+    (`rp_win::system::attach_console`), and PowerShell does not wait for it unless
+    its output is piped (README); a batch file waits. It fills in `*` and `?` itself there
+    (`cli::expand_wildcards`), as neither cmd nor PowerShell does.
+  - Checked on Windows 11 x64 (24 December 2026, Windows PowerShell 5.1 and cmd): output, exit codes,
+    redirection, a console of its own, Polish file names. Not checked: PowerShell 7, ARM64.
 - **Possible future enhancements** (not done; ask the owner first):
   - Task-list checkboxes in the Markdown preview that tick `[ ]` / `[x]` in the source (gpui-base's
     `on_task_toggle`), as an edit of the document that Undo can take back.
