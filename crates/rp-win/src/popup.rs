@@ -8,7 +8,8 @@
 //! - Windows 11's small rounded corners and its thin frame, as its own menus have. GPUI (0.3.0)
 //!   hides the frame of every popup (`DWMWA_BORDER_COLOR` = none), and without it the corners
 //!   could not be seen either: the menu's colour is close to the editor's under it. The frame is
-//!   drawn by Windows along its rounded corners, in the colour the menu asks for (its dividers').
+//!   drawn by Windows along its rounded corners: the system's own (a darker see-through grey that
+//!   follows the theme), or in a colour the menu asks for (its dividers', `ctx_menu::DIVIDER_FRAME`).
 //! - The material: GPUI makes the window with a Mica backdrop (so it draws a transparent
 //!   background), and this sets the backdrop the menu asked for: Mica, Mica Alt or Acrylic
 //!   (Windows' flyout material), dark or light as the app's theme.
@@ -26,14 +27,15 @@ pub enum Backdrop {
 }
 
 /// Sets up a menu's popup window (`hwnd`: its Win32 handle), its frame in the colour `frame`
-/// (red, green, blue).
-pub fn prepare(hwnd: isize, backdrop: Backdrop, dark: bool, frame: [u8; 3]) {
+/// (red, green, blue), or the system's.
+pub fn prepare(hwnd: isize, backdrop: Backdrop, dark: bool, frame: Option<[u8; 3]>) {
     #[cfg(windows)]
     unsafe {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::Graphics::Dwm::{
-            DWMSBT_MAINWINDOW, DWMSBT_TABBEDWINDOW, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR, DWMWA_SYSTEMBACKDROP_TYPE,
-            DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUNDSMALL, DwmSetWindowAttribute,
+            DWMSBT_MAINWINDOW, DWMSBT_TABBEDWINDOW, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT,
+            DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUNDSMALL,
+            DwmSetWindowAttribute,
         };
         use windows::Win32::UI::Shell::SetWindowSubclass;
         let hwnd = HWND(hwnd as *mut core::ffi::c_void);
@@ -44,8 +46,11 @@ pub fn prepare(hwnd: isize, backdrop: Backdrop, dark: bool, frame: [u8; 3]) {
         // (ignored where Windows does not know it: Windows 10 keeps square corners)
         set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUNDSMALL.0);
         // the frame, which GPUI turned off (a COLORREF, 0x00BBGGRR; Windows 10 has none and ignores it)
-        let [r, g, b] = frame;
-        set(DWMWA_BORDER_COLOR, i32::from(r) | i32::from(g) << 8 | i32::from(b) << 16);
+        let colour = match frame {
+            Some([r, g, b]) => i32::from(r) | i32::from(g) << 8 | i32::from(b) << 16,
+            None => DWMWA_COLOR_DEFAULT as i32,
+        };
+        set(DWMWA_BORDER_COLOR, colour);
         let kind = match backdrop {
             Backdrop::Keep => return,
             Backdrop::Mica => DWMSBT_MAINWINDOW,

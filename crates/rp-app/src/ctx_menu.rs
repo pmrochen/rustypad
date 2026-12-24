@@ -114,6 +114,11 @@ pub struct Quick {
 /// leave room for Undo and Redo side by side. `false`: the menu keeps its width and a long name ends
 /// in "…" (the tooltip has it whole). The width is worked out when the menu opens (`first_level_w`).
 const WIDEN_TO_FIT: bool = true;
+/// The look of the menus' frame. `false` (the default since 24 December 2026, as up to PR 55): on
+/// Windows the system's own frame, a darker see-through grey Windows draws along the popup's
+/// rounded corners; the in-window menus' frame in `p.border`. `true` (PR 59): a lighter frame in the
+/// dividers' colour (`theme::menu_frame` for the popups, `p.divider` in the window).
+const DIVIDER_FRAME: bool = false;
 /// The widest a first level gets with `WIDEN_TO_FIT`; names longer than that are cut short again.
 const MENU_MAX_W: f32 = 600.;
 /// The widest a list of paths gets (`Fit::Paths`): about 65 letters.
@@ -241,8 +246,9 @@ pub struct ContextMenu {
     area: Bounds<Pixels>,
     display: Option<DisplayId>,
     dark: bool,
-    /// The frame's colour of the popup levels (`theme::menu_frame`).
-    frame: Hsla,
+    /// The frame's colour of the popup levels (`theme::menu_frame`), or none for Windows' own
+    /// (`DIVIDER_FRAME`).
+    frame: Option<Hsla>,
     /// The levels are popup windows (see the module's notes).
     popup: bool,
     popups: Popups<WindowHandle<MenuLevel>>,
@@ -409,7 +415,7 @@ impl ContextMenu {
             area,
             display: display.map(|d| d.id()),
             dark: Palette::for_window(window, cx).dark,
-            frame: theme::menu_frame(&Palette::for_window(window, cx), cx),
+            frame: DIVIDER_FRAME.then(|| theme::menu_frame(&Palette::for_window(window, cx), cx)),
             popup,
             popups: Popups::default(),
             closed: false,
@@ -1231,8 +1237,8 @@ impl Render for ContextMenu {
                     .rounded(px(self.m.panel_radius))
                     .bg(bg)
                     .border_1()
-                    // (the frame in the dividers' colour, as the popup levels' in `native_popup`)
-                    .border_color(p.divider)
+                    // (the frame's look as the popup levels', see `DIVIDER_FRAME`)
+                    .border_color(if DIVIDER_FRAME { p.divider } else { p.border })
                     .shadow_lg()
                     .text_color(p.text)
                     .occlude()
@@ -1423,12 +1429,12 @@ fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
 }
 
 /// The popup's native window: no activation on click, rounded corners, the frame in `frame`'s
-/// colour, the material (Windows).
-fn native_popup(window: &Window, backdrop: rp_win::popup::Backdrop, dark: bool, frame: Hsla) {
+/// colour or else the system's, the material (Windows).
+fn native_popup(window: &Window, backdrop: rp_win::popup::Backdrop, dark: bool, frame: Option<Hsla>) {
     if let Some(hwnd) = crate::theme::native_hwnd(window) {
-        let c = frame.to_rgb();
         let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
-        rp_win::popup::prepare(hwnd, backdrop, dark, [byte(c.r), byte(c.g), byte(c.b)]);
+        let frame = frame.map(|f| f.to_rgb()).map(|c| [byte(c.r), byte(c.g), byte(c.b)]);
+        rp_win::popup::prepare(hwnd, backdrop, dark, frame);
     }
 }
 
