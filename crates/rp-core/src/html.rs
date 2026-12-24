@@ -31,7 +31,7 @@ pub(crate) const LINE: &str = "#d1d9e0";
 
 /// A fragment's table. (Room around the words as an attribute: LibreOffice makes the columns too narrow
 /// for the words when it is in the cells' `style`.)
-pub(crate) const TABLE: &str = "<table cellspacing=\"0\" cellpadding=\"6\" style=\"border-collapse:collapse\">";
+pub(crate) const TABLE: &str = "<table cellspacing=\"0\" cellpadding=\"6\" style=\"border-collapse:collapse;margin:0 0 1em 0\">";
 
 /// A whole page around `body`. `css` follows the common look; `class` is the body's.
 pub fn document(title: &str, class: &str, css: &[&str], body: &str) -> String {

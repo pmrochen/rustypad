@@ -99,7 +99,7 @@ impl Geometry {
         if y <= 0. || travel <= 0. {
             return Some(0.);
         }
-        (y < travel).then(|| y / travel * (self.lines - self.view))
+        (y < travel).then_some(y / travel * (self.lines - self.view))
     }
 }
 

@@ -700,6 +700,9 @@ release build and a start-up check (PORTING.md).
     table, JSON coloured code (a tree cannot be pasted). Local pictures go in as `data:` URLs.
   - *The clipboard* (`rp_win::clipboard`): "HTML Format" and text on Windows; on Linux see PORTING.md. On X11
     more than the server's largest request (16 MB) is refused with a message.
+  - *Checked* (24 December 2026): pasted into LibreOffice Writer on Linux (x86_64) and into an editable page in
+    Edge on Windows 11 (x64), the clipboard's bytes read back on both. Not checked: Word, Excel and Outlook,
+    ARM64, and on Windows the code, CSV and JSON pages through the save dialog (made without it, they are right).
 - **Possible future enhancements** (not done; ask the owner first):
   - Task-list checkboxes in the Markdown preview that tick `[ ]` / `[x]` in the source (gpui-base's
     `on_task_toggle`), as an edit of the document that Undo can take back.
