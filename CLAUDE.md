@@ -684,6 +684,13 @@ release build and a start-up check (PORTING.md).
   - *Fonts on Windows* come from DirectWrite (`print/dwrite.rs`, `System`): the family's file at its weight,
     and for each letter it does not have the font the screen would take. Emoji (Segoe UI Emoji, coloured layers,
     which a PDF cannot embed) are drawn by Direct2D as pictures that name their characters.
+  - *Which signs are emoji* (⚠️, ✔, ❤️ and the other older ones too): on Windows what DirectWrite shows in colour,
+    as the editor; on Linux Unicode's rules (`pdf::emoji_ranges`).
+  - *Text to copy and search*: each glyph is mapped to its characters (ToUnicode); where that is not enough
+    (Hindi's vowels, marks over Latin letters) the text is written beside the glyphs (ActualText). Read back
+    with poppler, PDFium (Chrome) and MuPDF, which differ: change this only with all three. Known gaps: Hebrew
+    and Arabic *with vowel signs* come out with the signs beside the wrong letter in some readers, PDFium
+    puts a space into some Hindi words, and Persian's zero-width joiners are left out.
 - **Export to HTML** (December 2026; Markdown only, the owner's choice of what to start with). `rp_core::markdown::html`
   parses `prepare`'s text with the preview's own `markdown` crate and writes the page itself from the syntax
   tree, because the crate's `to_html` has no heading ids, alerts or coloured code. The page is one file: its CSS inside

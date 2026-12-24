@@ -259,6 +259,25 @@ impl pdf::Fonts for System {
         self.writer()?.file(&Face { family: EMOJI.into(), weight: 400, italic: false })
     }
 
+    fn emoji_in(&mut self, face: &Face, text: &str) -> Option<Vec<Range<usize>>> {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let emoji: Vec<Range<usize>> =
+            self.writer()?.fonts(&units, face).into_iter().filter_map(|(r, from)| matches!(from, Origin::Emoji).then_some(r)).collect();
+        // (its places count UTF-16 units; a space between two emoji is a space)
+        let mut out: Vec<Range<usize>> = Vec::new();
+        let mut unit = 0;
+        for (i, c) in text.char_indices() {
+            if !c.is_whitespace() && emoji.iter().any(|r| r.contains(&unit)) {
+                match out.last_mut() {
+                    Some(r) if r.end == i => r.end += c.len_utf8(),
+                    _ => out.push(i..i + c.len_utf8()),
+                }
+            }
+            unit += c.len_utf16();
+        }
+        Some(out)
+    }
+
     fn emoji_picture(&mut self, text: &str) -> Option<EmojiPicture> {
         let writer = self.writer()?;
         let units: Vec<u16> = text.encode_utf16().collect();
@@ -484,5 +503,14 @@ mod tests {
         let p = w.draw(&units, &face(), 40.0, (60, 60), 45.0, 5.0, Color::BLACK, Color::WHITE).unwrap();
         assert!(p.rgb.as_chunks::<3>().0.iter().any(|c| c[0] > 200 && c[2] < 120), "no yellow");
         assert_eq!(p.rgb[..3], [255; 3]);
+    }
+
+    #[test]
+    fn older_signs_are_emoji_where_the_screen_shows_them_so() {
+        use pdf::Fonts as _;
+        let text = "a ⚠️ ❤️ 👍🏽";
+        let found = System::default().emoji_in(&face(), text).unwrap();
+        assert_eq!(found.into_iter().map(|r| &text[r]).collect::<Vec<_>>(), ["⚠️", "❤️", "👍🏽"]);
+        assert!(System::default().emoji_in(&face(), "zażółć").unwrap().is_empty());
     }
 }
