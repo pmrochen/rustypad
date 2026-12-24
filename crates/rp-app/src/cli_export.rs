@@ -86,6 +86,10 @@ struct Pages {
 
 impl Exporter {
     fn export(&mut self, file: &Path, to: &Path) -> anyhow::Result<()> {
+        // (a pattern that nothing fits, which Windows would call a wrong file name)
+        if cfg!(windows) && name_of(file).contains(['*', '?']) {
+            anyhow::bail!(t!("No matches"));
+        }
         let bytes = std::fs::read(file)?;
         let forced = self.export.encoding;
         // (a folder's files given with a wildcard may have pictures among them)

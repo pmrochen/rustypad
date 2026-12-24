@@ -748,7 +748,8 @@ release build and a start-up check (PORTING.md).
     its output is piped (README); a batch file waits. It fills in `*` and `?` itself there
     (`cli::expand_wildcards`), as neither cmd nor PowerShell does.
   - Checked on Windows 11 x64 (24 December 2026, Windows PowerShell 5.1 and cmd): output, exit codes,
-    redirection, a console of its own, Polish file names. Not checked: PowerShell 7, ARM64.
+    redirection, a console of its own, Polish file names, wildcards, the pages' look with emoji, the links and
+    outline in the PDF. Not checked: PowerShell 7, ARM64.
 - **Possible future enhancements** (not done; ask the owner first):
   - Task-list checkboxes in the Markdown preview that tick `[ ]` / `[x]` in the source (gpui-base's
     `on_task_toggle`), as an edit of the document that Undo can take back.
