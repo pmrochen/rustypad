@@ -381,7 +381,6 @@
  "The file manager and the command line open files in the window you used last, or in a window of their own.": "Файловий менеджер і командний рядок відкривають файли в останньому вікні або в окремому вікні.",
  "The height of a line, in percent of the font size. Printing uses it too.": "Висота рядка у відсотках від розміру шрифту. Використовується й під час друку.",
  "The menu bar, its buttons and the menus get smaller, with less space around their items. Text and icons stay the same size.": "Рядок меню, його кнопки й меню стають меншими, з меншими відступами навколо пунктів. Значки й текст зберігають розмір.",
- "The printer Microsoft Print to PDF is not installed. It is one of Windows' optional features.": "Принтер Microsoft Print to PDF не встановлено. Це один із додаткових компонентів Windows.",
  "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "Рядок стану показує кількість слів у тексті та у виділенні. Працює лише з файлами звичайного тексту й Markdown.",
  "The tab strip gets thinner. Icons and text stay the same size.": "Смуга вкладок стає тоншою. Значки й текст зберігають розмір.",
  "Theme": "Тема",

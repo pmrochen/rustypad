@@ -381,7 +381,6 @@
  "The file manager and the command line open files in the window you used last, or in a window of their own.": "ตัวจัดการไฟล์และบรรทัดคำสั่งจะเปิดไฟล์ในหน้าต่างที่คุณใช้ล่าสุด หรือในหน้าต่างของตัวเอง",
  "The height of a line, in percent of the font size. Printing uses it too.": "ความสูงของบรรทัด เป็นเปอร์เซ็นต์ของขนาดฟอนต์ การพิมพ์ก็ใช้ค่านี้ด้วย",
  "The menu bar, its buttons and the menus get smaller, with less space around their items. Text and icons stay the same size.": "แถบเมนู ปุ่มของแถบ และเมนูจะเล็กลง โดยมีพื้นที่รอบรายการน้อยลง ไอคอนและข้อความยังมีขนาดเท่าเดิม",
- "The printer Microsoft Print to PDF is not installed. It is one of Windows' optional features.": "ไม่ได้ติดตั้งเครื่องพิมพ์ Microsoft Print to PDF ซึ่งเป็นหนึ่งในฟีเจอร์เสริมของ Windows",
  "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "แถบสถานะจะแสดงจำนวนคำในข้อความและในส่วนที่เลือก ใช้ได้กับไฟล์ข้อความธรรมดาและ Markdown เท่านั้น",
  "The tab strip gets thinner. Icons and text stay the same size.": "แถบแท็บจะบางลง ไอคอนและข้อความยังมีขนาดเท่าเดิม",
  "Theme": "ธีม",

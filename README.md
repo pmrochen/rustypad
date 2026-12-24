@@ -52,7 +52,12 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
   asks for the paper size, orientation, margins, scale, headers and footers and line numbers, and
   remembers them for the next export, apart from the Print dialog's. A Markdown, CSV, TSV or JSON
   document is exported as its preview shows it, even while the tab's preview is off, a JSON with every
-  node open; others as text. Long documents are written in the background while you type on: a small ring
+  node open; others as text.
+- **PDFs that are easy to read on a screen**: in a PDF made from Markdown the links can be clicked, to web
+  pages and to headings and footnotes of the document itself, and its headings are the outline (the
+  bookmarks beside the pages in a PDF viewer). The text can be searched and copied. rustypad writes the file
+  itself, on Windows too, so no PDF printer has to be installed.
+- **Long exports in the background**: a long document is written while you type on. A small ring
   in the status bar fills up, and pointing at it shows which page it is at. A click on it cancels the
   export and leaves an older PDF of that name as it was. A window closed meanwhile does not stop the
   export.

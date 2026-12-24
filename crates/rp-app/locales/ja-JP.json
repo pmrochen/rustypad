@@ -381,7 +381,6 @@
  "The file manager and the command line open files in the window you used last, or in a window of their own.": "ファイル マネージャーやコマンド ラインからのファイルを、最後に使ったウィンドウか別のウィンドウで開きます。",
  "The height of a line, in percent of the font size. Printing uses it too.": "1 行の高さ (フォント サイズに対するパーセント)。印刷にも使われます。",
  "The menu bar, its buttons and the menus get smaller, with less space around their items. Text and icons stay the same size.": "メニュー バーとそのボタン、メニューが小さくなり、項目の周りの余白が狭くなります。アイコンと文字の大きさは変わりません。",
- "The printer Microsoft Print to PDF is not installed. It is one of Windows' optional features.": "プリンター Microsoft Print to PDF がインストールされていません。これは Windows のオプション機能の 1 つです。",
  "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "ステータス バーに、テキスト全体と選択範囲の単語数を表示します。プレーン テキストと Markdown のファイルでのみ機能します。",
  "The tab strip gets thinner. Icons and text stay the same size.": "タブ バーが細くなります。アイコンと文字の大きさは変わりません。",
  "Theme": "テーマ",

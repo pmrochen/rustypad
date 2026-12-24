@@ -381,7 +381,6 @@
  "The file manager and the command line open files in the window you used last, or in a window of their own.": "Trình quản lý tệp và dòng lệnh mở tệp trong cửa sổ bạn dùng gần nhất, hoặc trong một cửa sổ riêng.",
  "The height of a line, in percent of the font size. Printing uses it too.": "Chiều cao của một dòng, tính theo phần trăm cỡ chữ. Khi in cũng dùng giá trị này.",
  "The menu bar, its buttons and the menus get smaller, with less space around their items. Text and icons stay the same size.": "Thanh menu, các nút của nó và các menu trở nên nhỏ hơn, với ít khoảng trống quanh các mục hơn. Biểu tượng và chữ vẫn giữ nguyên kích thước.",
- "The printer Microsoft Print to PDF is not installed. It is one of Windows' optional features.": "Máy in Microsoft Print to PDF chưa được cài đặt. Đây là một trong các tính năng tùy chọn của Windows.",
  "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "Thanh trạng thái hiển thị số từ trong văn bản và trong vùng chọn. Chỉ hoạt động với tệp văn bản thuần và Markdown.",
  "The tab strip gets thinner. Icons and text stay the same size.": "Dải tab trở nên mỏng hơn. Biểu tượng và chữ vẫn giữ nguyên kích thước.",
  "Theme": "Chủ đề",

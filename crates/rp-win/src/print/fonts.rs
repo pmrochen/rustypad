@@ -9,12 +9,7 @@ use std::path::PathBuf;
 use fontconfig_sys as fc;
 use fontconfig_sys::constants::{FC_CHARSET, FC_FAMILY, FC_FILE, FC_INDEX, FC_SLANT, FC_WEIGHT};
 
-/// A font file and the face in it (a collection, `.ttc`, holds several).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct FontRef {
-    pub path: PathBuf,
-    pub index: u32,
-}
+use super::pdf::FontRef;
 
 /// CSS's weight (100–900) on fontconfig's scale.
 fn fc_weight(css: u16) -> i32 {

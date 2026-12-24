@@ -381,7 +381,6 @@
  "The file manager and the command line open files in the window you used last, or in a window of their own.": "Pengelola file dan baris perintah membuka file di jendela yang terakhir Anda gunakan, atau di jendelanya sendiri.",
  "The height of a line, in percent of the font size. Printing uses it too.": "Tinggi baris, dalam persen dari ukuran font. Pencetakan juga menggunakannya.",
  "The menu bar, its buttons and the menus get smaller, with less space around their items. Text and icons stay the same size.": "Bilah menu, tombolnya, dan menu menjadi lebih kecil, dengan ruang lebih sedikit di sekitar itemnya. Ikon dan teks tetap berukuran sama.",
- "The printer Microsoft Print to PDF is not installed. It is one of Windows' optional features.": "Printer Microsoft Print to PDF tidak terpasang. Printer ini adalah salah satu fitur opsional Windows.",
  "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "Bilah status menampilkan jumlah kata dalam teks dan dalam pilihan. Hanya berfungsi pada file teks biasa dan Markdown.",
  "The tab strip gets thinner. Icons and text stay the same size.": "Strip tab menjadi lebih tipis. Ikon dan teks tetap berukuran sama.",
  "Theme": "Tema",

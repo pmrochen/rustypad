@@ -32,11 +32,13 @@ pub fn standard_papers() -> Vec<Paper> {
         p(9, "A4", 210.0, 297.0),
         p(8, "A3", 297.0, 420.0),
         p(11, "A5", 148.0, 210.0),
+        p(12, "B4 (JIS)", 257.0, 364.0),
         p(13, "B5 (JIS)", 182.0, 257.0),
         p(1, "Letter", 215.9, 279.4),
         p(5, "Legal", 215.9, 355.6),
         p(3, "Tabloid", 279.4, 431.8),
         p(7, "Executive", 184.15, 266.7),
+        p(6, "Statement", 139.7, 215.9),
     ]
 }
 
@@ -392,6 +394,56 @@ pub enum Item {
         rect: Rect,
         picture: Arc<Picture>,
     },
+    /// Not seen: the area of a link. Only a PDF has these and what follows.
+    Link {
+        rect: Rect,
+        to: Link,
+    },
+    /// Not seen: what starts at `at` in the document stands here, for the links to it.
+    Place {
+        y: f32,
+        at: usize,
+    },
+    /// Not seen: a heading that starts here, for the outline.
+    Heading {
+        y: f32,
+        level: u8,
+        title: Arc<str>,
+    },
+}
+
+/// Where a link goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Link {
+    /// An address, as it goes into a PDF ([`uri`]).
+    Uri(Arc<str>),
+    /// What starts at this place in the document ([`Item::Place`]).
+    Place(usize),
+    /// Nowhere: a heading that is not there, an address that a file must not open.
+    Dead,
+}
+
+/// A link's address as a PDF's: only ASCII, with `/` between folders. A file next to the document stays
+/// as it is written, so it is found from the PDF's folder. `None` for a script or data in place of an
+/// address.
+pub fn uri(url: &str) -> Option<String> {
+    let url = url.trim();
+    let scheme = url.split_once(':').map(|(s, _)| s).filter(|s| s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c)));
+    if url.is_empty() || scheme.is_some_and(|s| ["javascript", "vbscript", "data"].iter().any(|bad| s.eq_ignore_ascii_case(bad))) {
+        return None;
+    }
+    // (one letter is a drive's)
+    let drive = scheme.is_some_and(|s| s.len() == 1);
+    let file = scheme.is_none() || drive;
+    let mut out = String::from(if drive { "file:///" } else { "" });
+    for c in url.chars() {
+        match c {
+            '\\' if file => out.push('/'),
+            '!'..='~' if !matches!(c, '"' | '<' | '>' | '\\' | '^' | '`' | '{' | '|' | '}') => out.push(c),
+            _ => c.encode_utf8(&mut [0; 4]).bytes().for_each(|b| out.push_str(&format!("%{b:02X}"))),
+        }
+    }
+    Some(out)
 }
 
 impl Item {
@@ -418,6 +470,9 @@ impl Item {
                 Item::Line { points: points.iter().map(|(x, y)| (x * k + dx, y * k + dy)).collect(), width: width * k, color: *color }
             }
             Item::Picture { rect, picture } => Item::Picture { rect: r(rect), picture: picture.clone() },
+            Item::Link { rect, to } => Item::Link { rect: r(rect), to: to.clone() },
+            Item::Place { y, at } => Item::Place { y: y * k + dy, at: *at },
+            Item::Heading { y, level, title } => Item::Heading { y: y * k + dy, level: *level, title: title.clone() },
         }
     }
 }
@@ -830,6 +885,24 @@ mod tests {
 
     fn src(text: &str) -> Source<'_> {
         Source { text, first_line: 1, cursor: 0 }
+    }
+
+    #[test]
+    fn addresses_for_a_pdf() {
+        for (url, made) in [
+            ("https://example.com/a?b=(1)#c", "https://example.com/a?b=(1)#c"),
+            ("https://pl.wikipedia.org/wiki/Żółw", "https://pl.wikipedia.org/wiki/%C5%BB%C3%B3%C5%82w"),
+            ("https://example.com/a%20b", "https://example.com/a%20b"),
+            ("mailto:a@example.com", "mailto:a@example.com"),
+            ("docs/my file.md#part", "docs/my%20file.md#part"),
+            ("..\\notes.md", "../notes.md"),
+            ("C:\\notes\\a.md", "file:///C:/notes/a.md"),
+        ] {
+            assert_eq!(uri(url).as_deref(), Some(made));
+        }
+        for bad in ["", " ", "javascript:alert(1)", "JavaScript:x", "vbscript:x", "data:text/html,x"] {
+            assert_eq!(uri(bad), None, "{bad}");
+        }
     }
 
     #[test]

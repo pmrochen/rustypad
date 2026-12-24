@@ -381,7 +381,6 @@
  "The file manager and the command line open files in the window you used last, or in a window of their own.": "Dosya yöneticisi ve komut satırı dosyaları son kullanılan pencerede ya da ayrı bir pencerede açar.",
  "The height of a line, in percent of the font size. Printing uses it too.": "Bir satırın yüksekliği, yazı tipi boyutunun yüzdesi olarak. Yazdırmada da kullanılır.",
  "The menu bar, its buttons and the menus get smaller, with less space around their items. Text and icons stay the same size.": "Menü çubuğu, düğmeleri ve menüler küçülür, öğelerin çevresinde daha az boşluk kalır. Simgeler ve yazılar aynı boyda kalır.",
- "The printer Microsoft Print to PDF is not installed. It is one of Windows' optional features.": "Microsoft Print to PDF yazıcısı yüklü değil. Windows'un isteğe bağlı özelliklerinden biridir.",
  "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "Durum çubuğu metindeki ve seçimdeki kelime sayısını gösterir. Yalnızca düz metin ve Markdown dosyalarında çalışır.",
  "The tab strip gets thinner. Icons and text stay the same size.": "Sekme şeridi incelir. Simgeler ve yazılar aynı boyda kalır.",
  "Theme": "Tema",

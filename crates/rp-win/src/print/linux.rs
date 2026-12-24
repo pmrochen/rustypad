@@ -1,4 +1,4 @@
-//! Printing on Linux: the CUPS printers and "Save to PDF" behind `rp_win::print`'s API.
+//! Printing on Linux: the CUPS printers behind `rp_win::print`'s API, and the fonts of the PDFs.
 //!
 //! A printer's papers are kept from `capabilities` (the dialog asks for them first), so the
 //! margins and the job find each paper's CUPS name and printable area without asking CUPS again.
@@ -6,11 +6,12 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use rp_core::print::{Face, Item, standard_papers};
+use rp_core::print::{Face, Item};
 
 use super::cups::{self, Info};
-use super::fonts::{self, FontRef};
-use super::pdf::{self, Doc};
+use super::fonts;
+use super::pdf::{self, FontRef};
+use super::save;
 use super::{Capabilities, Job, Paper, Printer, SAVE_TO_PDF};
 
 /// Printer → what CUPS said about it.
@@ -26,7 +27,7 @@ fn info(printer: &str) -> Option<Info> {
 }
 
 /// The paper the user's locale uses (`LC_PAPER`, as the desktop's own print dialogs read it).
-fn regional_paper() -> u16 {
+pub fn regional_paper() -> u16 {
     let locale = ["LC_ALL", "LC_PAPER", "LANG"].iter().filter_map(|v| std::env::var(v).ok()).find(|v| !v.is_empty()).unwrap_or_default();
     // "en_US.UTF-8@euro" → "en_US"
     let locale = locale.split(['.', '@']).next().unwrap_or_default();
@@ -41,18 +42,6 @@ pub fn printers() -> Vec<Printer> {
 }
 
 pub fn capabilities(printer: &str) -> Option<Capabilities> {
-    if printer == SAVE_TO_PDF {
-        let papers = standard_papers();
-        let regional = regional_paper();
-        return Some(Capabilities {
-            default_paper: if papers.iter().any(|p| p.id == regional) { regional } else { papers[0].id },
-            papers,
-            default_landscape: false,
-            color: true,
-            duplex: false,
-            max_copies: 1,
-        });
-    }
     // (a fresh answer each time the dialog asks: the user may have changed the printer's options)
     if let Ok(mut m) = INFO.lock()
         && let Some(m) = m.as_mut()
@@ -75,9 +64,6 @@ pub fn capabilities(printer: &str) -> Option<Capabilities> {
 }
 
 pub fn min_margins(printer: &str, paper: u16, landscape: bool) -> Option<[f32; 4]> {
-    if printer == SAVE_TO_PDF {
-        return Some([0.0; 4]);
-    }
     let i = info(printer)?;
     let m = i.media.iter().find(|m| m.id == paper)?.margins?;
     Some(if landscape { cups::landscape_margins(m, i.landscape_plus90) } else { m })
@@ -85,7 +71,7 @@ pub fn min_margins(printer: &str, paper: u16, landscape: bool) -> Option<[f32; 4
 
 /// The document's fonts and their fallbacks, from fontconfig, each asked once.
 #[derive(Default)]
-struct System {
+pub struct System {
     asked: HashMap<(Face, char), Option<FontRef>>,
     emoji: Option<Option<FontRef>>,
 }
@@ -104,37 +90,13 @@ impl pdf::Fonts for System {
     }
 }
 
-/// The job's sheets as a PDF. `None`: cancelled.
-fn render(
-    job: &Job,
-    sheets: &[Vec<Item>],
-    done: &(dyn Fn(usize) + Sync),
-    cancelled: &(dyn Fn() -> bool + Sync),
-) -> anyhow::Result<Option<Vec<u8>>> {
-    let doc = Doc { title: &job.title, sheet_mm: job.sheet_mm, color: job.color, faces: &job.fonts };
-    pdf::write(&doc, sheets, &mut System::default(), done, cancelled)
-}
-
 pub fn print(
     job: &Job,
     sheets: &[Vec<Item>],
     done: &(dyn Fn(usize) + Sync),
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> anyhow::Result<bool> {
-    // (Save to PDF without a file chosen: nothing to do)
-    if job.printer == SAVE_TO_PDF && job.output.is_none() {
-        return Ok(false);
-    }
-    let started = std::time::Instant::now();
-    // (copies of a file are the same file: one is written)
-    let data = render(job, sheets, done, cancelled)?;
-    // (looked at once more: nothing has been written or sent so far)
-    let Some(data) = data.filter(|_| !cancelled()) else { return Ok(false) };
-    log::info!("print: {} sheets as a PDF of {} KB in {:?}", sheets.len(), data.len() / 1024, started.elapsed());
-    if let Some(path) = &job.output {
-        std::fs::write(path, data).map_err(|e| anyhow::anyhow!("{path}: {e}"))?;
-        return Ok(true);
-    }
+    let Some(data) = save::render(job, sheets, &mut System::default(), done, cancelled)? else { return Ok(false) };
     let i = info(&job.printer);
     let media = i.as_ref().and_then(|i| i.media.iter().find(|m| m.id == job.paper)).map(|m| m.key.clone());
     let options = cups::job_options(media.as_deref(), job.copies, job.duplex, job.color, i.as_ref());

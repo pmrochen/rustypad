@@ -381,7 +381,6 @@
  "The file manager and the command line open files in the window you used last, or in a window of their own.",
  "The height of a line, in percent of the font size. Printing uses it too.",
  "The menu bar, its buttons and the menus get smaller, with less space around their items. Text and icons stay the same size.",
- "The printer Microsoft Print to PDF is not installed. It is one of Windows' optional features.",
  "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.",
  "The tab strip gets thinner. Icons and text stay the same size.",
  "Theme",

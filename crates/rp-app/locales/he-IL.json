@@ -381,7 +381,6 @@
  "The file manager and the command line open files in the window you used last, or in a window of their own.": "מנהל הקבצים ושורת הפקודה פותחים קבצים בחלון האחרון שבו השתמשתם או בחלון נפרד.",
  "The height of a line, in percent of the font size. Printing uses it too.": "גובה שורה, באחוזים מגודל הגופן. משמש גם בהדפסה.",
  "The menu bar, its buttons and the menus get smaller, with less space around their items. Text and icons stay the same size.": "שורת התפריטים, הלחצנים שלה והתפריטים נעשים קטנים יותר, עם פחות מרווח סביב הפריטים. הסמלים והטקסט שומרים על גודלם.",
- "The printer Microsoft Print to PDF is not installed. It is one of Windows' optional features.": "המדפסת Microsoft Print to PDF אינה מותקנת. היא אחת התכונות האופציונליות של Windows.",
  "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "שורת המצב מציגה את מספר המילים בטקסט ובבחירה. פועל רק בקובצי טקסט פשוט ו-Markdown.",
  "The tab strip gets thinner. Icons and text stay the same size.": "פס הכרטיסיות נעשה דק יותר. הסמלים והטקסט שומרים על גודלם.",
  "Theme": "ערכת נושא",

@@ -1,9 +1,9 @@
-//! The printed sheets as a PDF, which is what CUPS prints (its filters turn it into what each
-//! printer takes) and what "Save to PDF" writes.
+//! The printed sheets as a PDF: the file File › Export and "Save to PDF" write, on Windows and Linux,
+//! and what CUPS prints (its filters turn it into what each printer takes).
 //!
 //! Each sheet is one page of the paper's size as it lies (a landscape sheet is a landscape page).
 //! The text is in the editor's font, embedded as a subset; a character the font lacks comes from
-//! the font fontconfig falls back to (Chinese, Arabic, Hebrew…), as on the screen. Runs are shaped
+//! the font the system falls back to (Chinese, Arabic, Hebrew…), as on the screen. Runs are shaped
 //! with rustybuzz (Arabic joins, ligatures, marks) after the bidirectional algorithm has put them in
 //! their visual order, so right-to-left text reads as in the preview, starting at the run's left
 //! edge. Glyphs keep the advances the font gives them, which is what the preview draws (the
@@ -19,8 +19,13 @@
 //! without an italic is slanted.
 //!
 //! A printed preview brings several fonts (the UI's for its text, bold, italic, the editor's for
-//! code), colours, areas, lines and pictures. Emoji come from a font of pictures (Noto Color Emoji),
-//! which a PDF cannot embed: each is drawn as a picture that names its character (ActualText).
+//! code), colours, areas, lines and pictures. Emoji come from a font of pictures (Noto Color Emoji)
+//! or of coloured layers (Segoe UI Emoji), which a PDF cannot embed: each is drawn as a picture that
+//! names its character (ActualText).
+//!
+//! Its links can be clicked: an address opens, and a link inside the document goes to its place on a
+//! page. The headings make the outline (bookmarks) that PDF viewers show beside the pages, as deep as
+//! their levels.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::Write as _;
@@ -34,7 +39,14 @@ use rp_core::print::{Color, Face, Item, MM_PER_PT, Picture, Text};
 use rustybuzz::ttf_parser;
 use unicode_bidi::{BidiClass, ParagraphBidiInfo};
 
-use super::fonts::FontRef;
+use super::nav::Nav;
+
+/// A font file and the face in it (a collection, `.ttc`, holds several).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FontRef {
+    pub path: PathBuf,
+    pub index: u32,
+}
 
 /// What the PDF is of.
 pub struct Doc<'a> {
@@ -57,7 +69,22 @@ pub trait Fonts {
     fn emoji(&mut self) -> Option<FontRef> {
         None
     }
+    /// An emoji drawn by the system, where that font has coloured layers instead of pictures.
+    fn emoji_picture(&mut self, _: &str) -> Option<EmojiPicture> {
+        None
+    }
 }
+
+/// An emoji's picture, its transparency (a byte a pixel), and its place.
+pub struct EmojiPicture {
+    pub picture: Picture,
+    pub alpha: Vec<u8>,
+    pub place: Place,
+}
+
+/// Where an emoji's picture goes: left, bottom, width and height in ems.
+#[derive(Clone, Copy)]
+pub struct Place(pub [f32; 4]);
 
 /// Characters that are drawn as coloured pictures: other fonts have some of them as plain signs, but
 /// not the ones made of several characters (skin tones, families, flags).
@@ -87,8 +114,17 @@ struct Font {
     index: u32,
     /// The weight axis' value to print at (a variable font asked for a weight other than its default).
     wght: Option<f32>,
-    /// It holds pictures instead of outlines (Noto Color Emoji).
-    bitmaps: bool,
+    emoji: Emoji,
+}
+
+/// Whether a font's letters are drawn as pictures.
+#[derive(Clone, Copy, PartialEq)]
+enum Emoji {
+    No,
+    /// It holds them (Noto Color Emoji).
+    Held,
+    /// The system draws them (`Fonts::emoji_picture`).
+    Drawn,
 }
 
 const WGHT: [u8; 4] = *b"wght";
@@ -145,8 +181,8 @@ fn load(files: &mut Files, r: &FontRef, weight: u16) -> Option<Font> {
         .map(|a| ((weight as f32).clamp(a.min_value, a.max_value), a.def_value))
         .and_then(|(w, default)| (w != default).then_some(w));
     let t = face.tables();
-    let bitmaps = t.glyf.is_none() && t.cff.is_none() && t.cff2.is_none();
-    Some(Font { data, index: r.index, wght, bitmaps })
+    let emoji = if t.glyf.is_none() && t.cff.is_none() && t.cff2.is_none() { Emoji::Held } else { Emoji::No };
+    Some(Font { data, index: r.index, wght, emoji })
 }
 
 /// Marks and joiners stay in the font of the character before them (when it has them), so a base
@@ -183,9 +219,15 @@ fn assign(sheets: &[Vec<Item>], faces: &[Face], src: &mut dyn Fonts) -> anyhow::
     let mut out = Chosen::default();
     let mut refs: Vec<(FontRef, Option<u32>)> = Vec::new();
     let mut files = Files::default();
+    let emoji = src.emoji();
+    // (asked once with a letter it surely has)
+    let drawn = emoji.is_some() && src.emoji_picture("\u{1F600}").is_some();
     // a font's place in the list; the same file at the same weight is one font
     let mut add = |fonts: &mut Vec<Font>, r: FontRef, weight: u16| -> Option<usize> {
-        let f = load(&mut files, &r, weight)?;
+        let mut f = load(&mut files, &r, weight)?;
+        if drawn && emoji.as_ref() == Some(&r) && f.emoji == Emoji::No {
+            (f.emoji, f.wght) = (Emoji::Drawn, None);
+        }
         let key = (r, f.wght.map(f32::to_bits));
         if let Some(i) = refs.iter().position(|x| *x == key) {
             return Some(i);
@@ -205,8 +247,8 @@ fn assign(sheets: &[Vec<Item>], faces: &[Face], src: &mut dyn Fonts) -> anyhow::
         for c in chars {
             let mut found = mine.iter().copied().find(|&i| covers(&out.fonts[i], c));
             if is_emoji(c)
-                && let Some(i) = src.emoji().and_then(|r| add(&mut out.fonts, r, 400))
-                && out.fonts[i].bitmaps
+                && let Some(i) = emoji.clone().and_then(|r| add(&mut out.fonts, r, 400))
+                && out.fonts[i].emoji != Emoji::No
                 && covers(&out.fonts[i], c)
             {
                 found = Some(i);
@@ -309,8 +351,9 @@ fn compress(data: &[u8]) -> Vec<u8> {
 struct Images {
     list: Vec<Image>,
     pictures: HashMap<*const Picture, usize>,
-    /// Emoji, by font and glyph; `None` for one that could not be read.
-    glyphs: HashMap<(usize, u16), Option<(usize, Emoji)>>,
+    /// Emoji, by font and glyph, or by their characters; `None` for one that could not be read.
+    glyphs: HashMap<(usize, u16), Option<(usize, Place)>>,
+    drawn: HashMap<String, Option<(usize, Place)>>,
 }
 
 /// A picture as the PDF stores it.
@@ -323,10 +366,6 @@ struct Image {
     grey: bool,
     alpha: Option<(Ref, Vec<u8>)>,
 }
-
-/// Where an emoji's picture goes: left, bottom, width and height in ems.
-#[derive(Clone, Copy)]
-struct Emoji([f32; 4]);
 
 impl Images {
     fn add(&mut self, p: &Picture, alpha: Option<Vec<u8>>, color: bool, next: &mut impl FnMut() -> Ref) -> usize {
@@ -351,12 +390,25 @@ impl Images {
         i
     }
 
-    fn emoji(&mut self, font: usize, f: &Font, gid: u16, color: bool, next: &mut impl FnMut() -> Ref) -> Option<(usize, Emoji)> {
-        if let Some(e) = self.glyphs.get(&(font, gid)) {
+    fn emoji(&mut self, g: &Glyph, f: &Font, src: &mut dyn Fonts, color: bool, next: &mut impl FnMut() -> Ref) -> Option<(usize, Place)> {
+        // (what more glyphs an emoji's first one has are in the system's picture)
+        let words = if f.emoji == Emoji::Drawn { Some(g.text.as_deref().filter(|t| !t.is_empty())?) } else { None };
+        let known = match words {
+            Some(words) => self.drawn.get(words),
+            None => self.glyphs.get(&(g.font, g.gid)),
+        };
+        if let Some(e) = known {
             return *e;
         }
-        let made = emoji_picture(f, gid).map(|(p, alpha, at)| (self.add(&p, Some(alpha), color, next), at));
-        self.glyphs.insert((font, gid), made);
+        let made = match words {
+            Some(words) => src.emoji_picture(words),
+            None => held_picture(f, g.gid),
+        };
+        let made = made.map(|e| (self.add(&e.picture, Some(e.alpha), color, next), e.place));
+        match words {
+            Some(words) => self.drawn.insert(words.to_string(), made),
+            None => self.glyphs.insert((g.font, g.gid), made),
+        };
         made
     }
 
@@ -384,8 +436,8 @@ impl Images {
     }
 }
 
-/// An emoji's picture out of its font, its transparency, and its place.
-fn emoji_picture(f: &Font, gid: u16) -> Option<(Picture, Vec<u8>, Emoji)> {
+/// An emoji's picture out of its font.
+fn held_picture(f: &Font, gid: u16) -> Option<EmojiPicture> {
     let face = ttf_parser::Face::parse(&f.data, f.index).ok()?;
     let r = face.glyph_raster_image(ttf_parser::GlyphId(gid), 160)?;
     if r.format != ttf_parser::RasterImageFormat::PNG {
@@ -393,11 +445,11 @@ fn emoji_picture(f: &Font, gid: u16) -> Option<(Picture, Vec<u8>, Emoji)> {
     }
     let px = image::load_from_memory_with_format(r.data, image::ImageFormat::Png).ok()?.into_rgba8();
     let em = r.pixels_per_em.max(1) as f32;
-    let at = Emoji([r.x as f32 / em, r.y as f32 / em, r.width as f32 / em, r.height as f32 / em]);
+    let place = Place([r.x as f32 / em, r.y as f32 / em, r.width as f32 / em, r.height as f32 / em]);
     let (width, height) = px.dimensions();
     let rgb = px.pixels().flat_map(|p| [p[0], p[1], p[2]]).collect();
     let alpha = px.pixels().map(|p| p[3]).collect();
-    Some((Picture { width, height, rgb }, alpha, at))
+    Some(EmojiPicture { picture: Picture { width, height, rgb }, alpha, place })
 }
 
 /// A sheet's drawing instructions being written; lengths in points from the sheet's bottom left.
@@ -505,14 +557,16 @@ pub fn write(
 
     let (sw, sh) = (doc.sheet_mm.0 / MM_PER_PT, doc.sheet_mm.1 / MM_PER_PT);
     let mut pdf = Pdf::new();
-    let mut page_ids = Vec::new();
+    // (an empty document has a page too: a PDF needs one)
+    let page_ids: Vec<Ref> = (0..sheets.len().max(1)).map(|_| next()).collect();
+    let nav = Nav::new(sheets, sh);
     let mut images = Images::default();
     {
         let faces: Vec<rustybuzz::Face> = fonts
             .iter()
             .map(|f| shaping_face(f).ok_or_else(|| anyhow::anyhow!("a font couldn't be read")))
             .collect::<anyhow::Result<_>>()?;
-        for sheet in sheets {
+        for (n, sheet) in sheets.iter().enumerate() {
             if cancelled() {
                 return Ok(None);
             }
@@ -533,6 +587,7 @@ pub fn write(
                             &mut usage,
                             &mut images,
                             &mut on_page,
+                            src,
                             &mut next,
                         );
                     }
@@ -571,18 +626,22 @@ pub fn write(
                         let (w, h) = (rect.w / MM_PER_PT, rect.h / MM_PER_PT);
                         c.image(&image_name(i), [rect.x / MM_PER_PT, sh - rect.y / MM_PER_PT - h, w, h]);
                     }
+                    Item::Link { .. } | Item::Place { .. } | Item::Heading { .. } => {}
                 }
             }
-            let id = next();
+            let links = nav.links(&mut pdf, sheet, sh, &page_ids, &mut next);
             let content_id = next();
             let data = compress(&c.c.finish());
             pdf.stream(content_id, &data).filter(Filter::FlateDecode);
-            let mut page = pdf.page(id);
+            let mut page = pdf.page(page_ids[n]);
             page.media_box(Rect::new(0., 0., sw, sh)).parent(pages_id).contents(content_id);
+            if !links.is_empty() {
+                page.annotations(links);
+            }
             let mut res = page.resources();
             let mut fd = res.fonts();
             for (i, (name, fid)) in names.iter().zip(&font_ids).enumerate() {
-                if !fonts[i].bitmaps {
+                if fonts[i].emoji == Emoji::No {
                     fd.pair(Name(name.as_bytes()), *fid);
                 }
             }
@@ -596,26 +655,26 @@ pub fn write(
             }
             res.finish();
             page.finish();
-            page_ids.push(id);
-            done(page_ids.len());
+            done(n + 1);
         }
     }
-    if page_ids.is_empty() {
-        // (a PDF needs a page: an empty document prints an empty sheet)
-        let id = next();
-        pdf.page(id).media_box(Rect::new(0., 0., sw, sh)).parent(pages_id);
-        page_ids.push(id);
+    if sheets.is_empty() {
+        pdf.page(page_ids[0]).media_box(Rect::new(0., 0., sw, sh)).parent(pages_id);
     }
     pdf.pages(pages_id).kids(page_ids.iter().copied()).count(page_ids.len() as i32);
+    let outline = nav.outline(&mut pdf, &page_ids, &mut next);
     let mut cat = pdf.catalog(catalog_id);
     cat.pages(pages_id);
+    if let Some(id) = outline {
+        cat.outlines(id);
+    }
     cat.viewer_preferences().display_doc_title(true);
     cat.finish();
     pdf.document_info(info_id).title(TextStr(doc.title)).producer(TextStr("rustypad"));
 
     images.write(&mut pdf);
     for (i, f) in fonts.iter().enumerate() {
-        if !f.bitmaps {
+        if f.emoji == Emoji::No {
             write_font(&mut pdf, &mut next, font_ids[i], i, f, &usage[i], &widths[i])?;
         }
     }
@@ -635,6 +694,7 @@ fn text(
     usage: &mut [Usage],
     images: &mut Images,
     on_page: &mut BTreeSet<usize>,
+    src: &mut dyn Fonts,
     next: &mut impl FnMut() -> Ref,
 ) {
     if glyphs.is_empty() {
@@ -668,7 +728,7 @@ fn text(
         let k = stretch(width, laid_width);
         places.extend(glyphs.iter().map(|g| (g.x * k, k)));
     } else {
-        for part in glyphs.chunk_by(|a, b| a.font == b.font && !fonts[a.font].bitmaps) {
+        for part in glyphs.chunk_by(|a, b| a.font == b.font && fonts[a.font].emoji == Emoji::No) {
             let end = glyphs.get(places.len() + part.len());
             let start = part[0].x;
             let own = end.map_or(width, |g| g.x) - start;
@@ -684,8 +744,8 @@ fn text(
         // a stretch in one font on one baseline
         let first = &glyphs[i];
         let font = first.font;
-        if fonts[font].bitmaps {
-            if let Some((n, Emoji([x, y, w, h]))) = images.emoji(font, &fonts[font], first.gid, c.color, next) {
+        if fonts[font].emoji != Emoji::No {
+            if let Some((n, Place([x, y, w, h]))) = images.emoji(first, &fonts[font], src, c.color, next) {
                 on_page.insert(n);
                 let (left, k) = places[i];
                 let place = [x0 + (left + x * k) * size, y0 + (first.y + y * k) * size, w * k * size, h * k * size];
@@ -877,9 +937,68 @@ mod tests {
     use std::io::Read as _;
 
     use super::*;
+    #[cfg(not(windows))]
     use crate::print::fonts;
 
-    /// The system's fonts through fontconfig, as when printing.
+    /// Windows' fonts by the names fontconfig has for them.
+    #[cfg(windows)]
+    mod fonts {
+        use super::*;
+
+        fn face(family: &str, weight: u16, italic: bool) -> Face {
+            let family = if family == "emoji" { "Segoe UI Emoji" } else { "Consolas" };
+            Face { family: family.into(), weight, italic }
+        }
+
+        pub fn find(family: &str, weight: u16, italic: bool) -> Option<FontRef> {
+            crate::print::System::default().primary(&face(family, weight, italic))
+        }
+
+        pub fn fallback(family: &str, weight: u16, italic: bool, c: char) -> Option<FontRef> {
+            crate::print::System::default().fallback(&face(family, weight, italic), c)
+        }
+    }
+
+    /// The PDF's own instructions, as text (all but the streams).
+    fn body(pdf: &[u8]) -> String {
+        String::from_utf8_lossy(pdf).into_owned()
+    }
+
+    #[test]
+    fn links_lead_to_addresses_and_pages() {
+        use rp_core::print::Link;
+        let rect = rp_core::print::Rect { x: 25.4, y: 25.4, w: 25.4, h: 5.0 };
+        let link = |to| Item::Link { rect, to };
+        let heading = |y, level, title: &str| Item::Heading { y, level, title: title.into() };
+        let sheets = vec![
+            vec![
+                heading(20.0, 1, "Żółw"),
+                link(Link::Uri("https://example.com/(a)".into())),
+                link(Link::Place(40)),
+                link(Link::Place(41)),
+                link(Link::Dead),
+            ],
+            vec![heading(20.0, 2, "Part"), Item::Place { y: 127.0, at: 40 }, heading(130.0, 3, "Deep"), Item::Place { y: 9.0, at: 40 }],
+        ];
+        let s = body(&whole(&doc(&faces(400)), &sheets, &mut File("test-variable.ttf")));
+        // (the place that is not there and the dead link have no area)
+        assert_eq!(s.matches("/Subtype /Link").count(), 2);
+        assert!(s.contains("/URI (https://example.com/\\(a\\))") || s.contains("/URI (https://example.com/(a))"), "{s}");
+        assert!(s.contains("/Rect [72 "));
+        // the second page, 5 in down and a little above it
+        let second = s.split("/Kids [").nth(1).unwrap().split(']').next().unwrap().split(" 0 R").nth(1).unwrap().trim().to_string();
+        assert!(s.contains(&format!("/D [{second} 0 R /XYZ 0 487.889")), "{s}");
+        // the outline: a title in UTF-16, three levels, the third one closed
+        assert_eq!(s.matches("/Title").count(), 4);
+        assert!(s.contains("/Outlines") && s.contains("/Count -1") && s.contains("(Deep)"));
+    }
+
+    #[test]
+    fn a_document_without_headings_has_no_outline() {
+        assert!(!body(&print_l("test-variable.ttf", 400)).contains("/Outlines"));
+    }
+
+    /// The system's fonts, as when printing.
     struct System(&'static str);
 
     impl Fonts for System {
@@ -891,6 +1010,9 @@ mod tests {
         }
         fn emoji(&mut self) -> Option<FontRef> {
             fonts::find("emoji", 400, false)
+        }
+        fn emoji_picture(&mut self, text: &str) -> Option<EmojiPicture> {
+            crate::print::System::default().emoji_picture(text)
         }
     }
 
@@ -1170,7 +1292,7 @@ mod tests {
     fn emoji_are_pictures() {
         // (Noto Color Emoji has no outlines to embed: that must not stop the printing)
         let Some(f) = fonts::find("emoji", 400, false).and_then(|r| load(&mut Files::default(), &r, 400)) else { return };
-        if !f.bitmaps {
+        if !cfg!(windows) && f.emoji != Emoji::Held {
             eprintln!("no font of coloured emoji here: skipped");
             return;
         }

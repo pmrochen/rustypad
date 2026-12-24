@@ -381,7 +381,6 @@
  "The file manager and the command line open files in the window you used last, or in a window of their own.": "Der Dateimanager und die Befehlszeile öffnen Dateien im zuletzt verwendeten Fenster oder in einem eigenen Fenster.",
  "The height of a line, in percent of the font size. Printing uses it too.": "Die Höhe einer Zeile in Prozent der Schriftgröße. Gilt auch beim Drucken.",
  "The menu bar, its buttons and the menus get smaller, with less space around their items. Text and icons stay the same size.": "Die Menüleiste, ihre Schaltflächen und die Menüs werden kleiner, mit weniger Abstand um ihre Einträge. Symbole und Text behalten ihre Größe.",
- "The printer Microsoft Print to PDF is not installed. It is one of Windows' optional features.": "Der Drucker Microsoft Print to PDF ist nicht installiert. Er ist eines der optionalen Features von Windows.",
  "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "Die Statusleiste zeigt die Anzahl der Wörter im Text und in der Auswahl. Funktioniert nur bei Nur-Text- und Markdown-Dateien.",
  "The tab strip gets thinner. Icons and text stay the same size.": "Die Tableiste wird schmaler. Symbole und Text behalten ihre Größe.",
  "Theme": "Design",

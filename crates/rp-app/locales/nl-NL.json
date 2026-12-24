@@ -381,7 +381,6 @@
  "The file manager and the command line open files in the window you used last, or in a window of their own.": "De bestandsbeheerder en de opdrachtregel openen bestanden in het venster dat je het laatst hebt gebruikt, of in een eigen venster.",
  "The height of a line, in percent of the font size. Printing uses it too.": "De hoogte van een regel, in procent van de tekengrootte. Afdrukken gebruikt dit ook.",
  "The menu bar, its buttons and the menus get smaller, with less space around their items. Text and icons stay the same size.": "De menubalk, de knoppen ervan en de menu's worden kleiner, met minder ruimte rond de items. Pictogrammen en tekst blijven even groot.",
- "The printer Microsoft Print to PDF is not installed. It is one of Windows' optional features.": "De printer Microsoft Print to PDF is niet geïnstalleerd. Het is een van de optionele onderdelen van Windows.",
  "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "De statusbalk toont het aantal woorden in de tekst en in de selectie. Werkt alleen bij platte tekst en Markdown-bestanden.",
  "The tab strip gets thinner. Icons and text stay the same size.": "De tabbladstrook wordt smaller. Pictogrammen en tekst blijven even groot.",
  "Theme": "Thema",

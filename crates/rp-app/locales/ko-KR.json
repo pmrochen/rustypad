@@ -381,7 +381,6 @@
  "The file manager and the command line open files in the window you used last, or in a window of their own.": "파일 관리자와 명령줄에서 연 파일을 마지막으로 사용한 창이나 별도의 창에서 엽니다.",
  "The height of a line, in percent of the font size. Printing uses it too.": "글꼴 크기에 대한 백분율로 나타낸 줄 높이입니다. 인쇄에도 적용됩니다.",
  "The menu bar, its buttons and the menus get smaller, with less space around their items. Text and icons stay the same size.": "메뉴 모음과 그 단추, 메뉴가 작아지고 항목 주위의 여백이 줄어듭니다. 아이콘과 글자 크기는 그대로입니다.",
- "The printer Microsoft Print to PDF is not installed. It is one of Windows' optional features.": "Microsoft Print to PDF 프린터가 설치되어 있지 않습니다. 이 프린터는 Windows 선택적 기능 중 하나입니다.",
  "The status bar shows the number of words in the text and in the selection. Works on plain text and Markdown files only.": "상태 표시줄에 텍스트와 선택 영역의 단어 수를 표시합니다. 일반 텍스트와 Markdown 파일에서만 작동합니다.",
  "The tab strip gets thinner. Icons and text stay the same size.": "탭 줄이 얇아집니다. 아이콘과 글자 크기는 그대로입니다.",
  "Theme": "테마",
