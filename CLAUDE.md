@@ -58,7 +58,7 @@ removing a feature, changing file formats).
 
 ```
 crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings, sessions and
-                 recovery store, Auto Save rules, command/keymap table, language detection,
+                 recovery store, the order of overlapping saves (latest.rs), Auto Save rules, command/keymap table, language detection,
                  line operations, find/replace (regex, whole word), change-marker diff, CLI parsing, word count,
                  spelling helpers (prose ranges: each language's comments, docstrings and strings in spell/code.rs, Markdown's, LaTeX's and HTML's prose in spell/md.rs, tex.rs and html.rs; words to skip), print layout (pages in mm, shared
                  by the preview and the printer: wrapping, header/footer, pages per sheet, ranges; in
@@ -314,6 +314,12 @@ a separate single-instance group.
   and replace is rustypad's `find_bar.rs` on top of `rp_core::find`.
 - **Never block the UI thread** with file or network I/O: use `cx.background_spawn` /
   `cx.spawn_in(window, …)` and come back with `update_in`.
+- **Overlapping saves** (`rp_core::latest`): the session, the recovery copies and the settings are written
+  both in the background and at once (a closing window, quitting). Take a `Turn` in the same step as the
+  content is read from the app's state and pass it on with it: a write older than what the file holds then does
+  nothing. Mark a recovery copy as written only once it is on the disk (`Document::backup_written`), as a
+  process that ends does not wait for its background writes. Until December 2026 quitting in that moment
+  lost the unsaved text. To try it: an `LD_PRELOAD` library that delays the background threads' `open64`.
 - **Re-entrancy**: never update the entity or window you are inside of (GPUI panics, or a window
   update silently fails). Defer with `cx.defer` when a change fans out to all windows. Reading
   counts too: anything that walks `app::workspaces(cx)` (saving the session, `next_untitled`)

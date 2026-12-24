@@ -11,6 +11,7 @@ use std::time::Duration;
 use gpui_kit::*;
 use rp_core::cli::OpenRequest;
 use rp_core::encoding::TextEncoding;
+use rp_core::latest::Turn;
 use rp_core::session::{Session, TabSession, WindowSession};
 
 use crate::theme::Palette;
@@ -155,12 +156,12 @@ pub fn session_dirty(cx: &mut App) {
             state(cx).session_save_pending = false;
             // (the last window has closed meanwhile, and the process stays: its tabs were saved as it
             // closed, and a session without windows would delete their unsaved text)
-            (window_count(cx) > 0).then(|| collect_session(cx))
+            (window_count(cx) > 0).then(|| (collect_session(cx), Turn::next()))
         });
-        let Some(session) = session else { return };
+        let Some((session, turn)) = session else { return };
         cx.background_executor()
             .spawn(async move {
-                if let Err(e) = session.save() {
+                if let Err(e) = session.save(turn) {
                     log::error!("saving the session: {e}");
                 }
             })
@@ -187,7 +188,7 @@ pub fn save_session_now(cx: &mut App) {
         w.update(cx, |w, cx| w.flush_backups(cx));
     }
     let session = collect_session(cx);
-    if let Err(e) = session.save() {
+    if let Err(e) = session.save(Turn::next()) {
         log::error!("saving the session: {e}");
     }
     crate::settings::save_now(cx);
@@ -339,6 +340,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use rp_core::cli::OpenRequest;
+    use rp_core::latest::Turn;
     use rp_core::session::{Session, TabSession, WindowSession};
 
     use super::Opening;
@@ -377,7 +379,7 @@ mod tests {
         // window 1 is open; 2 and 3 are on their way; 9 belongs to no tab
         let session = opening.session(vec![window(1)], 10);
         assert_eq!(ids(&session), [1, 2, 3]);
-        session.save_to(&file, &backups).unwrap();
+        session.save_to(&file, &backups, Turn::next()).unwrap();
         assert!(has_backup(&backups, 1) && has_backup(&backups, 2) && has_backup(&backups, 3));
         assert!(!has_backup(&backups, 9), "a copy no tab refers to still goes");
         // once a window is made its tabs come from it, counted once
@@ -395,7 +397,7 @@ mod tests {
         assert!(opening.is_empty(), "no longer on its way");
         let session = opening.session(Vec::new(), 5);
         assert_eq!(ids(&session), [4]);
-        session.save_to(&file, &backups).unwrap();
+        session.save_to(&file, &backups, Turn::next()).unwrap();
         assert!(has_backup(&backups, 4));
         let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }

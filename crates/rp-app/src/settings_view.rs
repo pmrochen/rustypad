@@ -1776,7 +1776,7 @@ fn advanced(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
     v.push(section(p, t!("Settings")));
     v.push(link_row(p, "edit-file", L::FilePen, t!("Edit settings file"), Some(t!("settings.toml opens in rustypad")), |window, cx| {
         if let Some(path) = rp_core::paths::settings_file() {
-            let _ = cfg::get(cx).save();
+            let _ = cfg::get(cx).save(rp_core::latest::Turn::next());
             window.dispatch_action(Box::new(crate::OpenPath(path.display().to_string())), cx);
         }
     }));

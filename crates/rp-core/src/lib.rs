@@ -10,6 +10,7 @@ pub mod html;
 pub mod indent;
 pub mod keymap;
 pub mod language;
+pub mod latest;
 pub mod markdown;
 pub mod markers;
 pub mod paths;

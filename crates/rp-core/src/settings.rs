@@ -467,11 +467,12 @@ impl Settings {
         toml::to_string_pretty(self).unwrap_or_default()
     }
 
-    pub fn save(&self) -> std::io::Result<()> {
+    /// `turn`: when the settings were read from the app's state (see `latest`).
+    pub fn save(&self, turn: crate::latest::Turn) -> std::io::Result<()> {
         let Some(path) = crate::paths::settings_file() else {
             return Ok(());
         };
-        crate::paths::write_atomic(&path, self.to_toml().as_bytes())
+        crate::latest::in_turn(&path, turn, || crate::paths::write_atomic(&path, self.to_toml().as_bytes()))
     }
 
     /// The editor font size after zoom.
