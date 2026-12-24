@@ -352,7 +352,7 @@ impl Names {
 
     fn css(&self) -> String {
         let names = self.0.lock().map(|n| n.clone()).unwrap_or_default();
-        let rules = |theme: Arc<HighlightTheme>, indent: &str| {
+        let rules = |theme: Arc<HighlightTheme>| {
             // (names of one look share a rule)
             let mut looks: BTreeMap<String, Vec<String>> = BTreeMap::new();
             for name in &names {
@@ -360,16 +360,15 @@ impl Names {
                     looks.entry(look).or_default().push(format!(".{}", class(name)));
                 }
             }
-            looks.into_iter().map(|(look, classes)| format!("{indent}{} {{ {look} }}\n", classes.join(", "))).collect::<String>()
+            looks.into_iter().map(|(look, classes)| format!("  {} {{ {look} }}\n", classes.join(", "))).collect::<String>()
         };
         if names.is_empty() {
             return String::new();
         }
-        format!(
-            "{}@media (prefers-color-scheme: dark) {{\n{}}}\n",
-            rules(HighlightTheme::default_light(), ""),
-            rules(HighlightTheme::default_dark(), "  ")
-        )
+        // (each theme by itself: a name with a colour in one only must not keep it in the other)
+        let theme = |media: &str, theme| format!("@media {media} {{\n{}}}\n", rules(theme));
+        theme("not all and (prefers-color-scheme: dark)", HighlightTheme::default_light())
+            + &theme("(prefers-color-scheme: dark)", HighlightTheme::default_dark())
     }
 }
 

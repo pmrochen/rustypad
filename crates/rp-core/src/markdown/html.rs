@@ -764,7 +764,7 @@ mod tests {
 
     fn body(md: &str) -> String {
         let page = whole(md);
-        let from = page.find("<body dir=\"auto\">\n").unwrap() + 18;
+        let from = page.find("<body dir=\"ltr\">\n").unwrap() + 17;
         page[from..page.rfind("</body>").unwrap()].to_string()
     }
 

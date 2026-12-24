@@ -12,6 +12,7 @@ use std::fmt::Write as _;
 use std::ops::Range;
 
 use serde_json::Value;
+use unicode_bidi::{BidiClass, bidi_class};
 
 /// The look every page has: the preview's sizes, GitHub's colours.
 const PAGE: &str = include_str!("html/page.css");
@@ -41,12 +42,35 @@ pub fn document(title: &str, class: &str, css: &[&str], body: &str) -> String {
     for part in css {
         out.push_str(part);
     }
-    out.push_str("</style>\n</head>\n<body dir=\"auto\"");
+    let _ = write!(out, "</style>\n</head>\n<body dir=\"{}\"", direction(body));
     if !class.is_empty() {
         attribute("class", class, &mut out);
     }
     let _ = write!(out, ">\n{body}</body>\n</html>\n");
     out
+}
+
+/// The direction of a page: its first letter's. (`dir="auto"` would say the same, but Chromium looks for
+/// that letter again with every element it adds, which takes minutes for a large table.)
+fn direction(body: &str) -> &'static str {
+    let (mut tag, mut entity) = (false, false);
+    for c in body.chars() {
+        match c {
+            '<' => tag = true,
+            '>' => tag = false,
+            '&' => entity = true,
+            ';' if entity => entity = false,
+            // (a bare `&` in the document's own HTML does not begin one)
+            c if entity && !c.is_ascii_alphanumeric() && c != '#' => entity = false,
+            _ if tag || entity => {}
+            c => match bidi_class(c) {
+                BidiClass::L => return "ltr",
+                BidiClass::R | BidiClass::AL => return "rtl",
+                _ => {}
+            },
+        }
+    }
+    "ltr"
 }
 
 // ------------------------------------------------------------------------------ code and text
@@ -324,6 +348,13 @@ mod tests {
             "{f}"
         );
         assert!(source_fragment("\na", 0..2, &[], "").ends_with(">\n\na</pre>"));
+    }
+
+    #[test]
+    fn a_page_goes_the_way_of_its_first_letter() {
+        assert_eq!(direction("<p class=\"x\">1 &amp; שלום a</p>"), "rtl");
+        assert_eq!(direction("<p>& a שלום</p>"), "ltr");
+        assert_eq!(direction("<p>12</p>"), "ltr");
     }
 
     #[test]

@@ -149,8 +149,9 @@ mod linux {
 
         use std::ffi::c_void;
         use std::io::Write as _;
+        use std::mem::ManuallyDrop;
         use std::os::fd::{AsRawFd as _, OwnedFd};
-        use std::sync::Arc;
+        use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
         use wayland_client::backend::Backend;
         use wayland_client::globals::{BindError, GlobalList, GlobalListContents, registry_queue_init};
@@ -163,7 +164,7 @@ mod linux {
             wl_registry,
             wl_seat::{self, WlSeat},
         };
-        use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, event_created_child};
+        use wayland_client::{Connection, Dispatch, EventQueue, Proxy as _, QueueHandle, event_created_child};
         use wayland_protocols::ext::data_control::v1::client::{
             ext_data_control_device_v1::{self as ext_device, ExtDataControlDeviceV1},
             ext_data_control_manager_v1::{self as ext_manager, ExtDataControlManagerV1},
@@ -215,21 +216,38 @@ mod linux {
         /// # Safety
         /// `display` must be the `wl_display` of GPUI, which lives as long as the app.
         pub unsafe fn offer(display: *mut c_void, content: Arc<Content>) -> anyhow::Result<()> {
-            let mut state = State { content, serial: None, replaced: false };
-            let (conn, queue) = match managers(&mut state) {
-                Ok(done) => done,
+            let state = State { content, serial: None, replaced: false };
+            match managers(state.content.clone()) {
+                Ok((conn, mut queue, mut state)) => thread(move || {
+                    answer(&mut queue, &mut state);
+                    drop(conn);
+                }),
                 Err(e) => {
                     log::debug!("clipboard: {e}; as the window with the focus");
                     // SAFETY: as this function's
-                    unsafe { focused(display, &mut state) }?
+                    unsafe { focused(display, state) }
                 }
-            };
-            anyhow::ensure!(!state.replaced, "the desktop did not take it");
-            wait(conn, queue, state)
+            }
+        }
+
+        fn thread(work: impl FnOnce() + Send + 'static) -> anyhow::Result<()> {
+            std::thread::Builder::new().name("clipboard".into()).spawn(work)?;
+            Ok(())
+        }
+
+        /// Answers pastes until something else is copied.
+        fn answer(queue: &mut EventQueue<State>, state: &mut State) {
+            while !state.replaced {
+                if let Err(e) = queue.blocking_dispatch(state) {
+                    log::debug!("clipboard: {e}");
+                    break;
+                }
+            }
         }
 
         /// Through a clipboard manager's protocol, on a connection of its own.
-        fn managers(state: &mut State) -> anyhow::Result<(Connection, EventQueue<State>)> {
+        fn managers(content: Arc<Content>) -> anyhow::Result<(Connection, EventQueue<State>, State)> {
+            let mut state = State { content, serial: None, replaced: false };
             let conn = Connection::connect_to_env()?;
             let (globals, mut queue) = registry_queue_init::<State>(&conn)?;
             let qh = queue.handle();
@@ -244,8 +262,9 @@ mod linux {
                 names().for_each(|m| source.offer(m.into()));
                 manager.get_data_device(&seat, &qh, ()).set_selection(Some(&source));
             }
-            queue.roundtrip(state)?;
-            Ok((conn, queue))
+            queue.roundtrip(&mut state)?;
+            anyhow::ensure!(!state.replaced, "the desktop did not take it");
+            Ok((conn, queue, state))
         }
 
         fn bind<I>(globals: &GlobalList, qh: &QueueHandle<State>) -> Result<I, BindError>
@@ -256,43 +275,76 @@ mod linux {
             globals.bind(qh, 1..=1, ())
         }
 
+        /// A guest on GPUI's connection: it does not close it, and its events come to a queue of its own.
+        /// It is never dropped, only kept for the next copy ([`GUESTS`]): its registry cannot be let go of,
+        /// and an event for an object whose queue is gone breaks the connection, and the app with it.
+        struct Guest {
+            display: usize,
+            conn: Connection,
+            queue: ManuallyDrop<EventQueue<State>>,
+            seat: WlSeat,
+            manager: WlDataDeviceManager,
+        }
+
+        /// The guests not in use: one, or two when HTML was copied over HTML.
+        static GUESTS: Mutex<Vec<Guest>> = Mutex::new(Vec::new());
+
+        fn guests() -> MutexGuard<'static, Vec<Guest>> {
+            GUESTS.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+
+        impl Guest {
+            /// # Safety
+            /// As [`offer`]'s.
+            unsafe fn get(display: *mut c_void) -> anyhow::Result<Self> {
+                let mut free = guests();
+                if let Some(i) = free.iter().position(|g| g.display == display as usize) {
+                    return Ok(free.swap_remove(i));
+                }
+                let conn = Connection::from_backend(unsafe { Backend::from_foreign_display(display.cast()) });
+                let (globals, queue) = registry_queue_init::<State>(&conn)?;
+                let queue = ManuallyDrop::new(queue);
+                let qh = queue.handle();
+                let (seat, manager) = (globals.bind(&qh, 1..=1, ())?, globals.bind(&qh, 1..=3, ())?);
+                Ok(Self { display: display as usize, conn, queue, seat, manager })
+            }
+        }
+
         /// As the app with the focus, on GPUI's connection.
         ///
         /// # Safety
         /// As [`offer`]'s.
-        unsafe fn focused(display: *mut c_void, state: &mut State) -> anyhow::Result<(Connection, EventQueue<State>)> {
-            // (a guest: it does not close the connection, and its events come to a queue of its own)
-            let conn = Connection::from_backend(unsafe { Backend::from_foreign_display(display.cast()) });
-            let (globals, mut queue) = registry_queue_init::<State>(&conn)?;
-            let qh = queue.handle();
-            let seat: WlSeat = globals.bind(&qh, 1..=1, ())?;
-            let manager: WlDataDeviceManager = globals.bind(&qh, 1..=3, ())?;
-            let device = manager.get_data_device(&seat, &qh, ());
-            let source = manager.create_data_source(&qh, ());
+        unsafe fn focused(display: *mut c_void, mut state: State) -> anyhow::Result<()> {
+            // SAFETY: as this function's
+            let mut guest = unsafe { Guest::get(display) }?;
+            let qh = guest.queue.handle();
+            let device = guest.manager.get_data_device(&guest.seat, &qh, ());
+            let source = guest.manager.create_data_source(&qh, ());
             names().for_each(|m| source.offer(m.into()));
-            conn.display().sync(&qh, ());
-            queue.roundtrip(state)?;
+            guest.conn.display().sync(&qh, ());
+            guest.queue.roundtrip(&mut state)?;
             device.set_selection(Some(&source), state.serial.unwrap_or(0));
-            queue.roundtrip(state)?;
-            Ok((conn, queue))
+            guest.queue.roundtrip(&mut state)?;
+            let taken = !state.replaced;
+            let work = move || {
+                answer(&mut guest.queue, &mut state);
+                // (else what is copied from now on would be told to it too)
+                if device.version() >= 2 {
+                    device.release();
+                }
+                let _ = guest.conn.flush();
+                guests().push(guest);
+            };
+            if taken {
+                thread(work)
+            } else {
+                work();
+                anyhow::bail!("the desktop did not take it")
+            }
         }
 
         fn names() -> impl Iterator<Item = &'static str> {
             std::iter::once(HTML).chain(TEXT)
-        }
-
-        /// Answers pastes until something else is copied.
-        fn wait(conn: Connection, mut queue: EventQueue<State>, mut state: State) -> anyhow::Result<()> {
-            std::thread::Builder::new().name("clipboard".into()).spawn(move || {
-                while !state.replaced {
-                    if let Err(e) = queue.blocking_dispatch(&mut state) {
-                        log::debug!("clipboard: {e}");
-                        break;
-                    }
-                }
-                let _ = conn.flush();
-            })?;
-            Ok(())
         }
 
         impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
