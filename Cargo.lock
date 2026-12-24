@@ -6095,9 +6095,11 @@ dependencies = [
  "unicode-bidi",
  "wayland-client",
  "wayland-protocols",
+ "wayland-protocols-wlr",
  "windows 0.62.2",
  "windows-core 0.62.2",
  "windows-registry",
+ "x11rb",
  "yeslogic-fontconfig-sys",
 ]
 

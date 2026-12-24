@@ -27,6 +27,10 @@ ksni = { version = "0.3", default-features = false, features = ["async-io", "blo
 # protocols are in the build through GPUI, with the same features)
 wayland-client = { version = "0.31", features = ["system", "dlopen"] }
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+# HTML on the clipboard, which GPUI does not put there (clipboard.rs): the protocol of clipboard
+# managers on wlroots' and older KDE desktops, and X11 (both in the build through GPUI)
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+x11rb = "0.13"
 # inherited descriptors (an AppImage's mount and its keepalive pipe) made close-on-exec (desktop.rs;
 # already in the build)
 libc = "0.2"
@@ -61,6 +65,7 @@ windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Globalization",
     "Win32_System_Com",
+    "Win32_System_DataExchange",
     "Win32_System_LibraryLoader",
     "Win32_System_Registry",
     "Win32_System_Threading",

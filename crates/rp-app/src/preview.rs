@@ -557,8 +557,13 @@ fn note(p: &Palette, text: &str) -> AnyElement {
 
 /// A CSV or TSV text's rows as far as they are shown.
 pub(crate) fn records(text: &str, delimiter: u8) -> Vec<csv::StringRecord> {
-    let mut rdr = csv::ReaderBuilder::new().delimiter(delimiter).has_headers(false).flexible(true).from_reader(text.as_bytes());
-    rdr.records().take(MAX_ROWS).filter_map(Result::ok).collect()
+    every_record(text, delimiter).take(MAX_ROWS).collect()
+}
+
+/// All its rows, for an export to HTML.
+pub(crate) fn every_record(text: &str, delimiter: u8) -> impl Iterator<Item = csv::StringRecord> {
+    let rdr = csv::ReaderBuilder::new().delimiter(delimiter).has_headers(false).flexible(true).from_reader(text.as_bytes());
+    rdr.into_records().filter_map(Result::ok)
 }
 
 fn parse_table(text: &str, delimiter: u8) -> Table {
@@ -617,6 +622,12 @@ fn table_row(t: &Table, ri: usize, p: &Palette) -> AnyElement {
 
 /// Nodes deeper than this start closed.
 const OPEN_DEPTH: usize = 2;
+
+/// Whether a node at this depth is open, `toggled` once it was opened or closed by hand.
+pub(crate) fn is_open(depth: usize, toggled: bool) -> bool {
+    (depth < OPEN_DEPTH) != toggled
+}
+
 /// A longer value is cut to this many characters (the row shows one line anyway).
 const MAX_VALUE_CHARS: usize = 500;
 
@@ -697,7 +708,7 @@ fn flatten(
             return;
         }
     };
-    let open = toggled.is_none_or(|t| (depth < OPEN_DEPTH) != t.contains(&(doc_id, path.to_string())));
+    let open = toggled.is_none_or(|t| is_open(depth, t.contains(&(doc_id, path.to_string()))));
     out.push(JsonRow { depth, label, text: summary.into(), tone: Tone::Summary, path: path.to_string(), open: Some(open) });
     if open {
         for (k, child) in children {
