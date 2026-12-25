@@ -1,5 +1,8 @@
 # Grammar checking with Harper: plan
 
+**Postponed until after 1.0.0** (the owner's decision, 25 December 2026): do not start on it before
+1.0.0 is out. Versions, sizes and timings below are of December 2026; check them again then.
+
 Status: final draft, 17 December 2026. Nothing is implemented yet. Everything below comes from the
 discussion with the owner and from measurements on the owner's Windows 11 machine (build 26300).
 

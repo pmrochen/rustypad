@@ -18,6 +18,9 @@ Notepad and like rustyfiles**.
 
 - Compiling or running code, a terminal, debugging.
 - Grammar or style checking, or a dictionary of our own: spelling uses the system's dictionaries only.
+  Two exceptions are postponed until after 1.0.0, both opt-in: a small list of corrections for
+  Autocorrect on Linux, and grammar checking with Harper ("Postponed until after 1.0.0", below).
+  Until then the rule holds as it is.
 - Anything that makes start-up slower without a strong reason (measure first).
 
 ### References
@@ -767,6 +770,20 @@ release build and a start-up check (PORTING.md).
   - Checked on Windows 11 x64 (24 December 2026, Windows PowerShell 5.1 and cmd): output, exit codes,
     redirection, a console of its own, Polish file names, wildcards, the pages' look with emoji, the links and
     outline in the PDF. Not checked: PowerShell 7, ARM64.
+- **Postponed until after 1.0.0** (the owner's decision, 25 December 2026). Do not start on either
+  before 1.0.0 is out, and ask the owner before starting then:
+  - **Autocorrect on Linux.** Nothing technical is in the way: noticing a finished word and replacing
+    it is shared code, only `rp_win::spell::auto_correction` has nothing to answer with there. Windows
+    says which corrections it is sure of; Linux has no such list, and Hunspell gives suggestions only.
+    Taking the first suggestion is too risky: with Harper's it put in a wrong word for 18–54 % of
+    misspellings (docs/harper-plan-notes.md, Appendix A). The suggestion to build then:
+    - a small list of our own with unmistakable typos only, for English and Polish;
+    - people can add their own entries; the other languages start with only those;
+    - each entry is checked against the installed dictionary, so that a correctly spelled word is never
+      changed;
+    - off by default, as on Windows.
+  - **Grammar checking with Harper** (English only, off by default). The plan, with the owner's
+    decisions, the measurements and the open questions, is in docs/harper-plan-notes.md.
 - **Possible future enhancements** (not done; ask the owner first):
   - Task-list checkboxes in the Markdown preview that tick `[ ]` / `[x]` in the source (gpui-base's
     `on_task_toggle`), as an edit of the document that Undo can take back.
