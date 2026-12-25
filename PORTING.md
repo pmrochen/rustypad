@@ -316,7 +316,8 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
   Notepad: the user's `default.acl`, the dictionary's built-in fixes and the corrections Windows is
   sure of). Linux has no such list and Hunspell has none (its `REP` table feeds
   suggestions, not corrections), so Autocorrect would need a list of rustypad's own, which goes
-  against "no dictionary of our own". The Spelling submenu (the right-click menu, and the status
+  against "no dictionary of our own". Postponed until after 1.0.0, with a small list as the suggestion:
+  CLAUDE.md, "Postponed until after 1.0.0". The Spelling submenu (the right-click menu, and the status
   bar's spelling part) then has Spell checking and the dictionary's language. A setting `auto_correct = true` brought from Windows does
   nothing (`spell::auto_correction` returns `None`).
 - **Timings** (sandbox, `--profile fast` for the app, release build for spellbook alone, one thread):
@@ -533,9 +534,10 @@ ServerRoot, spool, cache, state and log folders), started with `cupsd -c … -s 
 
 ### Yet to be built
 
-- To consider later: **Autocorrect on Linux**. Hidden, as Linux has no system list of corrections
-  (see "Spell checking"); it would need a list of rustypad's own, against "no dictionary of our
-  own". Revisit if a desktop gains a shared list (or the owner decides otherwise).
+- **Autocorrect on Linux**: postponed until after 1.0.0 (the owner's decision, December 2026). Hidden
+  until then, as Linux has no system list of corrections (see "Spell checking"). The suggestion, a
+  small list of unmistakable typos and the user's own entries, is in CLAUDE.md, "Postponed until
+  after 1.0.0". If a desktop has a shared list by then, use that instead.
 - Printing through the desktop's own print dialog (the XDG print portal, `org.freedesktop.portal.Print`),
   as a link like Windows' "Print using the system dialog…": possible later, not planned (see "Printing").
 - AppStream metainfo (`metainfo.xml`) for GNOME Software and KDE Discover; it matters once distro or
