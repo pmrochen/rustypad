@@ -31,11 +31,16 @@ pub struct MenuMetrics {
     /// Between the panel's top edge and its first row, in a menu without buttons on top (the menu
     /// bar's menus, the status bar's lists, submenus).
     pub pad_top: f32,
+    /// The panel's corners. Drawn as they are in the window (Linux); a popup level on Windows gets
+    /// the nearest Windows has: under 2 square, under 6 small (about 4 px), else normal (about 8 px).
     pub panel_radius: f32,
 
     // ------------------------------------------------------------ a row
-    /// A row's height; rows follow each other without a gap.
+    /// A row's height.
     pub row_h: f32,
+    /// The gap between two rows, each with its own highlight (none: the rows touch). Not next to a
+    /// separator or a heading, which have room of their own.
+    pub row_spacing: f32,
     /// From the row's edge to its icon, and from its shortcut or arrow to the other edge.
     pub row_pad_x: f32,
     /// Between the parts of a row: the icon, the label, the shortcut, the submenu's arrow.
@@ -91,6 +96,7 @@ impl MenuMetrics {
         panel_radius: 8.,
 
         row_h: 32.,
+        row_spacing: 0.,
         row_pad_x: 12.,
         row_gap: 12.,
         row_radius: 4.,
@@ -129,6 +135,7 @@ impl MenuMetrics {
         panel_radius: 8.,
 
         row_h: 26.,
+        row_spacing: 0.,
         row_pad_x: 8.,
         row_gap: 8.,
         row_radius: 4.,
