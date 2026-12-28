@@ -984,7 +984,20 @@ impl ContextMenu {
     /// level is taller than its room. `via`: the main window, when this is drawn in a popup.
     fn panel(&self, me: &Entity<Self>, via: Option<AnyWindowHandle>, lv: usize, h: f32, full: f32, p: &Palette) -> Div {
         let quick = lv == 0 && !self.quick.is_empty();
-        let rows: Vec<AnyElement> = self.level(lv).iter().enumerate().map(|(ix, item)| self.render_row(me, via, lv, ix, item, p)).collect();
+        let items = self.level(lv);
+        let rows: Vec<AnyElement> = items
+            .iter()
+            .enumerate()
+            .map(|(ix, item)| {
+                let row = self.render_row(me, via, lv, ix, item, p);
+                // (the gap above a row that follows another, `row_spacing`; one element per item
+                // still, as the keyboard's scrolling counts them)
+                match gap_before(&self.m, items, ix) {
+                    0. => row,
+                    gap => div().flex_shrink_0().pt(px(gap)).child(row).into_any_element(),
+                }
+            })
+            .collect();
         // a level taller than its room scrolls (Language, Encoding), with a scrollbar
         let list: AnyElement = if full > h + 0.5 {
             let list_h = h - top_room(&self.m, self.quick_h(lv)) - self.m.pad - 2.;
@@ -1557,9 +1570,20 @@ fn top_room(m: &MenuMetrics, quick_h: f32) -> f32 {
     if quick_h > 0. { quick_h } else { m.pad_top }
 }
 
-/// A level's height: the room above its rows (`top_room`), its rows and the padding under them.
+/// A level's height: the room above its rows (`top_room`), its rows with the gaps between them
+/// and the padding under them.
 fn level_h(m: &MenuMetrics, items: &[Item], quick_h: f32) -> f32 {
-    top_room(m, quick_h) + items.iter().map(|i| item_h(m, i)).sum::<f32>() + m.pad
+    top_room(m, quick_h) + (0..items.len()).map(|ix| gap_before(m, items, ix) + item_h(m, &items[ix])).sum::<f32>() + m.pad
+}
+
+/// The gap above item `ix`: `row_spacing` between two rows, none next to a separator or a heading
+/// (they have room of their own) or above the first.
+fn gap_before(m: &MenuMetrics, items: &[Item], ix: usize) -> f32 {
+    let row = |i: &Item| matches!(i, Item::Action { .. } | Item::Sub { .. } | Item::Pair(_));
+    match ix.checked_sub(1).map(|prev| (&items[prev], &items[ix])) {
+        Some((a, b)) if row(a) && row(b) => m.row_spacing,
+        _ => 0.,
+    }
 }
 
 fn item_h(m: &MenuMetrics, item: &Item) -> f32 {
@@ -1570,9 +1594,9 @@ fn item_h(m: &MenuMetrics, item: &Item) -> f32 {
     }
 }
 
-/// The top of row `ix` from the panel's top.
+/// The top of row `ix` from the panel's top (below the gap above it).
 fn row_top(m: &MenuMetrics, items: &[Item], ix: usize, quick_h: f32) -> f32 {
-    top_room(m, quick_h) + items.iter().take(ix).map(|i| item_h(m, i)).sum::<f32>()
+    top_room(m, quick_h) + (0..=ix).map(|i| gap_before(m, items, i)).sum::<f32>() + items.iter().take(ix).map(|i| item_h(m, i)).sum::<f32>()
 }
 
 fn selectable(item: &Item) -> bool {
@@ -1868,5 +1892,30 @@ mod popup_tests {
         // on to Edit: both go, although the third would stand in the same place
         assert_eq!(p.keep(&[(0, vec![], at(0.)), (1, vec![1], at(100.)), (2, vec![1, 3], at(200.))]), [2, 3]);
         assert!(p.has(0) && !p.has(1) && !p.has(2));
+    }
+}
+
+#[cfg(test)]
+mod spacing_tests {
+    use super::{Fit, Item, gap_before, level_h, row_top};
+    use crate::menu_metrics::MenuMetrics;
+
+    const LARGE: MenuMetrics = MenuMetrics::LARGE;
+
+    fn row() -> Item {
+        Item::Sub { label: "a".into(), icon: None, enabled: true, items: Vec::new(), fit: Fit::Text }
+    }
+
+    #[test]
+    fn row_spacing_is_only_between_two_rows() {
+        let items = [row(), row(), Item::Separator, row(), Item::Label("h".into()), row(), row()];
+        let m = MenuMetrics { row_spacing: 5., ..LARGE };
+        let gaps: Vec<f32> = (0..items.len()).map(|ix| gap_before(&m, &items, ix)).collect();
+        assert_eq!(gaps, [0., 5., 0., 0., 0., 0., 5.]);
+        assert_eq!(level_h(&m, &items, 0.), level_h(&LARGE, &items, 0.) + 10.);
+        assert_eq!(row_top(&m, &items, 1, 0.), m.pad_top + m.row_h + 5.);
+        assert_eq!(row_top(&m, &items, 6, 0.), row_top(&LARGE, &items, 6, 0.) + 10.);
+        // none by default: the menus look as before
+        assert!((0..items.len()).all(|ix| gap_before(&LARGE, &items, ix) == 0.));
     }
 }
