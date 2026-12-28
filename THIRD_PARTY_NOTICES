@@ -910,14 +910,14 @@ accesskit_windows 0.34.0 (MIT OR Apache-2.0, used under MIT, patched) https://gi
 addr2line 0.27.1 (Apache-2.0 OR MIT, used under MIT) https://github.com/gimli-rs/addr2line
 adler2 2.0.1 (0BSD OR MIT OR Apache-2.0, used under MIT) https://github.com/oyvindln/adler2
 aes 0.9.4 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/block-ciphers
-ahash 0.8.15 (MIT OR Apache-2.0, used under MIT) https://github.com/tkaitchuck/ahash
+ahash 0.8.17 (MIT OR Apache-2.0, used under MIT) https://github.com/tkaitchuck/ahash
 aho-corasick 1.1.5 (Unlicense OR MIT, used under MIT) https://github.com/BurntSushi/aho-corasick
 allocator-api2 0.2.22 (MIT OR Apache-2.0, used under MIT) https://github.com/zakarumych/allocator-api2
-anstream 1.0.0 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-cli/anstyle.git
-anstyle 1.0.14 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-cli/anstyle.git
-anstyle-parse 1.0.0 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-cli/anstyle.git
-anstyle-query 1.1.5 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-cli/anstyle.git
-anstyle-wincon 3.0.11 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-cli/anstyle.git
+anstream 1.0.1 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-cli/anstyle.git
+anstyle 1.0.15 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-cli/anstyle.git
+anstyle-parse 1.0.1 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-cli/anstyle.git
+anstyle-query 1.1.6 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-cli/anstyle.git
+anstyle-wincon 3.0.12 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-cli/anstyle.git
 anyhow 1.0.105 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/anyhow
 arc-swap 1.9.5 (MIT OR Apache-2.0, used under MIT) https://github.com/vorner/arc-swap
 arrayref 0.3.9 (BSD-2-Clause) https://github.com/droundy/arrayref
@@ -929,21 +929,21 @@ ashpd 0.14.3 (MIT) https://github.com/bilelmoussaoui/ashpd
 async-broadcast 0.7.2 (MIT OR Apache-2.0, used under MIT) https://github.com/smol-rs/async-broadcast
 async-channel 2.5.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/async-channel
 async-executor 1.14.1 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/async-executor
-async-fs 2.2.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/async-fs
-async-io 2.6.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/async-io
+async-fs 2.3.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/async-fs
+async-io 2.7.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/async-io
 async-lock 3.5.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/async-lock
 async-net 2.0.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/async-net
 async-process 2.6.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/async-process
 async-recursion 1.2.0 (MIT OR Apache-2.0, used under MIT) https://github.com/dcchut/async-recursion
-async-signal 0.2.14 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/async-signal
+async-signal 0.2.15 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/async-signal
 async-task 4.8.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/async-task
-async-trait 0.1.92 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/async-trait
+async-trait 0.1.95 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/async-trait
 atomic-waker 1.1.2 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/atomic-waker
 atspi 0.29.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/odilia-app/atspi
 atspi-common 0.13.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/odilia-app/atspi
 atspi-proxies 0.13.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/odilia-app/atspi
 backtrace 0.3.77 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-lang/backtrace-rs
-base62 2.2.6 (MIT) https://github.com/fbernier/base62
+base62 2.3.0 (MIT) https://github.com/fbernier/base62
 base64 0.23.1 (MIT OR Apache-2.0, used under MIT) https://github.com/marshallpierce/rust-base64
 bincode 1.3.3 (MIT) https://github.com/servo/bincode
 bit-set 0.11.1 (Apache-2.0 OR MIT, used under MIT) https://github.com/contain-rs/bit-vec
@@ -953,28 +953,28 @@ bit-vec 0.8.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/contain-rs/
 bit_field 0.10.4 (MIT OR Apache-2.0, used under MIT) https://github.com/phil-opp/rust-bit-field
 bitflags 1.3.2 (MIT/Apache-2.0, used under MIT) https://github.com/bitflags/bitflags
 bitflags 2.13.2 (MIT OR Apache-2.0, used under MIT) https://github.com/bitflags/bitflags
-block-buffer 0.12.1 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/utils
+block-buffer 0.12.3 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/utils
 block-padding 0.4.2 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/utils
 blocking 1.7.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/blocking
 bstr 1.14.0 (MIT OR Apache-2.0, used under MIT) https://github.com/BurntSushi/bstr
 bumpalo 3.20.4 (MIT OR Apache-2.0, used under MIT) https://github.com/fitzgen/bumpalo
 bytemuck 1.25.2 (Zlib OR Apache-2.0 OR MIT, used under MIT) https://github.com/Lokathor/bytemuck
 bytemuck_derive 1.12.1 (Zlib OR Apache-2.0 OR MIT, used under MIT) https://github.com/Lokathor/bytemuck
-byteorder 1.5.0 (Unlicense OR MIT, used under MIT) https://github.com/BurntSushi/byteorder
+byteorder 1.5.1 (Unlicense OR MIT, used under MIT) https://github.com/BurntSushi/byteorder
 byteorder-lite 0.1.0 (Unlicense OR MIT, used under MIT) https://github.com/image-rs/byteorder-lite
 bytes 1.12.2 (MIT) https://github.com/tokio-rs/bytes
 calloop 0.14.5 (MIT) https://github.com/Smithay/calloop
-calloop-wayland-source 0.4.1 (MIT) https://github.com/smithay/calloop-wayland-source
+calloop-wayland-source 0.4.2 (MIT) https://github.com/smithay/calloop-wayland-source
 cbc 0.2.1 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/block-modes
 cfg-if 1.0.5 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-lang/cfg-if
 chacha20 0.10.2 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/stream-ciphers
 chardetng 0.1.17 (Apache-2.0 OR MIT, used under MIT) https://github.com/hsivonen/chardetng
-chrono 0.4.45 (MIT OR Apache-2.0, used under MIT) https://github.com/chronotope/chrono
-cipher 0.5.2 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/traits
+chrono 0.4.46 (MIT OR Apache-2.0, used under MIT) https://github.com/chronotope/chrono
+cipher 0.5.3 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/traits
 cmov 0.5.4 (Apache-2.0 OR MIT, used under MIT) https://github.com/RustCrypto/utils
 codespan-reporting 0.13.1 (Apache-2.0) https://github.com/brendanzab/codespan
 color_quant 1.1.0 (MIT) https://github.com/image-rs/color_quant.git
-colorchoice 1.0.5 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-cli/anstyle.git
+colorchoice 1.0.6 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-cli/anstyle.git
 concurrent-queue 2.5.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/concurrent-queue
 const-oid 0.10.3 (Apache-2.0 OR MIT, used under MIT) https://github.com/RustCrypto/formats
 const-random 0.1.20 (MIT OR Apache-2.0, used under MIT) https://github.com/tkaitchuck/constrandom
@@ -983,7 +983,7 @@ core_detect 1.0.0 (MIT/Apache-2.0, used under MIT) https://github.com/thomcc/cor
 core_maths 0.1.1 (MIT) https://github.com/robertbastian/core_maths
 cosmic-text 0.19.0 (MIT OR Apache-2.0, used under MIT) https://github.com/pop-os/cosmic-text
 cpubits 0.1.1 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/utils
-cpufeatures 0.3.1 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/utils
+cpufeatures 0.3.2 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/utils
 crc32fast 1.5.6 (MIT OR Apache-2.0, used under MIT) https://github.com/srijs/rust-crc32fast
 crossbeam-deque 0.8.8 (MIT OR Apache-2.0, used under MIT) https://github.com/crossbeam-rs/crossbeam
 crossbeam-epoch 0.9.21 (MIT OR Apache-2.0, used under MIT) https://github.com/crossbeam-rs/crossbeam
@@ -1016,7 +1016,7 @@ enumflags2 0.7.12 (MIT OR Apache-2.0, used under MIT) https://github.com/meithec
 enumflags2_derive 0.7.12 (MIT OR Apache-2.0, used under MIT) https://github.com/meithecatte/enumflags2
 enumn 0.1.14 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/enumn
 env_filter 2.1.0 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-cli/env_logger
-env_logger 0.11.12 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-cli/env_logger
+env_logger 0.11.13 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-cli/env_logger
 equivalent 1.0.3 (Apache-2.0 OR MIT, used under MIT) https://github.com/indexmap-rs/equivalent
 errno 0.3.15 (MIT OR Apache-2.0, used under MIT) https://github.com/lambda-fairy/rust-errno
 etagere 0.2.15 (MIT/Apache-2.0, used under MIT) https://github.com/nical/etagere
@@ -1029,7 +1029,7 @@ fastrand 2.5.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/fa
 fax 0.2.7 (MIT) https://github.com/pdf-rs/fax
 fdeflate 0.3.7 (MIT OR Apache-2.0, used under MIT) https://github.com/image-rs/fdeflate
 filedescriptor 0.8.3 (MIT) https://github.com/wezterm/wezterm
-flate2 1.1.11 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-lang/flate2-rs
+flate2 1.2.0 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-lang/flate2-rs
 float-cmp 0.9.0 (MIT) https://github.com/mikedilger/float-cmp
 float-ord 0.3.2 (MIT / Apache-2.0, used under MIT) https://github.com/notriddle/rust-float-ord
 fluent-uri 0.1.4 (MIT) https://github.com/yescallop/fluent-uri-rs
@@ -1038,7 +1038,7 @@ fnv 1.0.7 (Apache-2.0 / MIT, used under MIT) https://github.com/servo/rust-fnv
 foldhash 0.2.0 (Zlib) https://github.com/orlp/foldhash
 font-types 0.11.3 (MIT OR Apache-2.0, used under MIT) https://github.com/googlefonts/fontations
 font-types 0.12.7 (MIT OR Apache-2.0, used under MIT) https://github.com/googlefonts/fontations
-fontconfig-parser 0.5.8 (MIT) https://github.com/Riey/fontconfig-parser
+fontconfig-parser 0.5.9 (MIT) https://github.com/Riey/fontconfig-parser
 fontdb 0.23.0 (MIT) https://github.com/RazrFalcon/fontdb
 fontdb 0.24.0 (MIT) https://github.com/RazrFalcon/fontdb
 form_urlencoded 1.2.3 (MIT OR Apache-2.0, used under MIT) https://github.com/servo/rust-url
@@ -1050,7 +1050,7 @@ futures-channel 0.3.34 (MIT OR Apache-2.0, used under MIT) https://github.com/ru
 futures-core 0.3.34 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-lang/futures-rs
 futures-executor 0.3.34 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-lang/futures-rs
 futures-io 0.3.34 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-lang/futures-rs
-futures-lite 2.6.1 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/futures-lite
+futures-lite 2.7.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/futures-lite
 futures-macro 0.3.34 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-lang/futures-rs
 futures-sink 0.3.34 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-lang/futures-rs
 futures-task 0.3.34 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-lang/futures-rs
@@ -1058,9 +1058,9 @@ futures-util 0.3.34 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-
 gethostname 1.1.0 (Apache-2.0) https://codeberg.org/swsnr/gethostname.rs.git
 getrandom 0.2.17 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-random/getrandom
 getrandom 0.3.4 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-random/getrandom
-getrandom 0.4.3 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-random/getrandom
+getrandom 0.4.4 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-random/getrandom
 gif 0.14.2 (MIT OR Apache-2.0, used under MIT) https://github.com/image-rs/image-gif
-gimli 0.34.0 (MIT OR Apache-2.0, used under MIT) https://github.com/gimli-rs/gimli
+gimli 0.34.1 (MIT OR Apache-2.0, used under MIT) https://github.com/gimli-rs/gimli
 glob 0.3.4 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-lang/glob
 globset 0.4.22 (Unlicense OR MIT, used under MIT) https://github.com/BurntSushi/ripgrep/tree/master/crates/globset
 glow 0.18.0 (MIT OR Apache-2.0 OR Zlib, used under MIT) https://github.com/grovesNL/glow
@@ -1097,10 +1097,10 @@ hex 0.4.3 (MIT OR Apache-2.0, used under MIT) https://github.com/KokaKiwi/rust-h
 hkdf 0.13.0 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/KDFs/
 hmac 0.13.0 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/MACs
 html5ever 0.27.0 (MIT OR Apache-2.0, used under MIT) https://github.com/servo/html5ever
-http 1.5.0 (MIT OR Apache-2.0, used under MIT) https://github.com/hyperium/http
+http 1.6.0 (MIT OR Apache-2.0, used under MIT) https://github.com/hyperium/http
 http-body 1.1.0 (MIT) https://github.com/hyperium/http-body
 httparse 1.10.1 (MIT OR Apache-2.0, used under MIT) https://github.com/seanmonstar/httparse
-hybrid-array 0.4.15 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/hybrid-array
+hybrid-array 0.4.16 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/hybrid-array
 iana-time-zone 0.1.65 (MIT OR Apache-2.0, used under MIT) https://github.com/strawlab/iana-time-zone
 icu_collections 2.4.0 (Unicode-3.0) https://github.com/unicode-org/icu4x
 icu_locale_core 2.4.0 (Unicode-3.0) https://github.com/unicode-org/icu4x
@@ -1116,33 +1116,33 @@ icu_segmenter_data 2.4.0 (Unicode-3.0) https://github.com/unicode-org/icu4x
 idna 1.1.0 (MIT OR Apache-2.0, used under MIT) https://github.com/servo/rust-url/
 idna_adapter 1.2.2 (Apache-2.0 OR MIT, used under MIT) https://github.com/hsivonen/idna_adapter
 image 0.25.10 (MIT OR Apache-2.0, used under MIT) https://github.com/image-rs/image
-image-webp 0.2.4 (MIT OR Apache-2.0, used under MIT) https://github.com/image-rs/image-webp
+image-webp 0.2.5 (MIT OR Apache-2.0, used under MIT) https://github.com/image-rs/image-webp
 imagesize 0.15.0 (MIT) https://github.com/Roughsketch/imagesize
-indexmap 2.14.2 (Apache-2.0 OR MIT, used under MIT) https://github.com/indexmap-rs/indexmap
+indexmap 2.15.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/indexmap-rs/indexmap
 inotify 0.11.5 (ISC) https://github.com/hannobraun/inotify-rs
 inotify-sys 0.1.8 (ISC) https://github.com/hannobraun/inotify-sys
 inout 0.2.6 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/utils
-interprocess 2.4.10 (0BSD OR Apache-2.0, used under Apache-2.0) https://github.com/kotauskas/interprocess
-inventory 0.3.25 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/inventory
+interprocess 2.4.11 (0BSD OR Apache-2.0, used under Apache-2.0) https://github.com/kotauskas/interprocess
+inventory 0.3.29 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/inventory
 is-docker 0.2.0 (MIT) https://github.com/TheLarkInn/is-docker
 is-wsl 0.4.0 (MIT) https://github.com/TheLarkInn/is-wsl
 is_terminal_polyfill 1.70.2 (MIT OR Apache-2.0, used under MIT) https://github.com/polyfill-rs/is_terminal_polyfill
 itertools 0.14.0 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-itertools/itertools
 itoa 1.0.19 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/itoa
 jiff 0.2.46 (Unlicense OR MIT, used under MIT) https://github.com/BurntSushi/jiff
-jiff 1.0.3 (Unlicense OR MIT, used under MIT) https://github.com/BurntSushi/jiff
+jiff 1.1.1 (Unlicense OR MIT, used under MIT) https://github.com/BurntSushi/jiff
 jiff-core 0.1.8 (Unlicense OR MIT, used under MIT) https://github.com/BurntSushi/jiff
-jiff-core 1.0.2 (Unlicense OR MIT, used under MIT) https://github.com/BurntSushi/jiff
+jiff-core 1.1.1 (Unlicense OR MIT, used under MIT) https://github.com/BurntSushi/jiff
 jiff-tzdb 0.1.10 (Unlicense OR MIT, used under MIT) https://github.com/BurntSushi/jiff
 jiff-tzdb 1.0.0 (Unlicense OR MIT, used under MIT) https://github.com/BurntSushi/jiff
 jiff-tzdb-platform 0.1.3 (Unlicense OR MIT, used under MIT) https://github.com/BurntSushi/jiff
 jiff-tzdb-platform 1.0.0 (Unlicense OR MIT, used under MIT) https://github.com/BurntSushi/jiff
 khronos-egl 6.0.0 (MIT/Apache-2.0, used under MIT) https://github.com/timothee-haudebourg/khronos-egl
-ksni 0.3.8 (Unlicense) https://github.com/iovxw/ksni
-kurbo 0.13.1 (Apache-2.0 OR MIT, used under MIT) https://github.com/linebender/kurbo
+ksni 0.3.9 (Unlicense) https://github.com/iovxw/ksni
+kurbo 0.13.2 (Apache-2.0 OR MIT, used under MIT) https://github.com/linebender/kurbo
 lazy_static 1.5.1 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-lang-nursery/lazy-static.rs
 lebe 0.5.3 (BSD-3-Clause) https://github.com/johannesvollmer/lebe
-libc 0.2.191 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-lang/libc
+libc 0.2.192 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-lang/libc
 libloading 0.8.9 (ISC) https://github.com/nagisa/rust_libloading/
 libm 0.2.16 (MIT) https://github.com/rust-lang/compiler-builtins
 linebender_resource_handle 0.1.1 (Apache-2.0 OR MIT, used under MIT) https://github.com/linebender/raw_resource_handle
@@ -1160,12 +1160,12 @@ markdown 1.0.0 (MIT, patched) https://github.com/wooorm/markdown-rs
 markup5ever 0.12.1 (MIT OR Apache-2.0, used under MIT) https://github.com/servo/html5ever
 markup5ever_rcdom 0.3.0 (MIT OR Apache-2.0, used under MIT) https://github.com/servo/html5ever
 md-5 0.11.0 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/hashes
-memchr 2.8.3 (Unlicense OR MIT, used under MIT) https://github.com/BurntSushi/memchr
+memchr 2.8.4 (Unlicense OR MIT, used under MIT) https://github.com/BurntSushi/memchr
 memmap2 0.9.12 (MIT OR Apache-2.0, used under MIT) https://github.com/RazrFalcon/memmap2-rs
 miniz_oxide 0.8.9 (MIT OR Zlib OR Apache-2.0, used under MIT) https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
 miniz_oxide 0.9.1 (MIT OR Zlib OR Apache-2.0, used under MIT) https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
-mio 1.2.5 (MIT) https://github.com/tokio-rs/mio
-moxcms 0.8.1 (BSD-3-Clause OR Apache-2.0, used under Apache-2.0) https://github.com/awxkee/moxcms.git
+mio 1.2.6 (MIT) https://github.com/tokio-rs/mio
+moxcms 0.8.2 (BSD-3-Clause OR Apache-2.0, used under Apache-2.0) https://github.com/awxkee/moxcms.git
 multiversion 0.8.1 (MIT OR Apache-2.0, used under MIT) https://github.com/calebzulawski/multiversion
 multiversion-macros 0.8.1 (MIT OR Apache-2.0, used under MIT) https://github.com/calebzulawski/multiversion
 multiversion_no_op 1.0.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/hsivonen/multiversion_no_op
@@ -1173,8 +1173,8 @@ naga 31.0.1 (MIT OR Apache-2.0, used under MIT) https://github.com/gfx-rs/wgpu
 naga-types 31.0.1 (MIT OR Apache-2.0, used under MIT) https://github.com/gfx-rs/wgpu
 new_debug_unreachable 1.0.6 (MIT) https://github.com/mbrubeck/rust-debug-unreachable
 normpath 1.5.2 (MIT OR Apache-2.0, used under MIT) https://github.com/dylni/normpath
-notify 9.0.0 (CC0-1.0) https://github.com/notify-rs/notify.git
-notify-rust 4.19.0 (MIT OR Apache-2.0, used under MIT) https://github.com/hoodie/notify-rust
+notify 9.0.1 (CC0-1.0) https://github.com/notify-rs/notify.git
+notify-rust 4.19.1 (MIT OR Apache-2.0, used under MIT) https://github.com/hoodie/notify-rust
 notify-types 2.3.1 (MIT OR Apache-2.0, used under MIT) https://github.com/notify-rs/notify.git
 num 0.4.3 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-num/num
 num-bigint 0.4.8 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-num/num-bigint
@@ -1194,12 +1194,12 @@ openssl-probe 0.2.2 (MIT OR Apache-2.0, used under MIT) https://github.com/rustl
 option-ext 0.2.0 (MPL-2.0) https://github.com/soc/option-ext.git
     MPL-2.0: the source, unchanged, is at https://crates.io/crates/option-ext.
 ordered-float 5.5.1 (MIT) https://github.com/reem/rust-ordered-float
-ordered-stream 0.2.0 (MIT OR Apache-2.0, used under MIT) https://github.com/danieldg/ordered-stream
+ordered-stream 0.2.1 (MIT OR Apache-2.0, used under MIT) https://github.com/z-galaxy/ordered-stream
 parking 2.2.1 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/parking
 parking_lot 0.12.5 (MIT OR Apache-2.0, used under MIT) https://github.com/Amanieu/parking_lot
 parking_lot_core 0.9.12 (MIT OR Apache-2.0, used under MIT) https://github.com/Amanieu/parking_lot
 paste 1.0.15 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/paste
-pastey 0.2.3 (MIT OR Apache-2.0, used under MIT) https://github.com/as1100k/pastey
+pastey 0.2.4 (MIT OR Apache-2.0, used under MIT) https://github.com/as1100k/pastey
 pathfinder_geometry 0.5.1 (MIT/Apache-2.0, used under MIT) https://github.com/servo/pathfinder
 pathfinder_simd 0.5.7 (MIT OR Apache-2.0, used under MIT) https://github.com/servo/pathfinder
 pbkdf2 0.13.0 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/password-hashes
@@ -1213,35 +1213,36 @@ phf_shared 0.13.1 (MIT) https://github.com/rust-phf/rust-phf
 pico-args 0.5.0 (MIT) https://github.com/RazrFalcon/pico-args
 pin-project 1.2.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/taiki-e/pin-project
 pin-project-internal 1.2.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/taiki-e/pin-project
-pin-project-lite 0.2.18 (Apache-2.0 OR MIT, used under MIT) https://github.com/taiki-e/pin-project-lite
+pin-project-lite 0.2.19 (Apache-2.0 OR MIT, used under MIT) https://github.com/taiki-e/pin-project-lite
 piper 0.2.5 (MIT OR Apache-2.0, used under MIT) https://github.com/smol-rs/piper
 png 0.18.1 (MIT OR Apache-2.0, used under MIT) https://github.com/image-rs/image-png
-polling 3.11.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/polling
+polling 3.12.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/polling
 pollster 0.4.0 (Apache-2.0/MIT, used under MIT) https://github.com/zesterer/pollster
 polycool 0.4.0 (MIT OR Apache-2.0, used under MIT) https://github.com/linebender/kurbo
 potential_utf 0.1.6 (Unicode-3.0) https://github.com/unicode-org/icu4x
 ppv-lite86 0.2.21 (MIT OR Apache-2.0, used under MIT) https://github.com/cryptocorrosion/cryptocorrosion
 precomputed-hash 0.1.1 (MIT) https://github.com/emilio/precomputed-hash
 presser 0.3.1 (MIT OR Apache-2.0, used under MIT) https://github.com/EmbarkStudios/presser
-proc-macro2 1.0.107 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/proc-macro2
+proc-macro2 1.0.113 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/proc-macro2
 profiling 1.0.18 (MIT OR Apache-2.0, used under MIT) https://github.com/aclysma/profiling
 profiling-procmacros 1.0.18 (MIT OR Apache-2.0, used under MIT) https://github.com/aclysma/profiling
-pxfm 0.1.30 (BSD-3-Clause OR Apache-2.0, used under Apache-2.0) https://github.com/awxkee/pxfm
+pxfm 0.2.5 (BSD-3-Clause OR Apache-2.0, used under Apache-2.0) https://github.com/awxkee/pxfm
 qoi 0.4.1 (MIT/Apache-2.0, used under MIT) https://github.com/aldanor/qoi-rust
 quick-error 2.0.1 (MIT/Apache-2.0, used under MIT) http://github.com/tailhook/quick-error
 quote 1.0.47 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/quote
-rand 0.10.4 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-random/rand
+rand 0.10.5 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-random/rand
 rand 0.9.5 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-random/rand
 rand_chacha 0.9.0 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-random/rand
 rand_core 0.10.1 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-random/rand_core
 rand_core 0.9.5 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-random/rand
-rangemap 1.9.0 (MIT/Apache-2.0, used under MIT) https://github.com/jeffparsons/rangemap
+rangemap 1.10.0 (MIT/Apache-2.0, used under MIT) https://github.com/jeffparsons/rangemap
 raw-window-handle 0.6.2 (MIT OR Apache-2.0 OR Zlib, used under MIT) https://github.com/rust-windowing/raw-window-handle
 rayon 1.12.0 (MIT OR Apache-2.0, used under MIT) https://github.com/rayon-rs/rayon
 rayon-core 1.13.0 (MIT OR Apache-2.0, used under MIT) https://github.com/rayon-rs/rayon
 read-fonts 0.37.0 (MIT OR Apache-2.0, used under MIT) https://github.com/googlefonts/fontations
 read-fonts 0.39.2 (MIT OR Apache-2.0, used under MIT) https://github.com/googlefonts/fontations
 read-fonts 0.41.0 (MIT OR Apache-2.0, used under MIT) https://github.com/googlefonts/fontations
+read-fonts 0.47.0 (MIT OR Apache-2.0, used under MIT) https://github.com/googlefonts/fontations
 recvmsg 1.0.0 (0BSD) 
 ref-cast 1.0.27 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/ref-cast
 ref-cast-impl 1.0.27 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/ref-cast
@@ -1253,8 +1254,7 @@ resvg 0.49.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/linebender/r
 rgb 0.8.53 (MIT) https://github.com/kornelski/rust-rgb
 ring 0.17.14 (Apache-2.0 AND ISC) https://github.com/briansmith/ring
 ropey 2.0.0-beta.1 (MIT OR Apache-2.0, used under MIT) https://github.com/cessen/ropey
-roxmltree 0.20.0 (MIT OR Apache-2.0, used under MIT) https://github.com/RazrFalcon/roxmltree
-roxmltree 0.21.2 (MIT OR Apache-2.0, used under MIT) https://github.com/RazrFalcon/roxmltree
+roxmltree 0.21.3 (MIT OR Apache-2.0, used under MIT) https://github.com/RazrFalcon/roxmltree
 rust-embed 8.14.0 (MIT) https://pyrossh.dev/repos/rust-embed
 rust-embed-impl 8.14.0 (MIT) https://pyrossh.dev/repos/rust-embed
 rust-embed-utils 8.14.0 (MIT) https://pyrossh.dev/repos/rust-embed
@@ -1263,9 +1263,9 @@ rust-i18n-macro 4.2.4 (MIT) https://github.com/longbridge/rust-i18n
 rust-i18n-support 4.2.4 (MIT) https://github.com/longbridge/rust-i18n
 rustc-demangle 0.1.28 (MIT/Apache-2.0, used under MIT) https://github.com/rust-lang/rustc-demangle
 rustc-hash 1.1.0 (Apache-2.0/MIT, used under MIT) https://github.com/rust-lang-nursery/rustc-hash
-rustc-hash 2.1.3 (Apache-2.0 OR MIT, used under MIT) https://github.com/rust-lang/rustc-hash
-rustix 1.1.6 (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT, used under MIT) https://github.com/bytecodealliance/rustix
-rustls 0.23.46 (Apache-2.0 OR ISC OR MIT, used under MIT) https://github.com/rustls/rustls
+rustc-hash 2.1.5 (Apache-2.0 OR MIT, used under MIT) https://github.com/rust-lang/rustc-hash
+rustix 1.1.7 (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT, used under MIT) https://github.com/bytecodealliance/rustix
+rustls 0.23.49 (Apache-2.0 OR ISC OR MIT, used under MIT) https://github.com/rustls/rustls
 rustls-native-certs 0.8.5 (Apache-2.0 OR ISC OR MIT, used under MIT) https://github.com/rustls/rustls-native-certs
 rustls-pki-types 1.16.0 (MIT OR Apache-2.0, used under MIT) https://github.com/rustls/pki-types
 rustls-platform-verifier 0.7.1 (MIT OR Apache-2.0, used under MIT) https://github.com/rustls/rustls-platform-verifier
@@ -1281,32 +1281,32 @@ scopeguard 1.2.0 (MIT OR Apache-2.0, used under MIT) https://github.com/bluss/sc
 seahash 4.1.0 (MIT) https://gitlab.redox-os.org/redox-os/seahash
 self_cell 1.3.0 (Apache-2.0 OR GPL-2.0-only, used under Apache-2.0) https://github.com/Voultapher/self_cell
 semver 1.0.28 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/semver
-serde 1.0.229 (MIT OR Apache-2.0, used under MIT) https://github.com/serde-rs/serde
+serde 1.0.230 (MIT OR Apache-2.0, used under MIT) https://github.com/serde-rs/serde
 serde_bytes 0.11.19 (MIT OR Apache-2.0, used under MIT) https://github.com/serde-rs/bytes
-serde_core 1.0.229 (MIT OR Apache-2.0, used under MIT) https://github.com/serde-rs/serde
-serde_derive 1.0.229 (MIT OR Apache-2.0, used under MIT) https://github.com/serde-rs/serde
-serde_json 1.0.154 (MIT OR Apache-2.0, used under MIT) https://github.com/serde-rs/json
+serde_core 1.0.230 (MIT OR Apache-2.0, used under MIT) https://github.com/serde-rs/serde
+serde_derive 1.0.230 (MIT OR Apache-2.0, used under MIT) https://github.com/serde-rs/serde
+serde_json 1.0.157 (MIT OR Apache-2.0, used under MIT) https://github.com/serde-rs/json
 serde_repr 0.1.21 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/serde-repr
 serde_spanned 1.1.3 (MIT OR Apache-2.0, used under MIT) https://github.com/toml-rs/toml
 serde_urlencoded 0.7.1 (MIT/Apache-2.0, used under MIT) https://github.com/nox/serde_urlencoded
 sha1 0.11.0 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/hashes
 sha1_smol 1.0.1 (BSD-3-Clause) https://github.com/mitsuhiko/sha1-smol
-sha2 0.11.2 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/hashes
-signal-hook-registry 1.4.8 (MIT OR Apache-2.0, used under MIT) https://github.com/vorner/signal-hook
+sha2 0.11.3 (MIT OR Apache-2.0, used under MIT) https://github.com/RustCrypto/hashes
+signal-hook-registry 1.4.9 (MIT OR Apache-2.0, used under MIT) https://github.com/vorner/signal-hook
 simd-adler32 0.3.10 (MIT) https://github.com/mcountryman/simd-adler32
 simdutf8 0.1.5 (MIT OR Apache-2.0, used under MIT) https://github.com/rusticstuff/simdutf8
 similar 2.7.0 (Apache-2.0) https://github.com/mitsuhiko/similar
 simplecss 0.2.2 (Apache-2.0 OR MIT, used under MIT) https://github.com/linebender/simplecss
-siphasher 1.0.4 (MIT OR Apache-2.0, used under MIT) https://github.com/jedisct1/rust-siphash
+siphasher 1.0.6 (MIT OR Apache-2.0, used under MIT) https://github.com/jedisct1/rust-siphash
 skrifa 0.40.0 (MIT OR Apache-2.0, used under MIT) https://github.com/googlefonts/fontations
 skrifa 0.42.1 (MIT OR Apache-2.0, used under MIT) https://github.com/googlefonts/fontations
 skrifa 0.44.0 (MIT OR Apache-2.0, used under MIT) https://github.com/googlefonts/fontations
+skrifa 0.50.0 (MIT OR Apache-2.0, used under MIT) https://github.com/googlefonts/fontations
 slab 0.4.12 (MIT) https://github.com/tokio-rs/slab
 slotmap 1.1.1 (Zlib) https://github.com/orlp/slotmap
-smallvec 1.16.6 (MIT OR Apache-2.0, used under MIT) https://github.com/smallvec/smallvec
+smallvec 1.16.7 (MIT OR Apache-2.0, used under MIT) https://github.com/smallvec/smallvec
 smol 2.0.2 (Apache-2.0 OR MIT, used under MIT) https://github.com/smol-rs/smol
 smol_str 0.3.7 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-lang/rust-analyzer/tree/master/lib/smol_str
-socket2 0.6.5 (MIT OR Apache-2.0, used under MIT) https://github.com/rust-lang/socket2
 spellbook 0.4.2 (MPL-2.0) https://github.com/helix-editor/spellbook
     MPL-2.0: the source, unchanged, is at https://crates.io/crates/spellbook.
 spin 0.10.1 (MIT) https://github.com/mvdnes/spin-rs.git
@@ -1323,8 +1323,8 @@ subsetter 0.2.6 (MIT OR Apache-2.0, used under MIT) https://github.com/typst/sub
 subtle 2.6.1 (BSD-3-Clause) https://github.com/dalek-cryptography/subtle
 svg_fmt 0.4.5 (MIT/Apache-2.0, used under MIT) https://github.com/nical/rust_debug
 svgtypes 0.16.2 (Apache-2.0 OR MIT, used under MIT) https://github.com/linebender/svgtypes
-swash 0.2.10 (Apache-2.0 OR MIT, used under MIT) https://github.com/dfrg/swash
-syn 3.0.10 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/syn
+swash 0.2.11 (Apache-2.0 OR MIT, used under MIT) https://github.com/dfrg/swash
+syn 3.0.12 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/syn
 syntect 5.3.0 (MIT) https://github.com/trishume/syntect
 sys-locale 0.3.2 (MIT OR Apache-2.0, used under MIT) https://github.com/1Password/sys-locale
 taffy 0.16.1 (MIT) https://github.com/DioxusLabs/taffy
@@ -1332,9 +1332,9 @@ target-features 0.1.6 (MIT OR Apache-2.0, used under MIT) https://github.com/cal
 task-local 0.1.1 (MIT OR Apache-2.0, used under MIT) https://github.com/BugenZhao/task-local
 tendril 0.4.3 (MIT/Apache-2.0, used under MIT) https://github.com/servo/tendril
 thiserror 1.0.69 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/thiserror
-thiserror 2.0.21 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/thiserror
+thiserror 2.0.27 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/thiserror
 thiserror-impl 1.0.69 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/thiserror
-thiserror-impl 2.0.21 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/thiserror
+thiserror-impl 2.0.27 (MIT OR Apache-2.0, used under MIT) https://github.com/dtolnay/thiserror
 tiff 0.11.3 (MIT) https://github.com/image-rs/image-tiff
 tiny-skia 0.12.0 (BSD-3-Clause) https://github.com/linebender/tiny-skia
 tiny-skia-path 0.12.0 (BSD-3-Clause) https://github.com/linebender/tiny-skia/tree/master/path
@@ -1344,9 +1344,9 @@ toml 0.9.12+spec-1.1.0 (MIT OR Apache-2.0, used under MIT) https://github.com/to
 toml_datetime 0.7.5+spec-1.1.0 (MIT OR Apache-2.0, used under MIT) https://github.com/toml-rs/toml
 toml_parser 1.1.7+spec-1.1.0 (MIT OR Apache-2.0, used under MIT) https://github.com/toml-rs/toml
 toml_writer 1.2.0+spec-1.1.0 (MIT OR Apache-2.0, used under MIT) https://github.com/toml-rs/toml
-tracing 0.1.44 (MIT) https://github.com/tokio-rs/tracing
-tracing-attributes 0.1.31 (MIT) https://github.com/tokio-rs/tracing
-tracing-core 0.1.36 (MIT) https://github.com/tokio-rs/tracing
+tracing 0.1.45 (MIT) https://github.com/tokio-rs/tracing
+tracing-attributes 0.1.32 (MIT) https://github.com/tokio-rs/tracing
+tracing-core 0.1.37 (MIT) https://github.com/tokio-rs/tracing
 triomphe 0.1.17 (MIT OR Apache-2.0, used under MIT) https://github.com/Manishearth/triomphe
 ttf-parser 0.25.1 (MIT OR Apache-2.0, used under MIT) https://github.com/harfbuzz/ttf-parser
 two-face 0.4.5 (MIT OR Apache-2.0, used under MIT) https://github.com/CosmicHorrorDev/two-face
@@ -1360,7 +1360,7 @@ unicode-ident 1.0.27 ((MIT OR Apache-2.0) AND Unicode-3.0, used under MIT and Un
 unicode-linebreak 0.1.5 (Apache-2.0) https://github.com/axelf4/unicode-linebreak
 unicode-properties 0.1.3 (MIT/Apache-2.0, used under MIT) https://github.com/unicode-rs/unicode-properties
 unicode-script 0.5.9 (MIT OR Apache-2.0, used under MIT) https://github.com/unicode-rs/unicode-script
-unicode-segmentation 1.13.3 (MIT OR Apache-2.0, used under MIT) https://github.com/unicode-rs/unicode-segmentation
+unicode-segmentation 1.14.0 (MIT OR Apache-2.0, used under MIT) https://github.com/unicode-rs/unicode-segmentation
 unicode-vo 0.1.0 (MIT/Apache-2.0, used under MIT) https://github.com/RazrFalcon/unicode-vo
 unicode-width 0.2.3 (MIT OR Apache-2.0, used under MIT) https://github.com/unicode-rs/unicode-width
 untrusted 0.9.0 (ISC) https://github.com/briansmith/untrusted
@@ -1373,7 +1373,7 @@ utf8-zero 0.8.1 (MIT OR Apache-2.0, used under MIT) https://github.com/algesten/
 utf8_iter 1.1.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/hsivonen/utf8_iter
 utf8parse 0.2.2 (Apache-2.0 OR MIT, used under MIT) https://github.com/alacritty/vte
 utf_types 1.0.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/hsivonen/utf_types
-uuid 1.29.3 (Apache-2.0 OR MIT, used under MIT) https://github.com/uuid-rs/uuid
+uuid 1.30.0 (Apache-2.0 OR MIT, used under MIT) https://github.com/uuid-rs/uuid
 velopack 1.2.161 (MIT, patched) https://github.com/velopack/velopack
 wait-timeout 0.2.1 (MIT/Apache-2.0, used under MIT) https://github.com/alexcrichton/wait-timeout
 waitpid-any 0.3.1 (MIT OR Apache-2.0, used under MIT) https://github.com/oxalica/waitpid-any
@@ -1399,7 +1399,7 @@ wgpu-hal 31.0.1 (MIT OR Apache-2.0, used under MIT) https://github.com/gfx-rs/wg
 wgpu-naga-bridge 31.0.1 (MIT OR Apache-2.0, used under MIT) https://github.com/gfx-rs/wgpu
 wgpu-sync 31.0.1 (MIT OR Apache-2.0, used under MIT) https://github.com/gfx-rs/wgpu
 wgpu-types 31.0.1 (MIT OR Apache-2.0, used under MIT) https://github.com/gfx-rs/wgpu
-which 8.0.6 (MIT) https://github.com/harryfei/which-rs.git
+which 8.0.7 (MIT) https://github.com/harryfei/which-rs.git
 widestring 1.2.1 (MIT OR Apache-2.0, used under MIT) https://github.com/VoidStarKat/widestring-rs
 winapi-util 0.1.11 (Unlicense OR MIT, used under MIT) https://github.com/BurntSushi/winapi-util
 windows 0.62.2 (MIT OR Apache-2.0, used under MIT) https://github.com/microsoft/windows-rs
@@ -1408,11 +1408,13 @@ windows-core 0.62.2 (MIT OR Apache-2.0, used under MIT) https://github.com/micro
 windows-future 0.3.2 (MIT OR Apache-2.0, used under MIT) https://github.com/microsoft/windows-rs
 windows-implement 0.60.2 (MIT OR Apache-2.0, used under MIT) https://github.com/microsoft/windows-rs
 windows-interface 0.59.3 (MIT OR Apache-2.0, used under MIT) https://github.com/microsoft/windows-rs
+windows-link 0.101.0 (MIT OR Apache-2.0, used under MIT) https://github.com/microsoft/windows-rs
 windows-link 0.2.1 (MIT OR Apache-2.0, used under MIT) https://github.com/microsoft/windows-rs
 windows-numerics 0.3.1 (MIT OR Apache-2.0, used under MIT) https://github.com/microsoft/windows-rs
 windows-registry 0.6.1 (MIT OR Apache-2.0, used under MIT) https://github.com/microsoft/windows-rs
 windows-result 0.4.1 (MIT OR Apache-2.0, used under MIT) https://github.com/microsoft/windows-rs
 windows-strings 0.5.1 (MIT OR Apache-2.0, used under MIT) https://github.com/microsoft/windows-rs
+windows-sys 0.101.0 (MIT OR Apache-2.0, used under MIT) https://github.com/microsoft/windows-rs
 windows-sys 0.52.0 (MIT OR Apache-2.0, used under MIT) https://github.com/microsoft/windows-rs
 windows-sys 0.61.2 (MIT OR Apache-2.0, used under MIT) https://github.com/microsoft/windows-rs
 windows-targets 0.52.6 (MIT OR Apache-2.0, used under MIT) https://github.com/microsoft/windows-rs
@@ -1424,7 +1426,7 @@ write-fonts 0.48.1 (MIT OR Apache-2.0, used under MIT) https://github.com/google
 writeable 0.6.4 (Unicode-3.0) https://github.com/unicode-org/icu4x
 x11rb 0.13.2 (MIT OR Apache-2.0, used under MIT) https://github.com/psychon/x11rb
 x11rb-protocol 0.13.2 (MIT OR Apache-2.0, used under MIT) https://github.com/psychon/x11rb
-xcursor 0.3.11 (MIT) https://github.com/esposm03/xcursor-rs
+xcursor 0.3.12 (MIT) https://github.com/esposm03/xcursor-rs
 xkbcommon 0.8.0 (MIT) https://github.com/rust-x-bindings/xkbcommon-rs
 xkeysym 0.2.1 (MIT OR Apache-2.0 OR Zlib, used under MIT) https://github.com/notgull/xkeysym
 xml 1.4.0 (MIT) https://github.com/kornelski/xml-rs
@@ -1435,14 +1437,14 @@ yazi 0.2.2 (Apache-2.0 OR MIT, used under MIT) https://github.com/dfrg/yazi
 yeslogic-fontconfig-sys 6.0.2 (MIT) https://github.com/yeslogic/fontconfig-rs
 yoke 0.8.4 (Unicode-3.0) https://github.com/unicode-org/icu4x
 yoke-derive 0.8.4 (Unicode-3.0) https://github.com/unicode-org/icu4x
-zbus 5.19.0 (MIT) https://github.com/z-galaxy/zbus/
-zbus 6.5.0 (MIT) https://github.com/z-galaxy/zbus/
+zbus 5.19.1 (MIT) https://github.com/z-galaxy/zbus/
+zbus 6.9.0 (MIT) https://github.com/z-galaxy/zbus/
 zbus-lockstep 0.5.2 (MIT) https://github.com/luukvanderduim/zbus-lockstep
 zbus-lockstep-macros 0.5.2 (MIT) https://github.com/luukvanderduim/zbus-lockstep
-zbus_macros 5.19.0 (MIT) https://github.com/z-galaxy/zbus/
-zbus_macros 6.5.0 (MIT) https://github.com/z-galaxy/zbus/
+zbus_macros 5.19.1 (MIT) https://github.com/z-galaxy/zbus/
+zbus_macros 6.9.0 (MIT) https://github.com/z-galaxy/zbus/
 zbus_names 4.3.5 (MIT) https://github.com/z-galaxy/zbus/
-zbus_utils 6.1.0 (MIT) https://github.com/z-galaxy/zbus/
+zbus_utils 6.2.0 (MIT) https://github.com/z-galaxy/zbus/
 zbus_xml 5.2.1 (MIT) https://github.com/z-galaxy/zbus/
 zcheapstr 1.4.0 (MIT) https://github.com/z-galaxy/zcheapstr/
 zed-font-kit 0.3.0 (MIT OR Apache-2.0, used under MIT) https://github.com/servo/font-kit
@@ -1462,13 +1464,14 @@ zerovec-derive 0.11.7 (Unicode-3.0) https://github.com/unicode-org/icu4x
 zgvariant 2.0.0 (MIT) https://github.com/z-galaxy/zgvariant/
 zgvariant_derive 2.0.0 (MIT) https://github.com/z-galaxy/zgvariant/
 zip 8.6.0 (MIT) https://github.com/zip-rs/zip2
-zlib-rs 0.6.9 (Zlib) https://github.com/trifectatechfoundation/zlib-rs
+zlib-rs 0.6.10 (Zlib) https://github.com/trifectatechfoundation/zlib-rs
 zmij 1.0.23 (MIT) https://github.com/dtolnay/zmij
+zocket 0.2.2 (MIT) https://github.com/z-galaxy/zocket
 zopfli 0.8.4 (Apache-2.0) https://github.com/zopfli-rs/zopfli
-zruntime 0.2.4 (MIT) https://github.com/z-galaxy/zruntime
-zune-core 0.5.3 (MIT OR Apache-2.0 OR Zlib, used under MIT) https://github.com/etemesi254/zune-image
-zune-inflate 0.2.54 (MIT OR Apache-2.0 OR Zlib, used under MIT) 
-zune-jpeg 0.5.15 (MIT OR Apache-2.0 OR Zlib, used under MIT) https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
+zruntime 0.2.5 (MIT) https://github.com/z-galaxy/zruntime
+zune-core 0.5.6 (MIT OR Apache-2.0 OR Zlib, used under MIT) https://github.com/etemesi254/zune-image
+zune-inflate 0.2.56 (MIT OR Apache-2.0 OR Zlib, used under MIT) https://github.com/etemesi254/zune-image/tree/dev/crates/zune-inflate
+zune-jpeg 0.5.19 (MIT OR Apache-2.0 OR Zlib, used under MIT) https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
 zvariant 5.15.1 (MIT) https://github.com/z-galaxy/zbus/
 zvariant_derive 5.15.1 (MIT) https://github.com/z-galaxy/zbus/
 zvariant_utils 4.2.0 (MIT) https://github.com/z-galaxy/zbus/
@@ -1476,14 +1479,14 @@ zvariant_utils 4.2.0 (MIT) https://github.com/z-galaxy/zbus/
 --------------------------------------------------------------------------------
 Apache-2.0, for each of the following:
 
-codespan-reporting 0.13.1, gethostname 1.1.0, interprocess 2.4.10, ryu 1.0.23, self_cell 1.3.0, similar 2.7.0, unicode-linebreak 0.1.5
+codespan-reporting 0.13.1, gethostname 1.1.0, interprocess 2.4.11, ryu 1.0.23, self_cell 1.3.0, similar 2.7.0, unicode-linebreak 0.1.5
 gpui 0.3.0, gpui-macros 0.3.0, gpui-pre-macros 0.3.16, gpui_derive_refineable 0.3.0, gpui_http_client 0.3.0, gpui_platform 0.3.0, gpui_platform_linux 0.3.0, gpui_platform_windows 0.3.0, gpui_refineable 0.3.0, gpui_renderer_d3d11 0.3.0, gpui_renderer_wgpu 0.3.0, gpui_scheduler 0.3.0, gpui_shared_string 0.3.0, gpui_sum_tree 0.3.0, gpui_util 0.3.0
     Copyright 2022 - 2025 Zed Industries, Inc.
 gpui-base 1.1.0, gpui-component 1.1.0, gpui-component-macros 1.1.0
     Copyright 2024 - 2026 Longbridge <https://longbridge.com>
 gpui-kit 1.1.0
     (no copyright notice in the crate)
-moxcms 0.8.1, pxfm 0.1.30
+moxcms 0.8.2, pxfm 0.2.5
     Copyright 2024 Radzivon Bartoshyk
 spirv 0.4.0+sdk-1.4.341.0
     (no copyright notice in the crate, by Lei Zhang <antiagainst@gmail.com>)
@@ -1788,17 +1791,17 @@ MIT, for each of the following:
 
 accesskit 0.24.1, accesskit_atspi_common 0.19.1, accesskit_consumer 0.38.0, accesskit_unix 0.22.1
     (no copyright notice in the crate, by The AccessKit contributors)
-accesskit_windows 0.34.0, adler2 2.0.1, allocator-api2 0.2.22, anyhow 1.0.105, async-channel 2.5.0, async-executor 1.14.1, async-fs 2.2.0, async-io 2.6.0, async-lock 3.5.0, async-net 2.0.0, async-process 2.6.0, async-recursion 1.2.0, async-signal 0.2.14, async-task 4.8.0, async-trait 0.1.92, atomic-waker 1.1.2, blocking 1.7.0, concurrent-queue 2.5.0, displaydoc 0.2.7, dyn-clone 1.0.20, endi 1.1.1, enumn 0.1.14, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, fdeflate 0.3.7, flume 0.12.0, futures-lite 2.6.1, glow 0.18.0, half 2.7.1, image 0.25.10, image-webp 0.2.4, inventory 0.3.25, itoa 1.0.19, khronos-egl 6.0.0, lazy_static 1.5.1, linebender_resource_handle 0.1.1, linux-raw-sys 0.12.1, once_cell 1.21.4, ordered-stream 0.2.0, parking 2.2.1, paste 1.0.15, pastey 0.2.3, pdf-writer 0.16.0, pin-project 1.2.0, pin-project-internal 1.2.0, pin-project-lite 0.2.18, piper 0.2.5, polling 3.11.0, proc-macro2 1.0.107, quote 1.0.47, ref-cast 1.0.27, ref-cast-impl 1.0.27, rustc-hash 1.1.0, rustc-hash 2.1.3, rustix 1.1.6, rustversion 1.0.23, semver 1.0.28, serde 1.0.229, serde_bytes 0.11.19, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, serde_repr 0.1.21, simdutf8 0.1.5, siphasher 1.0.4, smol 2.0.2, smol_str 0.3.7, str_indices 0.4.4, subsetter 0.2.6, syn 3.0.10, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, tinyvec 1.13.3, typed-path 0.12.4, unicode-ident 1.0.27, utf-8 0.7.6, utf8-zero 0.8.1, waitpid-any 0.3.1, waker-fn 1.2.0, widestring 1.2.1, winnow 0.7.15, winnow 1.0.5, zbus-lockstep 0.5.2, zbus-lockstep-macros 0.5.2, zed-font-kit 0.3.0, zmij 1.0.23, zvariant_utils 4.2.0
+accesskit_windows 0.34.0, adler2 2.0.1, allocator-api2 0.2.22, anyhow 1.0.105, async-channel 2.5.0, async-executor 1.14.1, async-fs 2.3.0, async-io 2.7.0, async-lock 3.5.0, async-net 2.0.0, async-process 2.6.0, async-recursion 1.2.0, async-signal 0.2.15, async-task 4.8.0, async-trait 0.1.95, atomic-waker 1.1.2, blocking 1.7.0, concurrent-queue 2.5.0, displaydoc 0.2.7, dyn-clone 1.0.20, endi 1.1.1, enumn 0.1.14, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, fdeflate 0.3.7, flume 0.12.0, futures-lite 2.7.0, glow 0.18.0, half 2.7.1, image 0.25.10, image-webp 0.2.5, inventory 0.3.29, itoa 1.0.19, khronos-egl 6.0.0, lazy_static 1.5.1, linebender_resource_handle 0.1.1, linux-raw-sys 0.12.1, once_cell 1.21.4, ordered-stream 0.2.1, parking 2.2.1, paste 1.0.15, pastey 0.2.4, pdf-writer 0.16.0, pin-project 1.2.0, pin-project-internal 1.2.0, pin-project-lite 0.2.19, piper 0.2.5, polling 3.12.0, proc-macro2 1.0.113, quote 1.0.47, ref-cast 1.0.27, ref-cast-impl 1.0.27, rustc-hash 1.1.0, rustc-hash 2.1.5, rustix 1.1.7, rustversion 1.0.23, semver 1.0.28, serde 1.0.230, serde_bytes 0.11.19, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, serde_repr 0.1.21, simdutf8 0.1.5, siphasher 1.0.6, smol 2.0.2, smol_str 0.3.7, str_indices 0.4.4, subsetter 0.2.6, syn 3.0.12, thiserror 1.0.69, thiserror 2.0.27, thiserror-impl 1.0.69, thiserror-impl 2.0.27, tinyvec 1.13.3, typed-path 0.12.4, unicode-ident 1.0.27, utf-8 0.7.6, utf8-zero 0.8.1, waitpid-any 0.3.1, waker-fn 1.2.0, widestring 1.2.1, winnow 0.7.15, winnow 1.0.5, zbus-lockstep 0.5.2, zbus-lockstep-macros 0.5.2, zed-font-kit 0.3.0, zmij 1.0.23, zvariant_utils 4.2.0
 addr2line 0.27.1
     Copyright (c) 2016-2018 The gimli Developers
 aes 0.9.4
     Copyright (c) 2018-2024 The RustCrypto Project Developers
     Copyright (c) 2018 Artyom Pavlov
-ahash 0.8.15
+ahash 0.8.17
     Copyright (c) 2018 Tom Kaitchuck
-aho-corasick 1.1.5, byteorder 1.5.0, byteorder-lite 0.1.0, csv 1.4.0, csv-core 0.1.13, globset 0.4.22, jiff 0.2.46, jiff 1.0.3, jiff-core 0.1.8, jiff-core 1.0.2, jiff-tzdb 0.1.10, jiff-tzdb 1.0.0, jiff-tzdb-platform 0.1.3, jiff-tzdb-platform 1.0.0, memchr 2.8.3, walkdir 2.5.1
+aho-corasick 1.1.5, byteorder 1.5.1, byteorder-lite 0.1.0, csv 1.4.0, csv-core 0.1.13, globset 0.4.22, jiff 0.2.46, jiff 1.1.1, jiff-core 0.1.8, jiff-core 1.1.1, jiff-tzdb 0.1.10, jiff-tzdb 1.0.0, jiff-tzdb-platform 0.1.3, jiff-tzdb-platform 1.0.0, memchr 2.8.4, walkdir 2.5.1
     Copyright (c) 2015 Andrew Gallant
-anstream 1.0.0, anstyle 1.0.14, anstyle-parse 1.0.0, anstyle-query 1.1.5, anstyle-wincon 3.0.11, colorchoice 1.0.5, env_filter 2.1.0, env_logger 0.11.12, is_terminal_polyfill 1.70.2, once_cell_polyfill 1.70.2, serde_spanned 1.1.3, toml 0.9.12+spec-1.1.0, toml_datetime 0.7.5+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_writer 1.2.0+spec-1.1.0
+anstream 1.0.1, anstyle 1.0.15, anstyle-parse 1.0.1, anstyle-query 1.1.6, anstyle-wincon 3.0.12, colorchoice 1.0.6, env_filter 2.1.0, env_logger 0.11.13, is_terminal_polyfill 1.70.2, once_cell_polyfill 1.70.2, serde_spanned 1.1.3, toml 0.9.12+spec-1.1.0, toml_datetime 0.7.5+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_writer 1.2.0+spec-1.1.0
     Copyright (c) Individual contributors
 arc-swap 1.9.5
     Copyright (c) 2017 arc-swap developers
@@ -1814,9 +1817,9 @@ async-broadcast 0.7.2
     Copyright (c) 2020 Yoshua Wuyts
 atspi 0.29.0, atspi-common 0.13.0, atspi-proxies 0.13.0
     Copyright (c) 2022 Tait Hoyem <tait@tait.tech>
-backtrace 0.3.77, cfg-if 1.0.5, openssl-probe 0.2.2, rustc-demangle 0.1.28, scoped-tls 1.0.1, socket2 0.6.5, wait-timeout 0.2.1
+backtrace 0.3.77, cfg-if 1.0.5, openssl-probe 0.2.2, rustc-demangle 0.1.28, scoped-tls 1.0.1, wait-timeout 0.2.1
     Copyright (c) 2014 Alex Crichton
-base62 2.2.6
+base62 2.3.0
     Copyright (c) 2015 François Bernier
 base64 0.23.1
     Copyright (c) 2025 Alice Maz, Marshall Pierce
@@ -1828,7 +1831,7 @@ bit_field 0.10.4
     Copyright (c) 2016 Philipp Oppermann
 bitflags 1.3.2, bitflags 2.13.2, glob 0.3.4, log 0.4.35, num 0.4.3, num-bigint 0.4.8, num-bigint-dig 0.9.1, num-complex 0.4.6, num-integer 0.1.47, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12
     Copyright (c) 2014 The Rust Project Developers
-block-buffer 0.12.1, block-padding 0.4.2
+block-buffer 0.12.3, block-padding 0.4.2
     Copyright (c) 2018-2025 The RustCrypto Project Developers
 bstr 1.14.0
     Copyright (c) 2018-2019 Andrew Gallant
@@ -1838,7 +1841,7 @@ bytes 1.12.2
     Copyright (c) 2018 Carl Lerche
 calloop 0.14.5
     Copyright (c) 2018 Victor Berger
-calloop-wayland-source 0.4.1
+calloop-wayland-source 0.4.2
     Copyright (c) 2023 Kirill Chibisov
 cbc 0.2.1
     Copyright (c) 2018-2022 RustCrypto Developers
@@ -1847,13 +1850,13 @@ chacha20 0.10.2, zeroize_derive 1.5.0
     Copyright (c) 2019-2026 The RustCrypto Project Developers
 chardetng 0.1.17, encoding_rs 0.8.44, multiversion_no_op 1.0.0, utf8_iter 1.1.0, utf_types 1.0.0
     Copyright Mozilla Foundation
-cipher 0.5.2
+cipher 0.5.3
     Copyright (c) 2016-2025 RustCrypto Developers
-cmov 0.5.4, hybrid-array 0.4.15
+cmov 0.5.4, hybrid-array 0.4.16
     Copyright (c) 2022-2026 The RustCrypto Project Developers
 color_quant 1.1.0
     Copyright (c) 2016 PistonDevelopers
-const-oid 0.10.3, cpufeatures 0.3.1
+const-oid 0.10.3, cpufeatures 0.3.2
     Copyright (c) 2020-2026 The RustCrypto Project Developers
 const-random 0.1.20, const-random-macro 0.1.18, hashbrown 0.14.5, hashbrown 0.16.1, hashbrown 0.17.2
     Copyright (c) 2016 Amanieu d'Antras
@@ -1910,7 +1913,7 @@ fax 0.2.7
     Copyright © 2021 The pdf-rs contributers.
 filedescriptor 0.8.3
     Copyright (c) 2018 Wez Furlong
-flate2 1.1.11
+flate2 1.2.0
     Copyright (c) 2014-2026 Alex Crichton
 float-cmp 0.9.0
     Copyright (c) 2014-2020 Optimal Computing (NZ) Ltd
@@ -1922,9 +1925,9 @@ fnv 1.0.7
     Copyright (c) 2017 Contributors
 font-types 0.11.3, read-fonts 0.37.0, read-fonts 0.39.2, skrifa 0.40.0, skrifa 0.42.1, write-fonts 0.48.1
     Copyright (c) 2019 Colin Rothfels
-font-types 0.12.7, read-fonts 0.41.0, skrifa 0.44.0
+font-types 0.12.7, read-fonts 0.41.0, read-fonts 0.47.0, skrifa 0.44.0, skrifa 0.50.0
     Copyright (c) 2019 Fontations Developers
-fontconfig-parser 0.5.8
+fontconfig-parser 0.5.9
     Copyright (c) 2021 Riey
 fontdb 0.23.0, fontdb 0.24.0, unicode-bidi-mirroring 0.4.0, unicode-ccc 0.4.0
     Copyright (c) 2020 Yevhenii Reizner
@@ -1943,19 +1946,19 @@ getrandom 0.2.17
 getrandom 0.3.4
     Copyright (c) 2018-2025 The rust-random Project Developers
     Copyright (c) 2014 The Rust Project Developers
-getrandom 0.4.3
+getrandom 0.4.4
     Copyright (c) 2018-2026 The rust-random Project Developers
     Copyright (c) 2014 The Rust Project Developers
 gif 0.14.2, png 0.18.1
     Copyright (c) 2015 nwin
-gimli 0.34.0, unicode-bidi 0.3.18, unicode-id 0.3.7, unicode-properties 0.1.3, unicode-segmentation 1.13.3, unicode-width 0.2.3
+gimli 0.34.1, unicode-bidi 0.3.18, unicode-id 0.3.7, unicode-properties 0.1.3, unicode-segmentation 1.14.0, unicode-width 0.2.3
     Copyright (c) 2015 The Rust Project Developers
 gpu-allocator 0.28.0
     Copyright (c) 2021 Traverse Research B.V.
 harfrust 0.12.0, rustybuzz 0.20.1
     Copyright (c) HarfBuzz developers
     Copyright (c) 2020 Yevhenii Reizner
-harfrust 0.5.2, rust-i18n-macro 4.2.4, rust-i18n-support 4.2.4, zune-inflate 0.2.54
+harfrust 0.5.2, rust-i18n-macro 4.2.4, rust-i18n-support 4.2.4
     (no copyright notice in the crate)
 hash32 0.3.1
     Copyright (c) 2018 Jorge Aparicio
@@ -1971,7 +1974,7 @@ hmac 0.13.0
     Copyright (c) 2017 Artyom Pavlov
 html5ever 0.27.0, markup5ever 0.12.1, markup5ever_rcdom 0.3.0, xml5ever 0.18.1
     Copyright (c) 2014 The html5ever Project Developers
-http 1.5.0
+http 1.6.0
     Copyright (c) 2017 http-rs authors
 http-body 1.1.0
     Copyright (c) 2019-2026 Sean McArthur & Hyper Contributors
@@ -1983,16 +1986,16 @@ idna_adapter 1.2.2
     Copyright (c) The rust-url developers
 imagesize 0.15.0
     Copyright (c) 2017 Maiddog
-indexmap 2.14.2
+indexmap 2.15.0
     Copyright (c) 2016--2017
 inout 0.2.6
     Copyright (c) 2022-2025 The RustCrypto Project Developers
     Copyright (c) 2022 Artyom Pavlov
 is-docker 0.2.0, is-wsl 0.4.0
     Copyright (c) 2023 Sean Larkin
-kurbo 0.13.1, polycool 0.4.0
+kurbo 0.13.2, polycool 0.4.0
     Copyright (c) 2018 Raph Levien
-libc 0.2.191
+libc 0.2.192
     Copyright (c) The Rust Project Developers
 lock_api 0.4.14, parking_lot 0.12.5, parking_lot_core 0.9.12
     Copyright (c) 2016 The Rust Project Developers
@@ -2006,7 +2009,7 @@ macro_rules_attribute 0.2.3, macro_rules_attribute-proc_macro 0.2.3
     Copyright (c) 2019 Daniel Henry-Mantilla <daniel.henry.mantilla@gmail.com>
 markdown 1.0.0
     Copyright (c) 2022 Titus Wormer <tituswormer@gmail.com>
-md-5 0.11.0, sha1 0.11.0, sha2 0.11.2
+md-5 0.11.0, sha1 0.11.0, sha2 0.11.3
     Copyright (c) 2016-2026 The RustCrypto Project Developers
     Copyright (c) 2016 Artyom Pavlov
     Copyright (c) 2009-2013 Mozilla Foundation
@@ -2019,7 +2022,7 @@ miniz_oxide 0.8.9, miniz_oxide 0.9.1
     Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
     Copyright (c) 2017 Frommi
     Copyright (c) 2017-2024 oyvindln
-mio 1.2.5
+mio 1.2.6
     Copyright (c) 2014 Carl Lerche and other MIO contributors
 multiversion 0.8.1, multiversion-macros 0.8.1
     Copyright 2019 Caleb Zulawski
@@ -2029,7 +2032,7 @@ new_debug_unreachable 1.0.6, ordered-float 5.5.1
     Copyright (c) 2015 Jonathan Reem
 normpath 1.5.2
     Copyright (c) 2020 dylni (https://github.com/dylni)
-notify-rust 4.19.0
+notify-rust 4.19.1
     Copyright (c) 2017 Hendrik Sollich
 notify-types 2.3.1
     Copyright (c) 2023 Notify Contributors
@@ -2062,12 +2065,12 @@ qoi 0.4.1
     Copyright (c) 2022 Ivan Smirnov
 quick-error 2.0.1
     Copyright (c) 2015 The quick-error Developers
-rand 0.10.4, rand 0.9.5, rand_chacha 0.9.0, rand_core 0.9.5
+rand 0.10.5, rand 0.9.5, rand_chacha 0.9.0, rand_core 0.9.5
     Copyright 2018 Developers of the Rand project
     Copyright (c) 2014 The Rust Project Developers
 rand_core 0.10.1
     Copyright (c) 2018-2026 The Rand Project Developers
-rangemap 1.9.0
+rangemap 1.10.0
     Copyright 2019 Jeffrey Parsons
 raw-window-handle 0.6.2
     Copyright (c) 2019 Osspial
@@ -2081,13 +2084,13 @@ rgb 0.8.53
     Copyright (c) 2019 Kornel
 ropey 2.0.0-beta.1
     Copyright (c) 2023 Nathan Vegdahl
-roxmltree 0.20.0, roxmltree 0.21.2, svgtypes 0.16.2, ttf-parser 0.25.1
+roxmltree 0.21.3, svgtypes 0.16.2, ttf-parser 0.25.1
     Copyright (c) 2018 Yevhenii Reizner
 rust-embed 8.14.0, rust-embed-impl 8.14.0, rust-embed-utils 8.14.0
     Copyright (c) 2018 pyros2097
 rust-i18n 4.2.4
     Copyright (c) 2021 Longbridge
-rustls 0.23.46, rustls-native-certs 0.8.5
+rustls 0.23.49, rustls-native-certs 0.8.5
     Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
 rustls-pki-types 1.16.0
     Copyright (c) 2023 Dirkjan Ochtman <dirkjan@ochtman.nl>
@@ -2103,7 +2106,7 @@ seahash 4.1.0
     (no copyright notice in the crate, by ticki <ticki@users.noreply.github.com>, Tom Almeida <tom@tommoa.me>)
 serde_urlencoded 0.7.1
     Copyright (c) 2016 Anthony Ramine
-signal-hook-registry 1.4.8
+signal-hook-registry 1.4.9
     Copyright (c) 2017 tokio-jsonrpc developers
 simd-adler32 0.3.10
     Copyright (c) [2021] [Marvin Countryman]
@@ -2111,7 +2114,7 @@ simplecss 0.2.2, unicode-vo 0.1.0
     Copyright (c) 2018 Reizner Evgeniy
 slab 0.4.12
     Copyright (c) 2019 Carl Lerche
-smallvec 1.16.6
+smallvec 1.16.7
     Copyright (c) 2018 The Servo Project Developers
 spin 0.10.1, spin 0.9.9, zip 8.6.0
     Copyright (c) 2014 Mathijs van de Nes
@@ -2123,7 +2126,7 @@ strict-num 0.1.1
     Copyright (c) 2022 Yevhenii Reizner
 strum 0.28.0, strum_macros 0.28.0
     Copyright (c) 2019 Peter Glotfelty
-swash 0.2.10, yazi 0.2.2, zeno 0.3.3
+swash 0.2.11, yazi 0.2.2, zeno 0.3.3
     Copyright (c) 2020 Chad Brokaw
 syntect 5.3.0
     Copyright (c) 2017 Tristan Hume, Keith Hall, Google Inc and other contributors
@@ -2137,7 +2140,7 @@ task-local 0.1.1
     Copyright (c) 2025 Bugen Zhao
 tiff 0.11.3
     Copyright (c) 2018 PistonDevelopers
-tracing 0.1.44, tracing-attributes 0.1.31, tracing-core 0.1.36
+tracing 0.1.45, tracing-attributes 0.1.32, tracing-core 0.1.37
     Copyright (c) 2019 Tokio Contributors
 triomphe 0.1.17, unicode-script 0.5.9
     Copyright (c) 2019 Manish Goregaokar
@@ -2151,7 +2154,7 @@ ureq-proto 0.7.1
     Copyright 2022 Martin Algesten
 utf8parse 0.2.2
     Copyright (c) 2016 Joe Wilm
-uuid 1.29.3
+uuid 1.30.0
     Copyright (c) 2014 The Rust Project Developers
     Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
 velopack 1.2.161
@@ -2163,13 +2166,13 @@ web-time 1.1.0
     Copyright (c) 2023 dAxpeDDa
 weezl 0.1.12
     Copyright (c) HeroicKatora 2020
-which 8.0.6
+which 8.0.7
     Copyright (c) 2015 fangyuanziti
-windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows_aarch64_msvc 0.52.6
+windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.52.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows_aarch64_msvc 0.52.6
     Copyright (c) Microsoft Corporation.
 x11rb 0.13.2, x11rb-protocol 0.13.2
     Copyright 2019 x11rb Contributers
-xcursor 0.3.11
+xcursor 0.3.12
     Copyright (c) 2020 Samuele Esposito
 xkbcommon 0.8.0
     Copyright (c) 2016 Remi Thebault <remi.thebault@gmail.com>
@@ -2184,7 +2187,7 @@ yeslogic-fontconfig-sys 6.0.2
     Copyright 2016 Manuel Reinhardt
     Copyright 2014 Austin Bonander
     Copyright 2013 The Servo Project Developers.
-zbus 5.19.0, zbus 6.5.0, zbus_macros 5.19.0, zbus_macros 6.5.0, zbus_names 4.3.5, zbus_utils 6.1.0, zbus_xml 5.2.1, zvariant 5.15.1, zvariant_derive 5.15.1
+zbus 5.19.1, zbus 6.9.0, zbus_macros 5.19.1, zbus_macros 6.9.0, zbus_names 4.3.5, zbus_utils 6.2.0, zbus_xml 5.2.1, zvariant 5.15.1, zvariant_derive 5.15.1
     Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 zcheapstr 1.4.0
     Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
@@ -2198,13 +2201,15 @@ zeroize 1.9.2
     Copyright (c) 2018-2026 The RustCrypto Project Developers
 zgvariant 2.0.0, zgvariant_derive 2.0.0
     Copyright (c) 2026 Zeeshan Ali Khan & zgvariant contributors
-zruntime 0.2.4
+zocket 0.2.2
+    Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors
+zruntime 0.2.5
     Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
     The broadcast channel (`src/broadcast.rs`), its tests (`src/tests/broadcast.rs`) and its
     benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
     (https://github.com/smol-rs/async-broadcast), under the license above and this notice:
     Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
-zune-core 0.5.3, zune-jpeg 0.5.15
+zune-core 0.5.6, zune-inflate 0.2.56, zune-jpeg 0.5.19
     Copyright (c) zune-image developers
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -2232,7 +2237,7 @@ foldhash 0.2.0
     Copyright (c) 2024 Orson Peters
 slotmap 1.1.1
     Copyright (c) 2021 Orson Peters <orsonpeters@gmail.com>
-zlib-rs 0.6.9
+zlib-rs 0.6.10
     (C) 2024 Trifecta Tech Foundation
 
 This software is provided 'as-is', without any express or implied warranty. In
@@ -2285,7 +2290,7 @@ accesskit_windows 0.34.0:
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --------------------------------------------------------------------------------
-aho-corasick 1.1.5, byteorder 1.5.0, csv 1.4.0, csv-core 0.1.13, globset 0.4.22, jiff 0.2.46, jiff 1.0.3, jiff-core 0.1.8, jiff-core 1.0.2, jiff-tzdb 0.1.10, jiff-tzdb 1.0.0, jiff-tzdb-platform 0.1.3, jiff-tzdb-platform 1.0.0, memchr 2.8.3, same-file 1.0.6, walkdir 2.5.1, winapi-util 0.1.11:
+aho-corasick 1.1.5, byteorder 1.5.1, csv 1.4.0, csv-core 0.1.13, globset 0.4.22, jiff 0.2.46, jiff 1.1.1, jiff-core 0.1.8, jiff-core 1.1.1, jiff-tzdb 0.1.10, jiff-tzdb 1.0.0, jiff-tzdb-platform 0.1.3, jiff-tzdb-platform 1.0.0, memchr 2.8.4, same-file 1.0.6, walkdir 2.5.1, winapi-util 0.1.11:
 
 This project is dual-licensed under the Unlicense and MIT licenses.
 
@@ -2305,7 +2310,7 @@ The above copyright notice and this permission notice (including the next paragr
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-chrono 0.4.45:
+chrono 0.4.46:
 
 Rust-chrono is dual-licensed under The MIT License [1] and
 Apache 2.0 License [2]. Copyright (c) 2014--2026, Kang Seonghoon and
@@ -3147,7 +3152,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
 --------------------------------------------------------------------------------
-ksni 0.3.8:
+ksni 0.3.9:
 
 This is free and unencumbered software released into the public domain.
 
@@ -3918,7 +3923,7 @@ https://github.com/nvzqz/fruity/blob/320efcf715c2c5fbd2f3084f671f2be2e03a6f2b/LI
    limitations under the License.
 
 --------------------------------------------------------------------------------
-notify 9.0.0:
+notify 9.0.1:
 
 Creative Commons CC0 1.0 Universal
 
@@ -4340,7 +4345,23 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 
 --------------------------------------------------------------------------------
-rand 0.10.4, rand 0.9.5, rand_chacha 0.9.0, rand_core 0.9.5:
+rand 0.10.5:
+
+Copyrights in the Rand project are retained by their contributors. No
+copyright assignment is required to contribute to the Rand project.
+
+For full authorship information, see the version control history.
+
+Except as otherwise noted (below and/or in individual files), Rand is
+licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
+<https://www.apache.org/licenses/LICENSE-2.0> or the MIT license
+<LICENSE-MIT> or <https://opensource.org/license/mit>, at your option.
+
+The Rand project includes code from the Rust project
+published under these same licenses.
+
+--------------------------------------------------------------------------------
+rand 0.9.5, rand_chacha 0.9.0, rand_core 0.9.5:
 
 Copyrights in the Rand project are retained by their contributors. No
 copyright assignment is required to contribute to the Rand project.
@@ -4782,7 +4803,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 --------------------------------------------------------------------------------
-rustix 1.1.6:
+rustix 1.1.7:
 
 Short version for non-lawyers:
 
@@ -5379,7 +5400,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --------------------------------------------------------------------------------
-tracing-core 0.1.36:
+tracing-core 0.1.37:
 
 The MIT License (MIT)
 
