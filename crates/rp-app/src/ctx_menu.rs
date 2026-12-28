@@ -484,11 +484,15 @@ impl ContextMenu {
         true
     }
 
-    /// Keeps the highlighted row in view (keyboard).
+    /// Keeps the highlighted row in view (keyboard), with the heading above it when the list scrolls
+    /// up to it.
     fn reveal(&self) {
-        if let Some((lv, ix)) = self.hl {
-            self.scroll[lv.min(LEVELS - 1)].scroll_to_item(ix);
-        }
+        let Some((lv, ix)) = self.hl else { return };
+        let scroll = &self.scroll[lv.min(LEVELS - 1)];
+        let heading = ix.checked_sub(1).filter(|&i| matches!(self.level(lv).get(i), Some(Item::Label(_))));
+        // (an item's bounds are its place before scrolling)
+        let above = |i: usize| scroll.bounds_for_item(i).is_some_and(|b| b.top() + scroll.offset().y < scroll.bounds().top());
+        scroll.scroll_to_item(heading.filter(|&i| above(i)).unwrap_or(ix));
     }
 
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1002,14 +1006,10 @@ impl ContextMenu {
         let list: AnyElement = if full > h + 0.5 {
             let list_h = h - top_room(&self.m, self.quick_h(lv)) - self.m.pad - 2.;
             let handle = self.scroll[lv].clone();
-            v_flex()
-                .id(("cm-list", lv))
-                .h(px(list_h))
-                .overflow_y_scroll()
-                .track_scroll(&handle)
-                .vertical_scrollbar(&handle)
-                .children(rows)
-                .into_any_element()
+            // (the scrollbar beside the scrolling list, not in it: there it moved with the rows, and
+            // counted as one of the list's items, which `reveal` finds by their number)
+            let list = v_flex().id(("cm-list", lv)).size_full().overflow_y_scroll().track_scroll(&handle).children(rows);
+            div().relative().h(px(list_h)).child(list).vertical_scrollbar(&handle).into_any_element()
         } else {
             v_flex().children(rows).into_any_element()
         };
