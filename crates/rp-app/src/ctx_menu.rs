@@ -125,7 +125,8 @@ const MENU_MAX_W: f32 = 600.;
 const PATHS_MAX_W: f32 = 500.;
 /// Between the halves of an `Item::Pair`.
 const PAIR_GAP: f32 = 2.;
-/// The room a level's scrollbar takes beside its rows (gpui-base's scrollbar: 4 + 8 + 4).
+/// The width of a level's scrollbar, along the panel's edge (gpui-base's: 4 + 8 + 4). Part of it is
+/// in the panel's padding; `scrollbar_room` is what the rows leave free for the rest.
 const SCROLLBAR_W: f32 = 16.;
 /// The levels a menu may have: a submenu's row on the last one would not open.
 const LEVELS: usize = 3;
@@ -1003,13 +1004,21 @@ impl ContextMenu {
             })
             .collect();
         // a level taller than its room scrolls (Language, Encoding), with a scrollbar
-        let list: AnyElement = if full > h + 0.5 {
+        let list: AnyElement = if scrolls(h, full) {
             let list_h = h - top_room(&self.m, self.quick_h(lv)) - self.m.pad - 2.;
             let handle = self.scroll[lv].clone();
             // (the scrollbar beside the scrolling list, not in it: there it moved with the rows, and
             // counted as one of the list's items, which `reveal` finds by their number)
-            let list = v_flex().id(("cm-list", lv)).size_full().overflow_y_scroll().track_scroll(&handle).children(rows);
-            div().relative().h(px(list_h)).child(list).vertical_scrollbar(&handle).into_any_element()
+            let list = v_flex()
+                .id(("cm-list", lv))
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(&handle)
+                // (the rows end before the scrollbar, which would cover their shortcuts and notes; it is
+                // on the right in right-to-left languages too)
+                .pr(px(self.m.pad + scrollbar_room(&self.m)))
+                .children(rows);
+            div().relative().h(px(list_h)).mr(px(-self.m.pad)).child(list).vertical_scrollbar(&handle).into_any_element()
         } else {
             v_flex().children(rows).into_any_element()
         };
@@ -1089,6 +1098,7 @@ impl ContextMenu {
         let items = self.level(lv);
         // (a level that scrolls: the rows move with it)
         let scrolled = f32::from(self.scroll[lv].offset().y);
+        let scrollbar = if levels.get(lv).is_some_and(|l| scrolls(l.2, l.3)) { scrollbar_room(&self.m) } else { 0. };
         // "3 of 12": the items, without separators and headings
         let count = items
             .iter()
@@ -1110,7 +1120,7 @@ impl ContextMenu {
                 .absolute()
                 .left(px(left))
                 .top(px(top))
-                .w(px(self.w(lv) - 2. * m.pad))
+                .w(px(self.w(lv) - 2. * m.pad - scrollbar))
                 .h(px(item_h(&m, item)))
                 .when(self.hl == Some((lv, ix)), |d| d.aria_active_descendant());
             let row = match item {
@@ -1118,7 +1128,7 @@ impl ContextMenu {
                 Item::Pair(pair) => {
                     // two items, each where its half is drawn
                     let rtl = crate::i18n::rtl();
-                    let w = (self.w(lv) - 2. * m.pad - PAIR_GAP) / 2.;
+                    let w = (self.w(lv) - 2. * m.pad - scrollbar - PAIR_GAP) / 2.;
                     for (h, half) in pair.iter().enumerate() {
                         let Item::Action { label, enabled, hint, .. } = half else { continue };
                         pos += 1;
@@ -1486,7 +1496,7 @@ fn fit_w(m: &MenuMetrics, items: &[Item], room: f32, window: &Window) -> f32 {
     if w <= 0. {
         return m.menu_w;
     }
-    let scrollbar = if level_h(m, items, 0.) > room { SCROLLBAR_W } else { 0. };
+    let scrollbar = if level_h(m, items, 0.) > room { scrollbar_room(m) } else { 0. };
     (w + scrollbar).ceil().min(MENU_MAX_W)
 }
 
@@ -1523,7 +1533,7 @@ fn fit_subs(
 
 /// The labels of `items` that are too long for a level `w` wide, shortened as paths into `short`.
 fn shorten_paths(m: &MenuMetrics, items: &[Item], w: f32, room: f32, short: &mut HashMap<SharedString, SharedString>, window: &Window) {
-    let scrollbar = if level_h(m, items, 0.) > room { SCROLLBAR_W } else { 0. };
+    let scrollbar = if level_h(m, items, 0.) > room { scrollbar_room(m) } else { 0. };
     for item in items {
         let Item::Action { label, .. } = item else { continue };
         // (what the row needs beside its label)
@@ -1568,6 +1578,16 @@ fn text_w(text: &str, px_size: Pixels, window: &Window) -> f32 {
 /// 0 without them), else the panel's top padding.
 fn top_room(m: &MenuMetrics, quick_h: f32) -> f32 {
     if quick_h > 0. { quick_h } else { m.pad_top }
+}
+
+/// Whether a level shown `h` high scrolls, its rows being `full` high.
+fn scrolls(h: f32, full: f32) -> bool {
+    full > h + 0.5
+}
+
+/// What a scrollbar takes from the width of a level's rows, beside the panel's padding.
+fn scrollbar_room(m: &MenuMetrics) -> f32 {
+    (SCROLLBAR_W - m.pad).max(0.)
 }
 
 /// A level's height: the room above its rows (`top_room`), its rows with the gaps between them
