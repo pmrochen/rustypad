@@ -59,6 +59,9 @@ jobs:
           if ($crate -ne ($v -split '-')[0]) { Write-Error "tag $v does not match the workspace version $crate"; exit 1 }
           "version=$v" | Out-File -Append $env:GITHUB_OUTPUT
           "pre=$(if ($v.Contains('-')) { 'true' } else { 'false' })" | Out-File -Append $env:GITHUB_OUTPUT
+      - name: Third-party notices
+        # what ships beside the program must name what is in it (CLAUDE.md, "Licenses and notices")
+        run: cargo run --locked -p make-notices -- --check
       - name: Build (x64)
         run: cargo build --release --locked -p rp-app
       - name: Build (ARM64)
@@ -68,9 +71,9 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory publish | Out-Null
-          Copy-Item target/release/rustypad.exe, LICENSE publish
+          Copy-Item target/release/rustypad.exe, LICENSE_MIT, LICENSE_APACHE, THIRD_PARTY_NOTICES publish
           New-Item -ItemType Directory publish-arm64 | Out-Null
-          Copy-Item target/aarch64-pc-windows-msvc/release/rustypad.exe, LICENSE publish-arm64
+          Copy-Item target/aarch64-pc-windows-msvc/release/rustypad.exe, LICENSE_MIT, LICENSE_APACHE, THIRD_PARTY_NOTICES publish-arm64
       - name: Install vpk
         run: dotnet tool install -g vpk --version ${{ env.VPK_VERSION }}
       - name: Previous release (for delta updates)
@@ -150,7 +153,7 @@ jobs:
       - name: Collect files
         run: |
           mkdir publish
-          cp target/release/rustypad LICENSE publish/
+          cp target/release/rustypad LICENSE_MIT LICENSE_APACHE THIRD_PARTY_NOTICES publish/
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
@@ -167,11 +170,11 @@ jobs:
           vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r linux-${{ matrix.arch }} -c linux-${{ matrix.name }} -p publish -e rustypad --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.png --categories "Utility;TextEditor" --releaseNotes .github/release-notes/${{ github.ref_name }}.md
           test -f Releases/rustypad-linux-${{ matrix.name }}.AppImage
       - name: Archive (tar.gz)
-        # for those who would rather not run an AppImage: the program, its icon and the licence; it adds
+        # for those who would rather not run an AppImage: the program, its icon, the licenses and notices; it adds
         # itself to the applications menu at its first start, and does not update itself
         run: |
           mkdir -p tarball/rustypad
-          cp target/release/rustypad LICENSE crates/rp-app/assets/rustypad.png crates/rp-app/assets/rustypad.svg tarball/rustypad/
+          cp target/release/rustypad LICENSE_MIT LICENSE_APACHE THIRD_PARTY_NOTICES crates/rp-app/assets/rustypad.png crates/rp-app/assets/rustypad.svg tarball/rustypad/
           tar -C tarball -czf rustypad-linux-${{ matrix.name }}.tar.gz rustypad
       - name: Packages (.deb, .rpm)
         # the binary in /usr/bin with the menu entry (printed by rp-app's desktop_entry example, in every UI

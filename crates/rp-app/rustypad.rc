@@ -18,7 +18,7 @@ BEGIN
       VALUE "ProductVersion", "0.1.0"
       VALUE "OriginalFilename", "rustypad.exe"
       VALUE "InternalName", "rustypad"
-      VALUE "LegalCopyright", "MIT License"
+      VALUE "LegalCopyright", "MIT or Apache-2.0 License"
     END
   END
   BLOCK "VarFileInfo"

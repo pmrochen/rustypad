@@ -37,7 +37,9 @@ jobs:
           name: rustypad-x64
           path: |
             target/release/rustypad.exe
-            LICENSE
+            LICENSE_MIT
+            LICENSE_APACHE
+            THIRD_PARTY_NOTICES
           if-no-files-found: error
 
   build-arm64:
@@ -56,7 +58,9 @@ jobs:
           name: rustypad-arm64
           path: |
             target/aarch64-pc-windows-msvc/release/rustypad.exe
-            LICENSE
+            LICENSE_MIT
+            LICENSE_APACHE
+            THIRD_PARTY_NOTICES
           if-no-files-found: error
 
   linux:
@@ -82,6 +86,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig1-dev libfreetype-dev libxcb1-dev pkg-config xvfb xdotool imagemagick mesa-vulkan-drivers desktop-file-utils
       - name: Test
         run: cargo test --workspace --locked
+      - name: Third-party notices
+        # THIRD_PARTY_NOTICES must match Cargo.lock (CLAUDE.md, "Licenses and notices")
+        if: matrix.arch == 'x64'
+        run: cargo run --locked -p make-notices -- --check
       - name: Release build
         run: cargo build --release --locked -p rp-app
       - name: Packages (.deb, .rpm)
@@ -97,7 +105,9 @@ jobs:
           name: rustypad-linux-${{ matrix.arch }}
           path: |
             target/release/rustypad
-            LICENSE
+            LICENSE_MIT
+            LICENSE_APACHE
+            THIRD_PARTY_NOTICES
             rustypad-linux-${{ matrix.name }}.deb
             rustypad-linux-${{ matrix.name }}.rpm
             smoke-linux-${{ matrix.arch }}.png

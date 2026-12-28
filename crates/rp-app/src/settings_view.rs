@@ -1875,8 +1875,13 @@ fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
         ("Cascadia Mono", "SIL OFL 1.1"),
         ("Bricolage Grotesque", "SIL OFL 1.1"),
         ("serde, toml, similar, csv, interprocess", "MIT / Apache-2.0"),
+        ("spellbook", "MPL-2.0"),
+        ("FreeType", "FreeType License"),
+        ("rustyfiles", "MIT"),
     ]
     .iter()
+    // only the Linux program has these two in it
+    .filter(|(name, _)| cfg!(target_os = "linux") || !matches!(*name, "spellbook" | "FreeType"))
     .enumerate()
     .map(|(i, (n, l))| (n.to_string(), Some(l.to_string()), named(n, Some(l), || words(("lib", i)))))
     .collect();

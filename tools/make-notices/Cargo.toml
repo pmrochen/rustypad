@@ -1,0 +1,15 @@
+[package]
+name = "make-notices"
+description = "Writes THIRD_PARTY_NOTICES: the licenses and copyright notices of everything rustypad ships"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+anyhow = { workspace = true }
+# the grammars' and themes' licenses are inside this crate; the version the app's tree has (Cargo.lock)
+two-face = { version = "0.4", default-features = false, features = ["syntect-fancy"] }

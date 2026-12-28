@@ -1,13 +1,13 @@
 [workspace]
 resolver = "3"
-members = ["crates/rp-core", "crates/rp-win", "crates/rp-app", "tools/make-icon"]
+members = ["crates/rp-core", "crates/rp-win", "crates/rp-app", "tools/make-icon", "tools/make-notices"]
 # patched copies of crates.io crates, used through [patch.crates-io] below; not ours to build or test
 exclude = ["vendor/velopack", "vendor/accesskit_windows", "vendor/markdown", "vendor/gpui-component"]
 
 [workspace.package]
 version = "0.8.1"
 edition = "2024"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace.dependencies]

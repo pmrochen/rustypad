@@ -52,6 +52,7 @@ Notepad and like rustyfiles**.
 | Defaults | system theme and language; the editor font is the first installed of `ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', 'Ubuntu Mono', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', Consolas, 'Courier New', monospace` (the universal list, as a reference across systems); word wrap on; line numbers on; minimap off; preview of newly opened documents off (each tab then has its own switch); Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only); large icon buttons in the context menu off (small icon-only buttons); menu bar off (since December 2026: a menu button in the title bar, in the place of the app's icon, opens a short menu of File, Edit, View and Settings); Compact menus off on Windows, on elsewhere; highlight the current line on |
 | Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; the underlines from `Check`, Autocorrect from `ComprehensiveCheck` as Notepad's (the user's `default.acl`, the dictionary's built-in fixes and the corrections Windows is sure of: "recieve" → "receive", not "teh", which has several suggestions; a capital at the start is kept); prose and document formats (plain text, Markdown, LaTeX, HTML, reStructuredText, AsciiDoc, Org…) are checked throughout but for the code and markup in them (a Markdown code block is checked as code; LaTeX's commands and math and HTML's tags are not checked, HTML's text attributes such as `alt` and `title` are), programs, scripts and data files in their comments and documentation strings (Python's and Julia's docstrings, GraphQL's descriptions, Elixir's `@doc`, Clojure's and Lisp's), string literals only with Check strings in code (`spell_check_strings`, off by default; strings of two words or more, without escapes and placeholders) (`rp_core::spell`). Linux: the system's Hunspell dictionaries through `spellbook` (pure Rust, `rp_win::spell`'s `hunspell.rs`), added words in Enchant's personal list (`~/.config/enchant/<lang>.dic`, shared with GNOME's apps), no Autocorrect (no system list of corrections; PORTING.md). macOS: NSSpellChecker (planned) |
 | Versions | below 1.0.0 until the owner decides otherwise (start: 0.1.0) |
+| License | MIT OR Apache-2.0, at the user's option (since December 2026; MIT alone up to 0.8.1). What is adapted from rustyfiles stays MIT, © Özer Güzel. The notices of all that ships are kept up to date: "Licenses and notices" |
 | Platforms | Windows x64 + ARM64; Linux x64 + ARM64 released (betas from 0.6.0-beta.1, the first stable release 0.8.0, December 2026); macOS planned, so keep code portable. What is not ported yet is hidden, not shown disabled. Details: PORTING.md |
 
 Ask the owner before any other major decision (new dependency of weight, changing a decision above,
@@ -254,11 +255,14 @@ tools/splash3d   the splash's 3-D logo, as rustyfiles' splash scene (three.js in
                  WebGL): extruded sheets with bevels, the `</>` glowing in slots. After changing the logo:
                  `cd tools/splash3d && npm install && node render.js && node render.js --banner`
                  (CHROME=path if Chrome is elsewhere), then `cargo run -p make-icon`
+tools/make-notices  writes THIRD_PARTY_NOTICES (see "Licenses and notices"): the crates' notices from Cargo.lock and
+                 their sources, the rest from its notices.toml and texts/
 scripts/         i18n_source.py, i18n_check.py, i18n_merge.py; smoke_linux.sh (CI's start-up check on Linux);
                  linux_packages.sh (the .deb and .rpm, for release.yml and CI); release_notes.py (puts
                  a tag's notes on its published GitHub release, keeping the VirusTotal links)
 .github/release-notes/  each release's notes, <tag>.md, written for it (see "Release workflow")
-packaging/       nfpm.yaml: the Linux .deb and .rpm (release.yml; the menu entry from
+LICENSE_MIT, LICENSE_APACHE, THIRD_PARTY_NOTICES  in every package, beside the program
+packaging/       copyright (the .deb's) and nfpm.yaml: the Linux .deb and .rpm (release.yml; the menu entry from
                  crates/rp-app/examples/desktop_entry.rs; PORTING.md, "How it ships")
 PORTING.md       the Linux and macOS ports
 ```
@@ -275,6 +279,7 @@ cargo test --workspace                      # unit tests (rp-core has most of th
 cargo clippy --workspace -- -D warnings     # must be clean (CI enforces it)
 cargo fmt --all                             # rustfmt.toml: max_width 140
 cargo build --profile fast -p rp-app        # optimized without LTO, for quick perf checks
+cargo run -p make-notices                   # after any change to Cargo.lock or to what ships (THIRD_PARTY_NOTICES); -- --check is CI's
 cargo run -p make-icon                      # after editing assets/rustypad-graphite*.svg (icon, wordmark, 3-D splash)
 cargo run -p make-icon -- --splash-2d       # the same, with the flat logo on the splash instead of the 3-D one
 cd tools/splash3d && npm install && node render.js && node render.js --banner   # redraw the 3-D logo (Node + Chrome), then make-icon
@@ -376,6 +381,28 @@ a separate single-instance group.
   corner goes through `workspace::notice`, which says it once from the window's own live region. In Settings a control is
   named by its card: build cards with `card!` / `card_with_notes!` / `expander!` / `sub_row!`, or
   `named(title, desc, || control)` for a control made earlier.
+
+## Licenses and notices
+
+rustypad is MIT OR Apache-2.0 (LICENSE_MIT, LICENSE_APACHE). `THIRD_PARTY_NOTICES` holds the licenses and copyright
+notices of everything else that is in the packages, and ships in all of them. **Keep it current** (the owner's
+standing rule): every change to what ships comes with its notice in the same commit.
+
+- *Dependencies*: after any change to `Cargo.lock`, run `cargo run -p make-notices` and commit the file. CI
+  (Linux x64) and the release workflow fail when it is out of date.
+- *A crate under a license not in `allowed`* (tools/make-notices/notices.toml) ends the run with an error. Ask the
+  owner before adding one; GPL, AGPL and LGPL crates must not come in. A crate that has files of others deeper
+  inside (as freetype-sys has FreeType) needs an entry under `[crates.…]`: cargo's metadata does not show it.
+- *Anything else that ships* (a font, picture, icon set, dictionary, code copied or adapted from another
+  project): a `[[part]]` in notices.toml, and in the source file's header where it is from, its license and
+  copyright. Add it to Settings › About › Third-party libraries when it is a notable one.
+- *Velopack*: after changing `VPK_VERSION`, list the crates in its new programs with `cargo run -p make-notices --
+  --velopack VERSION Update.exe rustypad.exe UpdateNix` (from the portable zip, its `rustypad.exe` the one outside
+  `current`, and from an AppImage unpacked with `--appimage-extract`; needs curl and tar). The check fails until
+  that is done. Only crates that leave their source's path in the program are found. Look at the AppImage's
+  `--appimage-help` too: it names the parts of its runtime, which are written by hand in notices.toml.
+- FreeType is compiled into the released Linux program, as Ubuntu 22.04's is older than freetype-sys asks for.
+  Its license wants a credit in the documentation: the notices have it.
 
 ## Release workflow
 
