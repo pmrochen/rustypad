@@ -1,6 +1,6 @@
 //! The app's own question dialog (a title, a message and buttons), drawn inside the window over a
 //! dim veil, as rustyfiles' dialogs are, instead of Windows' task dialog. It is rustyfiles'
-//! `prompt.rs` (its plain layout), with the same sizes, colours and keys: the main button is
+//! `prompt.rs` (MIT, Copyright (c) 2026 Özer Güzel; its plain layout), with the same sizes, colours and keys: the main button is
 //! filled with the accent (or red when it destroys something), Enter presses the button with the
 //! keyboard ring, Tab and the arrows move the ring, Escape puts the dialog away.
 //!

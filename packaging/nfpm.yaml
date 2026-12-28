@@ -15,7 +15,7 @@ priority: optional
 maintainer: Paweł Mrocheń <pmrochen@users.noreply.github.com>
 vendor: Paweł Mrocheń
 homepage: https://github.com/pmrochen/rustypad
-license: MIT
+license: MIT OR Apache-2.0
 description: |-
   A fast text editor with syntax highlighting
   A Notepad replacement written in Rust: tabs, syntax highlighting, a minimap,
@@ -39,13 +39,41 @@ contents:
     dst: /usr/share/icons/hicolor/scalable/apps/rustypad.svg
     file_info:
       mode: 0644
-  - src: LICENSE
+  # Debian looks for the license in the file "copyright", which names the others beside it
+  - src: packaging/copyright
     dst: /usr/share/doc/rustypad/copyright
     packager: deb
     file_info:
       mode: 0644
-  - src: LICENSE
-    dst: /usr/share/licenses/rustypad/LICENSE
+  - src: LICENSE_MIT
+    dst: /usr/share/doc/rustypad/LICENSE_MIT
+    packager: deb
+    file_info:
+      mode: 0644
+  - src: LICENSE_APACHE
+    dst: /usr/share/doc/rustypad/LICENSE_APACHE
+    packager: deb
+    file_info:
+      mode: 0644
+  - src: THIRD_PARTY_NOTICES
+    dst: /usr/share/doc/rustypad/THIRD_PARTY_NOTICES
+    packager: deb
+    file_info:
+      mode: 0644
+  - src: LICENSE_MIT
+    dst: /usr/share/licenses/rustypad/LICENSE_MIT
+    packager: rpm
+    type: license
+    file_info:
+      mode: 0644
+  - src: LICENSE_APACHE
+    dst: /usr/share/licenses/rustypad/LICENSE_APACHE
+    packager: rpm
+    type: license
+    file_info:
+      mode: 0644
+  - src: THIRD_PARTY_NOTICES
+    dst: /usr/share/licenses/rustypad/THIRD_PARTY_NOTICES
     packager: rpm
     type: license
     file_info:

@@ -47,13 +47,14 @@ changing platform code.
     `squashfs-tools`). vpk names the AppImage after the channel (`rustypad-linux-x86_64.AppImage`),
     which is the release name, so it is uploaded and attested as it is (up to 0.8.1-beta.2
     `linux-publish` renamed `rustypad-linux-x64.AppImage` in the release).
-  - `rustypad-linux-<x86_64|aarch64>.tar.gz`: the binary, `rustypad.png`, `rustypad.svg` and the
-    licence.
+  - `rustypad-linux-<x86_64|aarch64>.tar.gz`: the binary, `rustypad.png`, `rustypad.svg`, the
+    licenses and THIRD_PARTY_NOTICES.
   - `.deb` and `.rpm` (since 0.8.1), made by nfpm from `packaging/nfpm.yaml` through
     `scripts/linux_packages.sh` (which downloads nfpm, its version and checksums pinned there): `/usr/bin/rustypad`,
     the menu entry in `/usr/share/applications` (printed by rp-app's `desktop_entry` example: the
     same text and translations as the AppImage's own entry, without the MIME types), the icons in
-    `/usr/share/icons/hicolor` and the licence. The .deb depends on Debian's and Ubuntu's package
+    `/usr/share/icons/hicolor`, and the licenses with THIRD_PARTY_NOTICES (in `/usr/share/doc/rustypad`, the .rpm's in
+    `/usr/share/licenses/rustypad`). The .deb depends on Debian's and Ubuntu's package
     names (glibc 2.35, fontconfig, xcb, xkbcommon, Vulkan, Wayland) and recommends a Vulkan driver
     and `cups-client`; the .rpm requires the libraries themselves (`libvulkan.so.1()(64bit)` …), so
     one file suits Fedora, openSUSE and the others. No install scripts: the distributions' triggers

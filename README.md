@@ -189,7 +189,22 @@ See [CLAUDE.md](CLAUDE.md) for the layout of the code and the workflow.
 
 ## License
 
-MIT. Built with [GPUI](https://www.gpui.rs) and [gpui-kit](https://gpui-kit.com),
+rustypad is licensed under either of
+
+- the Apache License, Version 2.0 ([LICENSE_APACHE](LICENSE_APACHE) or <http://www.apache.org/licenses/LICENSE-2.0>)
+- the MIT license ([LICENSE_MIT](LICENSE_MIT) or <http://opensource.org/licenses/MIT>)
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in rustypad by
+you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or
+conditions.
+
+The parts adapted from [rustyfiles](https://github.com/gelenmedya/rustyfiles) (the tray icon, the question dialog
+and the splash's 3-D scene) are © Özer Güzel and stay under the MIT license alone. The licenses and notices of
+everything else that ships with rustypad are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES), which is in every
+download too.
+
+Built with [GPUI](https://www.gpui.rs) and [gpui-kit](https://gpui-kit.com),
 [syntect](https://github.com/trishume/syntect), [Velopack](https://velopack.io),
 [windows-rs](https://github.com/microsoft/windows-rs) and [Lucide](https://lucide.dev) icons.
-The tray icon code is adapted from rustyfiles (MIT).

@@ -2,7 +2,7 @@
   "name": "rustypad-splash3d",
   "private": true,
   "description": "Renders the installer splash's 3-D logo (see render.js)",
-  "license": "MIT",
+  "license": "MIT OR Apache-2.0",
   "scripts": {
     "render": "node render.js"
   },

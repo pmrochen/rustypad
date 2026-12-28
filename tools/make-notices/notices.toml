@@ -1,0 +1,145 @@
+# What make-notices cannot read from the crates themselves. Texts are the files in texts/ (without .txt).
+
+# The licenses a crate may have, the preferred ones first. Another one ends the run with an error: ask
+# the owner before adding it. GPL, AGPL and LGPL crates must not be added; MPL-2.0's source must stay
+# available (unchanged crates are on crates.io).
+allowed = [
+  "MIT", "Apache-2.0", "MIT-0", "0BSD", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "BSL-1.0", "Unlicense", "CC0-1.0",
+  "Unicode-3.0", "CDLA-Permissive-2.0", "Apache-2.0 WITH LLVM-exception", "MPL-2.0",
+]
+
+[[part]]
+name = "rustyfiles"
+license = "MIT"
+url = "https://github.com/gelenmedya/rustyfiles"
+about = """
+Parts of rustypad are adapted from rustyfiles, among them the tray icon (crates/rp-win/src/tray.rs), the
+question dialog (crates/rp-app/src/prompt.rs) and the scene of the splash's logo (tools/splash3d/scene.html).
+They stay under the MIT License alone."""
+copyright = ["Copyright (c) 2026 Özer Güzel (gelenmedya)"]
+texts = ["MIT"]
+
+[[part]]
+name = "FreeType (Linux)"
+license = "FreeType License"
+url = "https://freetype.org"
+about = """
+Portions of this software are copyright (c) The FreeType Project (www.freetype.org). All rights reserved.
+Built into the Linux program through the crate freetype-sys; its license is with that crate's in 2."""
+
+[[part]]
+name = "Bricolage Grotesque, Cascadia Mono"
+license = "SIL Open Font License 1.1"
+url = "https://github.com/ateliertriay/bricolage, https://github.com/microsoft/cascadia-code"
+about = "The letters of the wordmark and of the installer's picture are drawn from these fonts. The fonts are not in the packages."
+texts = ["../../make-icon/fonts/OFL"]
+
+[[part]]
+name = "The Rust standard library"
+license = "MIT OR Apache-2.0, used under MIT"
+url = "https://github.com/rust-lang/rust"
+about = "Built into the program. The crates it uses are among those in 2."
+copyright = ["Copyright (c) The Rust Project Developers (see https://thanks.rust-lang.org)"]
+texts = ["MIT"]
+
+[[part]]
+name = "Velopack"
+license = "MIT"
+url = "https://github.com/velopack/velopack"
+about = """
+The installer and Update.exe on Windows and UpdateNix in the AppImage; the crates in them are in 4. The crate
+velopack in rustypad itself is in 2."""
+copyright = ["Copyright © 2021 Caelan Sayler", "Copyright © 2024 Velopack Ltd."]
+texts = ["MIT"]
+
+# The program at the start of an AppImage, which vpk puts there. Its own --help names these parts.
+[[part]]
+name = "AppImage type 2 runtime (AppImage only)"
+license = "MIT"
+url = "https://github.com/AppImage/type2-runtime"
+about = """
+The program that opens the AppImage, a separate one from rustypad. The five parts below are built into it. How to
+get and build the source of all of them is at the address above."""
+copyright = ["Copyright (c) 2004-23 probonopd"]
+texts = ["MIT"]
+
+[[part]]
+name = "libfuse (in the AppImage runtime only)"
+license = "GNU Library General Public License 2"
+url = "https://github.com/libfuse/libfuse"
+about = "Not used by rustypad itself."
+texts = ["LGPL-2.0"]
+
+[[part]]
+name = "squashfuse (in the AppImage runtime only)"
+license = "BSD-2-Clause"
+url = "https://github.com/vasi/squashfuse"
+about = "squashfs_fs.h is under the same license with its author's permission."
+copyright = [
+  "Copyright (c) 2012 Dave Vasilevsky <dave@vasilevsky.ca>",
+  "Phillip Lougher <phillip@squashfs.org.uk>",
+]
+texts = ["BSD-2-Clause"]
+
+[[part]]
+name = "musl (in the AppImage runtime only)"
+license = "MIT, parts under BSD-2-Clause and similar licenses"
+url = "https://git.musl-libc.org/cgit/musl/tree/COPYRIGHT"
+about = "The address above holds the whole notice."
+copyright = [
+  "Copyright © 2005-2020 Rich Felker, et al.",
+  "Copyright © 2001-2008 Ville Laurikari (regular expressions, BSD-2-Clause)",
+  "Copyright © 1993,2004 Sun Microsystems, © 2008 Stephen L. Moshier, © 2017-2018 Arm Limited and others (mathematics)",
+  "Copyright © 1999-2019 Arm Limited (memcpy and memset on ARM64), © 2008 The Android Open Source Project (memcpy on ARM)",
+  "Copyright © 1994 David Burren (crypt, BSD), © 2011 Lynn Ochs (sorting, MIT)",
+]
+texts = ["MIT", "BSD-2-Clause"]
+
+[[part]]
+name = "Zstandard (in the AppImage runtime only)"
+license = "BSD-3-Clause OR GPL-2.0-only, used under BSD-3-Clause"
+url = "https://github.com/facebook/zstd"
+about = "The Zstandard compression library."
+copyright = ["Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved."]
+texts = ["BSD-3-Clause"]
+
+[[part]]
+name = "zlib (in the AppImage runtime, and inside FreeType)"
+license = "Zlib"
+url = "https://zlib.net"
+about = "The zlib compression library."
+copyright = ["Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler"]
+texts = ["Zlib"]
+
+# Files deeper in a crate, and what has to be said of it.
+
+[crates.freetype-sys]
+note = "The crate builds FreeType in (see 1.), used under the FreeType License (FTL)."
+files = ["freetype2/docs/FTL.TXT", "freetype2/src/bdf/README", "freetype2/src/pcf/README"]
+
+[crates.regex-syntax]
+files = ["src/unicode_tables/LICENSE-UNICODE"]
+
+[crates.ring]
+files = ["third_party/fiat/LICENSE", "src/polyfill/once_cell/LICENSE-MIT"]
+
+[crates.tracing-core]
+files = ["src/spin/LICENSE"]
+
+[crates.subsetter]
+until = "# Fonts"
+
+[crates.wayland-protocols]
+files = ["protocols/COPYING"]
+
+[crates.wayland-protocols-plasma]
+note = """
+Its code for KWin's blur protocol is generated from blur.xml of KDE's plasma-wayland-protocols, Copyright 2015
+Martin Gräßlin and Marco Martin, LGPL-2.1-or-later; the file is in the crate's source."""
+files = ["plasma-wayland-protocols/LICENSES/LGPL-2.1-or-later.txt"]
+
+[crates.spellbook]
+note = "MPL-2.0: the source, unchanged, is at https://crates.io/crates/spellbook."
+
+[crates.option-ext]
+note = "MPL-2.0: the source, unchanged, is at https://crates.io/crates/option-ext."
