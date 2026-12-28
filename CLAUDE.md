@@ -522,6 +522,12 @@ release build and a start-up check (PORTING.md).
   its fix is released upstream; its `VENDORED.md` says what changed and when to drop it. Changes are
   marked with `rustypad` comments. When a copy can go, delete its folder and its `[patch.crates-io]`
   line. Cargo warns that a patch is unused once the dependency moves to another version.
+  - *Updating the other dependencies*: a plain `cargo update` also moves gpui-kit past the vendored
+    gpui-component (1.2.0 is out since 28 December 2026; the copy then goes unused, with only that warning)
+    and ureq to 3.6, whose TLS comes from aws-lc-rs instead of ring: a new C build with CMake. Both are
+    held in `Cargo.lock` for now (gpui-kit, gpui-base and gpui-component 1.1.0, ureq 3.5.2): put them back
+    with `cargo update <crate> --precise <version>`, or name the crates to update. gpui-kit 1.2 comes
+    after the next release.
   - `vendor/velopack` (1.2.161, the same copy as rustyfiles'): update checks trust the Windows
     certificate store (ureq's platform verifier), so they work behind proxies and company networks
     that add their own root certificate (rustyfiles issue 121). A delta's download progress is
