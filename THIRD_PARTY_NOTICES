@@ -3,7 +3,7 @@ THIRD-PARTY NOTICES
 rustypad itself is licensed under the MIT License or the Apache License 2.0, at your option
 (LICENSE_MIT, LICENSE_APACHE). It contains the work of others, listed here with their licenses and
 copyright notices. One file serves every package: some of what it lists is only in the Windows or only
-in the Linux ones, or only helped to build the program.
+in the Linux ones.
 
 1. Parts that are not Rust crates
 2. Rust crates
