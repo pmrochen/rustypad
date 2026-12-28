@@ -64,6 +64,7 @@ removing a feature, changing file formats).
 crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings, sessions and
                  recovery store, the order of overlapping saves (latest.rs), Auto Save rules, command/keymap table, language detection,
                  line operations, find/replace (regex, whole word), change-marker diff, CLI parsing, word count,
+                 math expressions (calc.rs, on exmex),
                  spelling helpers (prose ranges: each language's comments, docstrings and strings in spell/code.rs, Markdown's, LaTeX's and HTML's prose in spell/md.rs, tex.rs and html.rs; words to skip), print layout (pages in mm, shared
                  by the preview and the printer: wrapping, header/footer, pages per sheet, ranges; in
                  print/rich.rs a printed preview: Markdown blocks, a CSV table, a JSON tree, given as `Doc`),
@@ -168,6 +169,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       of submenus), shared by the editor's right-click menu and the status bar's spelling part
                       (at its far right: the dictionary's tag, "en-US", with the red wavy underline of misspelled
                       words while spell checking is on; shown once the dictionaries are read in the background, `loaded_languages`)
+  src/calc.rs         math expressions in the editor: Enter on a line with `=`, the result over a
+                      selection, the command `EvaluateExpression` (Alt+=). "Math expressions", below
   src/menu_metrics.rs the menus' and the menu bar's sizes in one place: `LARGE` (rustyfiles' sizes) and
                       `COMPACT` (Appearance › Compact menus, `compact_menus`: bar 32 whatever Compact tab strip,
                       toolbar buttons 28 × 26, rows 26 with padding 8, separators 6 + 1 + 6, panel padding 6,
@@ -803,6 +806,19 @@ release build and a start-up check (PORTING.md).
   - Checked on Windows 11 x64 (24 December 2026, Windows PowerShell 5.1 and cmd): output, exit codes,
     redirection, a console of its own, Polish file names, wildcards, the pages' look with emoji, the links and
     outline in the PDF. Not checked: PowerShell 7, ARM64.
+- **Math expressions** (prototype, December 2026; the owner tests it before it is merged): `rp_core::calc`
+  on the crate exmex (its only dependencies, regex and smallvec, were in the tree; +0.15 MB in a `fast` build).
+  - *Never give exmex a text that is not known to be an expression*: its parser can panic (`2+{`), which ends the
+    app. `normalize` reads the text itself and writes exmex a plain one: functions of several arguments as nested
+    operators, a space after each number, nothing implied. A new spelling or function goes there (`function`) and,
+    when it is a new calculation, into `Operators`. `no_text_makes_it_panic` tries random texts.
+  - *Rules*: Excel's (`-2^2` is 4, `2^3^2` is 64, `log` is decimal, `%` after a number, the remainder with the
+    divisor's sign). `atan2(y; x)` is the programming languages', not Excel's order.
+  - *Not guessed*: `1,500` (1.5 or 1500) is an error, unless another number of the expression tells.
+  - *Offered over a selection* only when something is calculated, and not for what looks like a date, a post code
+    or a telephone number (`Outcome::worth_offering`).
+  - *Still to do*: a switch in Settings for Enter on a line with `=` (the owner's wish), perhaps one for the result
+    over a selection. Not checked: Windows, screen readers, right-to-left text.
 - **Postponed until after 1.0.0** (the owner's decision, 25 December 2026). Do not start on either
   before 1.0.0 is out, and ask the owner before starting then:
   - **Autocorrect on Linux.** Nothing technical is in the way: noticing a finished word and replacing

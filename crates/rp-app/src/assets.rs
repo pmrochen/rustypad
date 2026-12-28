@@ -61,6 +61,7 @@ gpui_kit::assets::icon_assets!(
         ArrowDown,
         ArrowUp,
         CaseSensitive,
+        Calculator,
         Regex,
         ReplaceAll,
         WholeWord,

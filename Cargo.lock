@@ -1684,6 +1684,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "exmex"
+version = "0.22.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c5a3475eccf4999175bae05bf9dfe35fd84a7edb10bc152e3624c7540d1603d5"
+dependencies = [
+ "regex",
+ "smallvec",
+]
+
+[[package]]
 name = "exr"
 version = "1.74.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6068,6 +6078,7 @@ dependencies = [
  "chardetng",
  "dirs 6.0.0",
  "encoding_rs",
+ "exmex",
  "log",
  "markdown",
  "regex",

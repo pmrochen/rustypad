@@ -23,6 +23,7 @@ gpui_kit::actions!(
         CopyFilePath,
         Quit,
         InsertTimeDate,
+        EvaluateExpression,
         DuplicateLine,
         DeleteLine,
         MoveLineUp,

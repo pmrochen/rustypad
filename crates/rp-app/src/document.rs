@@ -117,6 +117,8 @@ pub struct Document {
     old_scroll: Option<f64>,
     /// What the preview shows (the Markdown view, the parsed table or JSON), while it shows (`crate::preview`).
     pub preview: Option<crate::preview::Preview>,
+    /// The result of the selected expression, shown over it (`crate::calc`).
+    pub offer: crate::calc::Offer,
     backup_written: u64,
     _subs: Vec<Subscription>,
 }
@@ -199,6 +201,7 @@ impl Document {
                 }
                 this.recount_selection(cx);
                 this.mark_inactive_selection(window, cx);
+                crate::calc::look_at_selection(this, cx);
             }),
             cx.observe_window_activation(window, |this: &mut Self, window, cx| this.mark_inactive_selection(window, cx)),
             // (the theme can change while the window is inactive)
@@ -243,6 +246,7 @@ impl Document {
             settling_top: false,
             old_scroll: None,
             preview: None,
+            offer: Default::default(),
             backup_written: 0,
             _subs: subs,
         }

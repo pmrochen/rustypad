@@ -1805,6 +1805,11 @@ impl Render for Workspace {
                 let now = chrono::Local::now();
                 this.insert_text(now.format("%H:%M %x").to_string(), window, cx);
             }))
+            .on_action(cx.listener(|this, _: &EvaluateExpression, window, cx| {
+                if let Some(d) = this.active_doc().cloned() {
+                    crate::calc::evaluate(&d, window, cx);
+                }
+            }))
             .on_action(
                 cx.listener(|this, _: &DuplicateLine, window, cx| {
                     this.line_op(window, cx, |t, s, _| Some(text_ops::duplicate_lines(t, s)))
