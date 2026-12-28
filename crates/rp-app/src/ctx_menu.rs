@@ -1357,7 +1357,7 @@ fn popup_look(cx: &App) -> (WindowBackgroundAppearance, rp_win::popup::Backdrop,
 /// open now, the levels' places). Run outside the menu's updates: a new window draws at once and
 /// reads the menu.
 fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
-    let (want, display, dark, frame) = {
+    let (want, display, dark, frame, corners) = {
         let m = me.read(cx);
         if m.closed || !m.popup {
             return;
@@ -1371,7 +1371,7 @@ fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
                 (lv, m.open[..lv].to_vec(), Bounds::new(origin, size(px(m.w(lv)), px(h))))
             })
             .collect();
-        (want, m.display, m.dark, m.frame)
+        (want, m.display, m.dark, m.frame, rp_win::popup::Corners::for_radius(m.m.panel_radius))
     };
     let gone = me.update(cx, |m, _| m.popups.keep(&want));
     for h in gone {
@@ -1399,7 +1399,7 @@ fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
             ..Default::default()
         };
         let made = cx.open_window(options, move |window, cx| {
-            native_popup(window, backdrop, dark, frame);
+            native_popup(window, backdrop, dark, frame, corners);
             let view = cx.new(|cx| {
                 let observe = menu.upgrade().map(|m| cx.observe(&m, |_, _, cx| cx.notify()));
                 MenuLevel { menu: menu.clone(), lv, material, _observe: observe }
@@ -1428,13 +1428,13 @@ fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
     }
 }
 
-/// The popup's native window: no activation on click, rounded corners, the frame in `frame`'s
-/// colour or else the system's, the material (Windows).
-fn native_popup(window: &Window, backdrop: rp_win::popup::Backdrop, dark: bool, frame: Option<Hsla>) {
+/// The popup's native window: no activation on click, the corners nearest to the menus' radius,
+/// the frame in `frame`'s colour or else the system's, the material (Windows).
+fn native_popup(window: &Window, backdrop: rp_win::popup::Backdrop, dark: bool, frame: Option<Hsla>, corners: rp_win::popup::Corners) {
     if let Some(hwnd) = crate::theme::native_hwnd(window) {
         let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
         let frame = frame.map(|f| f.to_rgb()).map(|c| [byte(c.r), byte(c.g), byte(c.b)]);
-        rp_win::popup::prepare(hwnd, backdrop, dark, frame);
+        rp_win::popup::prepare(hwnd, backdrop, dark, frame, corners);
     }
 }
 

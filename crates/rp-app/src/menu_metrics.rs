@@ -31,6 +31,8 @@ pub struct MenuMetrics {
     /// Between the panel's top edge and its first row, in a menu without buttons on top (the menu
     /// bar's menus, the status bar's lists, submenus).
     pub pad_top: f32,
+    /// The panel's corners. Drawn as they are in the window (Linux); a popup level on Windows gets
+    /// the nearest Windows has: under 2 square, under 6 small (about 4 px), else normal (about 8 px).
     pub panel_radius: f32,
 
     // ------------------------------------------------------------ a row

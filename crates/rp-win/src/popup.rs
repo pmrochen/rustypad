@@ -5,7 +5,9 @@
 //!   for every window; for a menu that would take the focus (and the active look, Mica) from the
 //!   window the menu belongs to, which keeps the keyboard. A window subclass answers
 //!   `MA_NOACTIVATE` instead; everything else goes on to GPUI.
-//! - Windows 11's small rounded corners and its thin frame, as its own menus have. GPUI (0.3.0)
+//! - Windows 11's rounded corners and its thin frame, as its own menus have. Windows offers three
+//!   corners only, square, small (about 4 px at 100 %) and normal (about 8 px, as its windows'),
+//!   so the menu's radius picks the nearest (`Corners::for_radius`). GPUI (0.3.0)
 //!   hides the frame of every popup (`DWMWA_BORDER_COLOR` = none), and without it the corners
 //!   could not be seen either: the menu's colour is close to the editor's under it. The frame is
 //!   drawn by Windows along its rounded corners: the system's own (a darker see-through grey that
@@ -26,16 +28,39 @@ pub enum Backdrop {
     Acrylic,
 }
 
+/// The corners Windows 11 can give a window (Windows 10 keeps them square).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Corners {
+    Square,
+    /// About 4 px at 100 %, Windows' own menus' and tooltips'.
+    Small,
+    /// About 8 px at 100 %, Windows' windows'.
+    Round,
+}
+
+impl Corners {
+    /// The corners nearest to a radius in pixels: under 2 square, under 6 small, else normal.
+    pub fn for_radius(radius: f32) -> Corners {
+        if radius < 2. {
+            Corners::Square
+        } else if radius < 6. {
+            Corners::Small
+        } else {
+            Corners::Round
+        }
+    }
+}
+
 /// Sets up a menu's popup window (`hwnd`: its Win32 handle), its frame in the colour `frame`
 /// (red, green, blue), or the system's.
-pub fn prepare(hwnd: isize, backdrop: Backdrop, dark: bool, frame: Option<[u8; 3]>) {
+pub fn prepare(hwnd: isize, backdrop: Backdrop, dark: bool, frame: Option<[u8; 3]>, corners: Corners) {
     #[cfg(windows)]
     unsafe {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::Graphics::Dwm::{
             DWMSBT_MAINWINDOW, DWMSBT_TABBEDWINDOW, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT,
-            DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUNDSMALL,
-            DwmSetWindowAttribute,
+            DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
+            DWMWCP_ROUNDSMALL, DwmSetWindowAttribute,
         };
         use windows::Win32::UI::Shell::SetWindowSubclass;
         let hwnd = HWND(hwnd as *mut core::ffi::c_void);
@@ -44,7 +69,12 @@ pub fn prepare(hwnd: isize, backdrop: Backdrop, dark: bool, frame: Option<[u8; 3
             let _ = DwmSetWindowAttribute(hwnd, attr, &value as *const i32 as *const _, std::mem::size_of::<i32>() as u32);
         };
         // (ignored where Windows does not know it: Windows 10 keeps square corners)
-        set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUNDSMALL.0);
+        let corners = match corners {
+            Corners::Square => DWMWCP_DONOTROUND,
+            Corners::Small => DWMWCP_ROUNDSMALL,
+            Corners::Round => DWMWCP_ROUND,
+        };
+        set(DWMWA_WINDOW_CORNER_PREFERENCE, corners.0);
         // the frame, which GPUI turned off (a COLORREF, 0x00BBGGRR; Windows 10 has none and ignores it)
         let colour = match frame {
             Some([r, g, b]) => i32::from(r) | i32::from(g) << 8 | i32::from(b) << 16,
@@ -61,7 +91,7 @@ pub fn prepare(hwnd: isize, backdrop: Backdrop, dark: bool, frame: Option<[u8; 3
         set(DWMWA_SYSTEMBACKDROP_TYPE, kind.0);
     }
     #[cfg(not(windows))]
-    let _ = (hwnd, backdrop, dark, frame);
+    let _ = (hwnd, backdrop, dark, frame, corners);
 }
 
 #[cfg(windows)]
@@ -82,5 +112,20 @@ mod imp {
             }
             _ => unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Corners;
+
+    #[test]
+    fn a_radius_picks_the_nearest_corners_windows_has() {
+        assert_eq!(Corners::for_radius(0.), Corners::Square);
+        assert_eq!(Corners::for_radius(1.5), Corners::Square);
+        assert_eq!(Corners::for_radius(2.), Corners::Small);
+        assert_eq!(Corners::for_radius(4.), Corners::Small);
+        assert_eq!(Corners::for_radius(6.), Corners::Round);
+        assert_eq!(Corners::for_radius(8.), Corners::Round);
     }
 }

@@ -433,7 +433,9 @@ release build and a start-up check (PORTING.md).
   way counts as present (`Popups::opening`), and one that arrives after its menu closed or moved on is
   removed at once; closing the menu cancels those still on their way. `rp_win::popup`
   subclasses each to answer `WM_MOUSEACTIVATE` with `MA_NOACTIVATE` (GPUI answers `MA_ACTIVATE`, which
-  would take the focus and the active look from the main window), sets small rounded corners, the
+  would take the focus and the active look from the main window), sets rounded corners (Windows has
+  three: `menu_metrics`' `panel_radius` under 2 gives square ones, under 6 small, about 4 px, else
+  normal, about 8 px; `rp_win::popup::Corners::for_radius`), the
   thin frame Windows draws along them (gpui 0.3.0 hides it on every popup, `DWMWA_BORDER_COLOR` = none;
   without it the corners did not show either, December 2026). Its look is `ctx_menu::DIVIDER_FRAME`:
   `false` (the default, the owner's choice of 24 December 2026) the system's own colour, a darker
