@@ -123,8 +123,6 @@ const DIVIDER_FRAME: bool = false;
 const MENU_MAX_W: f32 = 600.;
 /// The widest a list of paths gets (`Fit::Paths`): about 65 letters.
 const PATHS_MAX_W: f32 = 500.;
-/// Between the halves of an `Item::Pair`.
-const PAIR_GAP: f32 = 2.;
 /// The width of a level's scrollbar, along the panel's edge (gpui-base's: 4 + 8 + 4). Part of it is
 /// in the panel's padding; `scrollbar_room` is what the rows leave free for the rest.
 const SCROLLBAR_W: f32 = 16.;
@@ -928,7 +926,7 @@ impl ContextMenu {
         p: &Palette,
     ) -> AnyElement {
         let (hover, pressed, m) = (p.hover, p.pressed, self.m);
-        let mut row = crate::i18n::row().h(px(m.row_h)).flex_shrink_0().gap(px(PAIR_GAP));
+        let mut row = crate::i18n::row().h(px(m.row_h)).flex_shrink_0().gap(px(m.pair_gap));
         for (h, item) in pair.iter().enumerate() {
             let Item::Action { label, icon, enabled, hint, .. } = item else { continue };
             let enabled = *enabled;
@@ -1128,11 +1126,11 @@ impl ContextMenu {
                 Item::Pair(pair) => {
                     // two items, each where its half is drawn
                     let rtl = crate::i18n::rtl();
-                    let w = (self.w(lv) - 2. * m.pad - scrollbar - PAIR_GAP) / 2.;
+                    let w = (self.w(lv) - 2. * m.pad - scrollbar - m.pair_gap) / 2.;
                     for (h, half) in pair.iter().enumerate() {
                         let Item::Action { label, enabled, hint, .. } = half else { continue };
                         pos += 1;
-                        let x = if (h == 1) != rtl { left + w + PAIR_GAP } else { left };
+                        let x = if (h == 1) != rtl { left + w + m.pair_gap } else { left };
                         let node = div()
                             .id(("cm-a11y-pair", ix * 2 + h))
                             .absolute()
@@ -1632,7 +1630,7 @@ fn pair_fits(item: &Item, m: &MenuMetrics, menu_w: f32, window: &Window) -> bool
     let Item::Action { label, hint, .. } = item else { return false };
     let measure = |text: &str, size: f32| text_w(text, px(size), window);
     // (as `render_pair` draws a half: the padding each side, the icon, the gaps between the parts)
-    let half = (menu_w - 2. * m.pad - PAIR_GAP) / 2.;
+    let half = (menu_w - 2. * m.pad - m.pair_gap) / 2.;
     let hint_w = hint.as_ref().map_or(0., |h| m.row_gap + measure(h, m.hint_text));
     let room = half - 2. * m.row_pad_x - m.row_icon - m.row_gap - hint_w;
     // (a pixel to spare against rounding)
@@ -1920,7 +1918,8 @@ mod spacing_tests {
     use super::{Fit, Item, gap_before, level_h, row_top};
     use crate::menu_metrics::MenuMetrics;
 
-    const LARGE: MenuMetrics = MenuMetrics::LARGE;
+    // (the rows touching, whatever the sizes' own gap is)
+    const LARGE: MenuMetrics = MenuMetrics { row_spacing: 0., ..MenuMetrics::LARGE };
 
     fn row() -> Item {
         Item::Sub { label: "a".into(), icon: None, enabled: true, items: Vec::new(), fit: Fit::Text }
@@ -1935,7 +1934,7 @@ mod spacing_tests {
         assert_eq!(level_h(&m, &items, 0.), level_h(&LARGE, &items, 0.) + 10.);
         assert_eq!(row_top(&m, &items, 1, 0.), m.pad_top + m.row_h + 5.);
         assert_eq!(row_top(&m, &items, 6, 0.), row_top(&LARGE, &items, 6, 0.) + 10.);
-        // none by default: the menus look as before
+        // none: the rows touch
         assert!((0..items.len()).all(|ix| gap_before(&LARGE, &items, ix) == 0.));
     }
 }

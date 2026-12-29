@@ -40,6 +40,8 @@ pub struct MenuMetrics {
     /// The gap between two rows, each with its own highlight (none: the rows touch). Not next to a
     /// separator or a heading, which have room of their own.
     pub row_spacing: f32,
+    /// Between the halves of a row with two items side by side (Undo and Redo).
+    pub pair_gap: f32,
     /// From the row's edge to its icon, and from its shortcut or arrow to the other edge.
     pub row_pad_x: f32,
     /// Between the parts of a row: the icon, the label, the shortcut, the submenu's arrow.
@@ -96,6 +98,7 @@ impl MenuMetrics {
 
         row_h: 28.,
         row_spacing: 4.,
+        pair_gap: 5.,
         row_pad_x: 12.,
         row_gap: 12.,
         row_radius: 4.,
@@ -134,6 +137,7 @@ impl MenuMetrics {
 
         row_h: 26.,
         row_spacing: 2.,
+        pair_gap: 4.,
         row_pad_x: 8.,
         row_gap: 8.,
         row_radius: 4.,
@@ -208,7 +212,7 @@ mod tests {
             assert!(m.heading_h <= m.row_h);
             assert!(m.row_icon + 2. * m.row_pad_x < m.menu_w);
         }
-        assert_eq!(c.sep_h(), 13.);
-        assert_eq!(l.sep_h(), 9.);
+        assert_eq!(c.sep_h(), 9.);
+        assert_eq!(l.sep_h(), 13.);
     }
 }
