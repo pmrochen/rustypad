@@ -170,7 +170,7 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       words while spell checking is on; shown once the dictionaries are read in the background, `loaded_languages`)
   src/menu_metrics.rs the menus' and the menu bar's sizes in one place: `LARGE` (rustyfiles' sizes) and
                       `COMPACT` (Appearance › Compact menus, `compact_menus`: bar 32 whatever Compact tab strip,
-                      toolbar buttons 28 × 26, rows 26 with padding 8 (`row_spacing`, the gap between two rows, 0 in both), separators 6 + 1 + 6, panel padding 6,
+                      toolbar buttons 28 × 26, rows 26 with padding 8 (`row_spacing`, the gap between two rows: 4 large, 2 compact; `pair_gap`, between Undo and Redo side by side: 5 large, 4 compact), separators 6 + 1 + 6, panel padding 6,
                       Obsidian's look), and `NAMED_BUTTONS` (the right-click menu's large buttons with names).
                       Change a size there, not in the drawing code. The buttons on top of the right-click
                       menu have their own gaps above and below (`quick_top`, `quick_bottom`); the other
