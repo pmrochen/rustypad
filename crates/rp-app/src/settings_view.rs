@@ -7,6 +7,7 @@
 use std::collections::HashSet;
 
 use gpui_kit::assets::IconName as L;
+use gpui_kit::base::LogicalStyledExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -843,6 +844,8 @@ fn own_color_dialog(current: String, window: &mut Window, cx: &mut App) {
         let input2 = input.clone();
         dialog
             .title(t!("Accent color"))
+            .bg(Palette::for_window(window, cx).card_bg)
+            .text_start(cx)
             .w(px(380.))
             .child(
                 v_flex()
