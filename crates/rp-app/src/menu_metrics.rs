@@ -1,9 +1,8 @@
-//! The sizes of the menus and the menu bar, in two sets: `LARGE`, rustyfiles' (its fluent_menu.rs
-//! and liquid.rs, the regular size), and `COMPACT`, close to Obsidian's menus, for the setting
-//! Appearance › Compact menus. Every size the menu bar, its toolbar buttons, the menus' rows and
-//! panels (main menus, the editor's right-click menu, the status bar's lists, the tab's menu) are
-//! drawn with is here, side by side, so that one look can be adjusted without touching the code
-//! that draws it. All values are pixels at 100 % scale.
+//! The sizes of the menus and the menu bar, in two sets: `LARGE`, Windows 11 modern menus, and
+//! `COMPACT`, for the setting Appearance › Compact menus. Every size the menu bar, its toolbar
+//! buttons, the menus' rows and panels (main menus, the editor's right-click menu, the status
+//! bar's lists, the tab's menu) are drawn with is here, side by side, so that one look can be
+//! adjusted without touching the code that draws it. All values are pixels at 100 % scale.
 
 use gpui_kit::App;
 
@@ -81,7 +80,7 @@ pub struct MenuMetrics {
 }
 
 impl MenuMetrics {
-    /// rustyfiles' menus: the default on Windows.
+    /// Windows 11 menus: the default on Windows.
     pub const LARGE: Self = Self {
         bar_h: 44.,
         bar_h_compact_window: 38.,
@@ -91,12 +90,12 @@ impl MenuMetrics {
         tool_divider_h: 20.,
 
         menu_w: 300.,
-        pad: 4.,
-        pad_top: 5.,
+        pad: 5.,
+        pad_top: 6.,
         panel_radius: 8.,
 
-        row_h: 32.,
-        row_spacing: 0.,
+        row_h: 28.,
+        row_spacing: 4.,
         row_pad_x: 12.,
         row_gap: 12.,
         row_radius: 4.,
@@ -105,21 +104,20 @@ impl MenuMetrics {
         label_text: 14.,
         hint_text: 12.,
 
-        sep_space: 4.,
+        sep_space: 6.,
         heading_h: 26.,
-        heading_pt: 4.,
+        heading_pt: 2.,
 
-        quick_top: 9.,
-        quick_bottom: 8.,
+        quick_top: 8.,
+        quick_bottom: 7.,
         quick_button_w: 36.,
         quick_button_h: 32.,
         quick_icon: 16.,
         quick_gap: 4.,
-        quick_inset: 4.,
+        quick_inset: 2.,
     };
 
-    /// Compact menus (close to Obsidian's: 25 px rows, 8 px padding and gaps, 6 px around the
-    /// rows and the separators' lines, radius 4 and 8): the default elsewhere than Windows.
+    /// Compact menus: the default elsewhere than Windows.
     pub const COMPACT: Self = Self {
         // (the same whether the window is compact or not)
         bar_h: 32.,
@@ -130,12 +128,12 @@ impl MenuMetrics {
         tool_divider_h: 16.,
 
         menu_w: 300.,
-        pad: 6.,
-        pad_top: 7.,
-        panel_radius: 8.,
+        pad: 4.,
+        pad_top: 5.,
+        panel_radius: 4.,
 
         row_h: 26.,
-        row_spacing: 0.,
+        row_spacing: 2.,
         row_pad_x: 8.,
         row_gap: 8.,
         row_radius: 4.,
@@ -144,18 +142,18 @@ impl MenuMetrics {
         label_text: 14.,
         hint_text: 12.,
 
-        sep_space: 6.,
-        heading_h: 22.,
-        heading_pt: 4.,
+        sep_space: 4.,
+        heading_h: 24.,
+        heading_pt: 2.,
 
         // (the toolbar's buttons)
-        quick_top: 9.,
+        quick_top: 7.,
         quick_bottom: 6.,
         quick_button_w: 28.,
         quick_button_h: 26.,
         quick_icon: 16.,
         quick_gap: 4.,
-        quick_inset: 0.,
+        quick_inset: 2.,
     };
 
     /// The sizes the setting asks for now.
@@ -191,7 +189,7 @@ pub struct NamedButtons {
     pub gap: f32,
 }
 
-pub const NAMED_BUTTONS: NamedButtons = NamedButtons { top: 6.5, bottom: 5.5, button_h: 54., gap: 2. };
+pub const NAMED_BUTTONS: NamedButtons = NamedButtons { top: 6., bottom: 5., button_h: 54., gap: 5. };
 
 #[cfg(test)]
 mod tests {
