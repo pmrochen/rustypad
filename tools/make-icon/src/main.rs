@@ -14,17 +14,18 @@
 //!   page on a light theme). The About page shows them. The logo in them has those colours;
 //! * `splash.png`, the Velopack installer's splash: the logo and the name placed as on
 //!   rustyfiles' splash (520 × 300, the name in one colour and in Bold), drawn still, on a dark
-//!   background of rustypad's own Rust code in Cascadia Mono with letters sparkling. The logo is the 3-D render in `splash/` (made by tools/splash3d
-//!   as rustyfiles' splash scene: depth, bevels, the `</>` glowing in its slots), or with
+//!   background of rustypad's own Rust code in Cascadia Mono with letters sparkling. In the logo's
+//!   place is the 3-D scene in `splash/` (made by tools/splash3d: the notepad as sheets of glass,
+//!   the `</>` glowing on the first), or with
 //!   `cargo run -p make-icon -- --splash-2d` (or while there is no render) the flat logo, its
 //!   `</>` glowing as rustyfiles' bolt.
 //!   With `--splash-falling` the lit letters are sparks that have just dropped onto the code, each
 //!   with a tail dissolving upward, instead of twinkling. The flags can be combined.
 //! * `rustypad-banner.png`, the README's banner: the splash made as wide as the page (1280 × 300,
 //!   drawn at twice that), the logo 1.25 times and the name 1.9 times as big, with the same flags.
-//!   Its 3-D logo is its own render (`node render.js --banner`), sharp at that size.
+//!   Its 3-D scene is its own render, sharp at that size.
 //!
-//! The splash and the banner keep the graphite logo whatever `ICON_COLOURS` says (the 3-D render
+//! The splash and the banner keep the graphite logo whatever `ICON_COLOURS` says (the 3-D scene
 //! has its own colours; the flat one is drawn from the graphite source).
 
 use std::fmt::Write as _;
@@ -491,7 +492,7 @@ fn code_group(body: &str) -> &str {
 /// sheet's face lit around them.
 ///
 /// It comes in three layers, each a whole picture (520 × 300 for the splash): what is behind the logo, the logo
-/// (drawn flat; the 3-D splash puts tools/splash3d's render in its place) and the name in front.
+/// (drawn flat; the 3-D splash has tools/splash3d's scene in its place) and the name in front.
 struct Splash {
     back: String,
     logo: String,
@@ -515,13 +516,13 @@ const SPLASH: Layout = Layout { w: 520.0, logo_x: 150.0, logo_y: 146.0, logo_px:
 
 /// The README's banner: the splash made as wide as the page, the logo 1.25 times as big and the name
 /// 1.9 times, the name as far from the logo as on the splash for the logo's size. The two together
-/// are centred: from the 3-D logo's left edge (x 334) to the name's right edge (x 946), measured on
-/// the picture; the code behind them stays where it is. tools/splash3d/render.js has the logo's
-/// place and size too (its BANNER).
+/// are centred: from the 3-D scene's left edge (x 349) to the name's right edge (x 930), measured on
+/// the picture; the code behind them stays where it is. tools/splash3d/render.py has the logo's
+/// place and size too (its PICTURES).
 const BANNER: Layout =
-    Layout { w: 1280.0, logo_x: 428.0, logo_y: 146.0, logo_px: 172.0 * 1.25, name_x: 428.0 + (268.0 - 150.0) * 1.25, name_px: 50.0 * 1.9 };
+    Layout { w: 1280.0, logo_x: 413.0, logo_y: 146.0, logo_px: 172.0 * 1.25, name_x: 413.0 + (268.0 - 150.0) * 1.25, name_px: 50.0 * 1.9 };
 
-/// `flat`: the flat logo, which has an ember glow drawn behind it; the 3-D render brings its own
+/// `flat`: the flat logo, which has an ember glow drawn behind it; the 3-D scene brings its own
 /// (its bloom), and with both the background around the logo was lit far more than rustyfiles'.
 fn splash(font: &Font, bold: &Font, mono: &Font, logo: &str, flat: bool, sparks: Sparks, at: &Layout) -> Splash {
     const H: f32 = 300.0;
@@ -611,10 +612,23 @@ fn draw(svg: &str, pixmap: &mut resvg::tiny_skia::Pixmap, scale: f32) {
     resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
 }
 
-/// Puts tools/splash3d's render of the logo on the background: the render (the logo and its
-/// bloom on black, which only adds light) plus the background where the mask says the logo is not.
-/// The pictures (`{name}.png` and `{name}-mask.png`) are the picture at twice its size.
-fn put_3d_logo(pixmap: &mut resvg::tiny_skia::Pixmap, dir: &Path, name: &str) {
+/// What white is in a scene's `-behind.png` (tools/splash3d/render.py's `BEHIND_MAX`).
+const BEHIND_MAX: f32 = 2.0;
+
+/// Puts tools/splash3d's scene on the background: the background times `{name}-behind.png` (how much
+/// of it shows: less behind the glass, more where the glow lights the code around it) plus
+/// `{name}-light.png` (the scene and its glow on black), in linear light. The pictures are the splash
+/// or the banner at twice its size.
+fn put_scene(pixmap: &mut resvg::tiny_skia::Pixmap, dir: &Path, name: &str) {
+    let to_linear = |v: u8| {
+        let v = v as f32 / 255.0;
+        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    };
+    let to_srgb = |v: f32| {
+        let v = v.clamp(0.0, 1.0);
+        let v = if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+        (v * 255.0).round() as u8
+    };
     let (w, h) = (pixmap.width(), pixmap.height());
     let load = |file: String| {
         let img = image::open(dir.join(&file))
@@ -622,12 +636,12 @@ fn put_3d_logo(pixmap: &mut resvg::tiny_skia::Pixmap, dir: &Path, name: &str) {
             .to_rgb8();
         if img.dimensions() == (w, h) { img } else { image::imageops::resize(&img, w, h, image::imageops::FilterType::Lanczos3) }
     };
-    let (logo, mask) = (load(format!("{name}.png")), load(format!("{name}-mask.png")));
+    let (light, behind) = (load(format!("{name}-light.png")), load(format!("{name}-behind.png")));
     for (i, px) in pixmap.data_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let (x, y) = (i as u32 % w, i as u32 / w);
-        let (l, m) = (logo.get_pixel(x, y).0, mask.get_pixel(x, y).0[0] as f32 / 255.0);
+        let (l, b) = (light.get_pixel(x, y).0, behind.get_pixel(x, y).0);
         for c in 0..3 {
-            px[c] = (l[c] as f32 + px[c] as f32 * (1.0 - m)).round().min(255.0) as u8;
+            px[c] = to_srgb(to_linear(l[c]) + to_linear(px[c]) * to_linear(b[c]) * BEHIND_MAX);
         }
         px[3] = 255;
     }
@@ -683,13 +697,16 @@ fn main() {
     let mono = Font { face: rustybuzz::Face::from_slice(&mono_data, 0).expect("parse font") };
     let sparks = if std::env::args().any(|a| a == "--splash-falling") { Sparks::Falling } else { Sparks::Twinkle };
     let flat_asked = std::env::args().any(|a| a == "--splash-2d");
-    // the logo: the 3-D render (tools/splash3d), or flat with --splash-2d or while there is no
-    // render yet; `scale` pixels to a unit, `render` the 3-D pictures' name
+    // the logo: the 3-D scene (tools/splash3d), or flat with --splash-2d or while there is no
+    // render of it yet; `scale` pixels to a unit, `name` the scene's pictures' name
     let renders = Path::new(env!("CARGO_MANIFEST_DIR")).join("splash");
-    let picture = |at: &Layout, scale: f32, render: &str| {
-        let rendered = renders.join(format!("{render}.png")).exists() && renders.join(format!("{render}-mask.png")).exists();
+    let picture = |at: &Layout, scale: f32, name: &str| {
+        let rendered = ["light", "behind"].iter().all(|p| renders.join(format!("{name}-{p}.png")).exists());
         if !rendered && !flat_asked {
-            eprintln!("note: no {render}.png in {} (tools/splash3d renders it): the flat logo instead", renders.display());
+            eprintln!(
+                "note: no {name}-light.png and {name}-behind.png in {} (tools/splash3d renders it): the flat logo instead",
+                renders.display()
+            );
         }
         let flat = flat_asked || !rendered;
         let layers = splash(&font, &bold, &mono, &graphite, flat, sparks, at);
@@ -698,24 +715,24 @@ fn main() {
         if flat {
             draw(&layers.logo, &mut pixmap, scale);
         } else {
-            put_3d_logo(&mut pixmap, &renders, render);
+            put_scene(&mut pixmap, &renders, name);
         }
         draw(&layers.front, &mut pixmap, scale);
         (pixmap, flat)
     };
-    let (splash, flat) = picture(&SPLASH, 1.0, "logo-3d");
+    let (splash, flat) = picture(&SPLASH, 1.0, "splash");
     splash.save_png(dir.join("splash.png")).expect("splash");
 
     // the README's banner, drawn at twice its size for sharp screens, the corners rounded as
     // GitHub's boxes are
-    let (mut banner, _) = picture(&BANNER, 2.0, "banner-3d");
+    let (mut banner, _) = picture(&BANNER, 2.0, "banner");
     round_corners(&mut banner, 24.0);
     banner.save_png(dir.join("rustypad-banner.png")).expect("banner");
     println!(
         "wrote rustypad(-small).svg, rustypad.ico, rustypad.png, rustypad-wordmark(-on-light).svg ({}), splash.png and \
          rustypad-banner.png ({}) in {}",
         if ICON_COLOURS == Colours::Ember { "ember" } else { "graphite" },
-        if flat { "2-D logo" } else { "3-D logo" },
+        if flat { "2-D logo" } else { "3-D scene" },
         dir.display()
     );
 }

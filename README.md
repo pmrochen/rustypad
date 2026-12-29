@@ -200,10 +200,9 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or
 conditions.
 
-The parts adapted from [rustyfiles](https://github.com/gelenmedya/rustyfiles) (the tray icon, the question dialog
-and the splash's 3-D scene) are © Özer Güzel and stay under the MIT license alone. The licenses and notices of
-everything else that ships with rustypad are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES), which is in every
-download too.
+The parts adapted from [rustyfiles](https://github.com/gelenmedya/rustyfiles) (among them the tray icon and the
+question dialog) are © Özer Güzel and stay under the MIT license alone. The licenses and notices of everything else
+that ships with rustypad are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES), which is in every download too.
 
 Built with [GPUI](https://www.gpui.rs) and [gpui-kit](https://gpui-kit.com),
 [syntect](https://github.com/trishume/syntect), [Velopack](https://velopack.io),

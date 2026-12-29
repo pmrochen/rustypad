@@ -47,8 +47,8 @@ Notepad and like rustyfiles**.
 | UI languages | 21: en, pl-PL, de-DE, fr-FR, es-ES, it-IT, nl-NL, pt-BR, ru-RU, uk-UA, tr-TR, id-ID, vi-VN, th-TH, hi-IN, ja-JP, ko-KR, zh-CN, zh-TW, ar, he-IL (id, nl, vi, th and hi added in December 2026: the languages ibis Office has that rustypad had not) |
 | Replacing Notepad | opt-in, both ways: per-user file associations (HKCU) **and** an IFEO `notepad.exe` redirect (elevated helper); both off by default |
 | rustyfiles companion | same look & settings layout; CLI/single-instance hooks so rustyfiles can use rustypad as its editor; "Open containing folder" opens the folder in rustyfiles when it is installed, on Windows and Linux (`rustyfiles --select <file>`: a new tab, the file selected), else Explorer or the desktop's file manager; same Velopack/update/About setup. No "Match rustyfiles" option: rustypad never reads rustyfiles' settings (removed at the owner's request) |
-| App icon | a notepad sheet with `</>` brackets. Since December 2026 in rustyfiles lite's colours: an ember sheet (`#ffa060→#c2410c`, `#ff7a2a→#b8380a`) with a cream `</>` (`#ffffff→#ffe7d1`), in the app's icon and the About page's wordmark. The original graphite one (rustyfiles' palette, `#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) is the source, kept for the splash and the README's banner; to go back, `ICON_COLOURS = Colours::Graphite` in tools/make-icon |
-| Wordmark | the icon beside the name, made like rustyfiles' (`tools/make_wordmark.py` there): its font (Bricolage Grotesque 96pt SemiBold), sizes and colours, "rusty" in ink and "pad" in ember. At the top of About, on the installer splash (placed as rustyfiles' splash, the logo in 3-D as there; the flat one with `--splash-2d`). The README opens with a banner made the same way as the splash, the full width of the page |
+| App icon | a notepad sheet with `</>` brackets. Since December 2026 in rustyfiles lite's colours: an ember sheet (`#ffa060→#c2410c`, `#ff7a2a→#b8380a`) with a cream `</>` (`#ffffff→#ffe7d1`), in the app's icon and the About page's wordmark. The original graphite one (rustyfiles' palette, `#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) is the source; to go back, `ICON_COLOURS = Colours::Graphite` in tools/make-icon |
+| Wordmark | the icon beside the name, made like rustyfiles' (`tools/make_wordmark.py` there): its font (Bricolage Grotesque 96pt SemiBold), sizes and colours, "rusty" in ink and "pad" in ember. At the top of About, on the installer splash (placed as rustyfiles' splash; in the logo's place our own 3-D scene, the notepad as sheets of glass, or the flat graphite logo with `--splash-2d`). The README opens with a banner made the same way as the splash, the full width of the page |
 | Defaults | system theme and language; the editor font is the first installed of `ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', 'Ubuntu Mono', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', Consolas, 'Courier New', monospace` (the universal list, as a reference across systems); word wrap on; line numbers on; minimap off; preview of newly opened documents off (each tab then has its own switch); Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only); large icon buttons in the context menu off (small icon-only buttons); menu bar off (since December 2026: a menu button in the title bar, in the place of the app's icon, opens a short menu of File, Edit, View and Settings); Compact menus off on Windows, on elsewhere; highlight the current line on |
 | Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; the underlines from `Check`, Autocorrect from `ComprehensiveCheck` as Notepad's (the user's `default.acl`, the dictionary's built-in fixes and the corrections Windows is sure of: "recieve" → "receive", not "teh", which has several suggestions; a capital at the start is kept); prose and document formats (plain text, Markdown, LaTeX, HTML, reStructuredText, AsciiDoc, Org…) are checked throughout but for the code and markup in them (a Markdown code block is checked as code; LaTeX's commands and math and HTML's tags are not checked, HTML's text attributes such as `alt` and `title` are), programs, scripts and data files in their comments and documentation strings (Python's and Julia's docstrings, GraphQL's descriptions, Elixir's `@doc`, Clojure's and Lisp's), string literals only with Check strings in code (`spell_check_strings`, off by default; strings of two words or more, without escapes and placeholders) (`rp_core::spell`). Linux: the system's Hunspell dictionaries through `spellbook` (pure Rust, `rp_win::spell`'s `hunspell.rs`), added words in Enchant's personal list (`~/.config/enchant/<lang>.dic`, shared with GNOME's apps), no Autocorrect (no system list of corrections; PORTING.md). macOS: NSSpellChecker (planned) |
 | Versions | below 1.0.0 until the owner decides otherwise (start: 0.1.0) |
@@ -237,24 +237,28 @@ vendor/          temporary patched copies of crates.io crates (velopack, accessk
                  gpui-component), see each
                  VENDORED.md and "Vendored crates" below
 tools/make-icon  colours the graphite logo (`ICON_COLOURS`: ember, rustyfiles lite's colours, or graphite) into
-                 rustypad.svg and rustypad-small.svg, renders those into rustypad.ico and rustypad.png and
-                 the graphite logo into splash.png and the README's banner
+                 rustypad.svg and rustypad-small.svg, renders those into rustypad.ico and rustypad.png, makes
+                 splash.png and the README's banner
                  (rustypad-banner.png: the splash made 1280 × 300, drawn at 2×, the logo 1.25 and the name
-                 1.9 times as big, rounded corners; its 3-D logo is banner-3d.png from
-                 `node render.js --banner`), and writes the wordmark
+                 1.9 times as big, rounded corners; its 3-D scene is a render of its own), and writes the wordmark
                  (the logo beside the name, as rustyfiles': Bricolage Grotesque 96pt SemiBold as outlines,
                  "rusty" #f2f0ec / #1b1a1f, "pad" #ff6a1a; the splash's name in Bold and one colour, on a
                  background of dim Rust code (from rp_core::text_ops, in Cascadia Mono) with sparkling
                  letters instead of rustyfiles' dots and ribbon (`-- --splash-falling`: the letters as
                  sparks that have dropped down, tails dissolving upward); the fonts are in tools/make-icon/fonts,
-                 OFL). The splash's logo is the 3-D render in
-                 tools/make-icon/splash; `cargo run -p make-icon -- --splash-2d` puts the flat logo instead
+                 OFL). In the logo's place the splash has the 3-D scene in
+                 tools/make-icon/splash (`put_scene`); `cargo run -p make-icon -- --splash-2d` puts the flat logo instead
                  (its `</>` glowing as rustyfiles' bolt). The choice is not remembered: a run without the
-                 flag puts the 3-D logo back, so to keep the flat splash, pass the flag every time
-tools/splash3d   the splash's 3-D logo, as rustyfiles' splash scene (three.js in headless Chrome, software
-                 WebGL): extruded sheets with bevels, the `</>` glowing in slots. After changing the logo:
-                 `cd tools/splash3d && npm install && node render.js && node render.js --banner`
-                 (CHROME=path if Chrome is elsewhere), then `cargo run -p make-icon`
+                 flag puts the 3-D scene back, so to keep the flat splash, pass the flag every time
+tools/splash3d   the splash's and the banner's 3-D scene (since December 2026 our own, the owner's choice of six
+                 concepts, instead of one adapted from rustyfiles): the notepad as three sheets of glass, the
+                 `</>` glowing on the first, lines of code on the second. render.py makes it in Blender (the Python
+                 package `bpy`, on the processor; its glow and how it lights the code behind are worked out
+                 there too) and writes two pictures of each into tools/make-icon/splash: the scene's light, and
+                 how much of the background shows. It has its own shapes and does not read the logo's SVG. The
+                 commands are under "Commands"; `--draft` is quick. Blender is GPL, but only
+                 this tool uses it and nothing of it ships. Its place and size are in both render.py
+                 (`PICTURES`) and make-icon (`SPLASH`, `BANNER`): change them together
 tools/make-notices  writes THIRD_PARTY_NOTICES (see "Licenses and notices"): the crates' notices from Cargo.lock and
                  their sources, the rest from its notices.toml and texts/
 scripts/         i18n_source.py, i18n_check.py, i18n_merge.py; smoke_linux.sh (CI's start-up check on Linux);
@@ -280,9 +284,10 @@ cargo clippy --workspace -- -D warnings     # must be clean (CI enforces it)
 cargo fmt --all                             # rustfmt.toml: max_width 140
 cargo build --profile fast -p rp-app        # optimized without LTO, for quick perf checks
 cargo run -p make-notices                   # after any change to Cargo.lock or to what ships (THIRD_PARTY_NOTICES); -- --check is CI's
-cargo run -p make-icon                      # after editing assets/rustypad-graphite*.svg (icon, wordmark, 3-D splash)
-cargo run -p make-icon -- --splash-2d       # the same, with the flat logo on the splash instead of the 3-D one
-cd tools/splash3d && npm install && node render.js && node render.js --banner   # redraw the 3-D logo (Node + Chrome), then make-icon
+cargo run -p make-icon                      # after editing assets/rustypad-graphite*.svg (icon, wordmark, splash, banner)
+cargo run -p make-icon -- --splash-2d       # the same, with the flat logo on the splash instead of the 3-D scene
+cd tools/splash3d && python3.13 -m venv .venv && .venv/bin/pip install -r requirements.txt   # once: Blender as a Python package (430 MB)
+tools/splash3d/.venv/bin/python tools/splash3d/render.py   # redraw the 3-D scene (about a minute), then make-icon
 python3 scripts/i18n_source.py              # after adding/changing UI strings
 python3 scripts/i18n_check.py [--strict]    # translation coverage and placeholder check
 ```
