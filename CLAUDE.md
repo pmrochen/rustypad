@@ -836,6 +836,12 @@ release build and a start-up check (PORTING.md).
   - Web pictures and badges (`https://` images) in the Markdown preview. They need an HTTP client in
     the app (a new dependency of weight) and requests to other servers when a file is opened, which
     matters for privacy; if added, opt-in and off by default. Today only local and `data:` pictures show.
+  - The tray icon's menu on Windows in the look of the in-app menus (rows, icons, corners, material, Compact
+    menus), in rustypad's theme instead of Windows' app mode (the owner's idea, December 2026, left for
+    later). `ctx_menu` relies on a rustypad window for the keyboard, the click elsewhere that closes it and
+    screen readers, and in the background there is none: the menu needs a window of its own for these, opened
+    above the icon at its monitor's scaling. Measure first how long it takes to show with no window open.
+    Not on Linux: the desktop's panel draws the menu there.
   - **Highlighting only the visible part of a large text** (a change to `vendor/gpui-component`'s
     `syntect_backend.rs`). Today a text over 64 KB is parsed whole after each pause in typing, so its
     colours are right only 10–11 s (1 MB) or 18–19 s (2 MB of Markdown) after the last edit. syntect
