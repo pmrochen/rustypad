@@ -47,6 +47,8 @@ pub struct OpeningWindow {
     pub settings: bool,
     /// The activation token of the launch that asked for it (Wayland): used once it is shown.
     pub token: Option<String>,
+    /// Asked for through the tray icon on Windows: it takes the keyboard once it is made (`take_keyboard`).
+    pub activate: bool,
 }
 
 /// The windows on their way, and the restored tabs of those that could not be made.
@@ -257,7 +259,8 @@ fn apply_settings_change(before: &rp_core::settings::Settings, cx: &mut App) {
     for w in workspaces(cx) {
         w.update(cx, |w, cx| w.settings_changed(editor_changed, cx));
     }
-    if before.run_in_background != after.run_in_background {
+    // (the tray icon's menu keeps the words it was given, so a new language is passed on too)
+    if before.run_in_background != after.run_in_background || before.language != after.language {
         crate::background::sync(cx);
     }
     cx.refresh_windows();

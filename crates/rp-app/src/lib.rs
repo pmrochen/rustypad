@@ -263,6 +263,19 @@ pub fn activate(target: Target, token: String, cx: &mut App) {
     }
 }
 
+/// Gives the keyboard to a window asked for through the tray icon on Windows. A new window is shown above
+/// the others there, but the keyboard stays with the taskbar, or after the icon's menu with the hidden window
+/// the menu belongs to. (Elsewhere the panel's activation token does it: `activate`.)
+pub fn take_keyboard(target: &Target, cx: &mut App) {
+    // (an open window has been activated already)
+    if cfg!(windows)
+        && let Target::Opening(id) = target
+        && let Some(w) = app::state(cx).opening.get_mut(*id)
+    {
+        w.activate = true;
+    }
+}
+
 /// A new window is activated once it has drawn twice, so that it is on screen: GNOME ignores the
 /// token for a window that is not shown yet ("not showing, not focusing after all").
 fn activate_new(handle: WindowHandle<gpui_kit::base::Root>, token: String, cx: &mut App) {
@@ -556,6 +569,9 @@ fn window_ready(handle: WindowHandle<gpui_kit::base::Root>, ws: Entity<Workspace
         background::sync(cx);
     }
     let Some(w) = waiting else { return };
+    if w.activate {
+        let _ = handle.update(cx, |_, window, _| window.activate_window());
+    }
     if !w.files.is_empty() || w.settings {
         let _ = handle.update(cx, |_, window, cx| {
             window.activate_window();

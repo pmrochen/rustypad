@@ -1077,6 +1077,11 @@ release build and a start-up check (PORTING.md).
     window everywhere but macOS. rustypad now sets `QuitMode::Explicit` (`lib.rs`) and quits itself
     in `app::last_window_closed`. Checked: the process stays and the tray icon brings the window
     back. File › Exit quits, and so does closing the window with the option off.
+    The rewritten icon (PR 97) was checked on Windows 11 (build 26300, x64, 150 %, one monitor, debug build,
+    29 December 2026) with real clicks and keys: click, double-click, each menu entry, Win+B with Enter,
+    Shift+F10 and the context-menu key, unsaved text back, `TaskbarCreated` posted to its window. Not
+    checked: the menu in dark Windows, a real restart of Explorer, other scalings, a second monitor, an icon
+    outside the overflow flyout, notifications (nothing sends one yet), Narrator and NVDA, ARM64.
   - **IFEO redirect**: Windows 11 has its own `notepad.exe` key for the Store Notepad, with
     `UseFilter = 1` and three subkeys (`0`, `1`, `2`) whose `FilterFullPath` is
     `C:\Windows\System32\notepad.exe`, `C:\Windows\SysWOW64\notepad.exe` or `C:\Windows\notepad.exe`

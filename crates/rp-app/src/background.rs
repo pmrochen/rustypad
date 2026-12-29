@@ -45,8 +45,10 @@ fn carry_out(request: tray::Request, cx: &mut App) {
         tray::Request::Settings => Some(crate::open_from_tray(WindowInit::Settings, cx)),
         tray::Request::Exit => return crate::quit_all(cx),
     };
+    let Some(target) = target else { return };
+    crate::take_keyboard(&target, cx);
     // on Wayland the window comes to the front only with the panel's token
-    if let (Some(token), Some(target)) = (token, target) {
+    if let Some(token) = token {
         crate::activate(target, token, cx);
     }
 }
