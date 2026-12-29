@@ -72,7 +72,9 @@ crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings
                  (`markdown::html`), HTML of the other documents and what all of it shares (html.rs, with
                  page.css, source.css and data.css), freedesktop entries
                  (desktop_entry: the menu entry with its MIME types, autostart)
-crates/rp-win    Windows integration with the same API everywhere (stubs where not ported): tray,
+crates/rp-win    Windows integration with the same API everywhere (stubs where not ported): tray (tray/windows.rs
+                 is our own since December 2026, written without rustyfiles' code at hand so that it is
+                 under both licenses: do not bring code of rustyfiles' tray back into it),
                  file associations, Notepad (IFEO) redirect, start with Windows, accent/version (on
                  Linux the accent and reduced motion from the XDG settings portal), spell checking
                  (ISpellChecker on its own COM thread), HTML on the clipboard (clipboard.rs, for Copy and Cut:
@@ -834,6 +836,12 @@ release build and a start-up check (PORTING.md).
   - Web pictures and badges (`https://` images) in the Markdown preview. They need an HTTP client in
     the app (a new dependency of weight) and requests to other servers when a file is opened, which
     matters for privacy; if added, opt-in and off by default. Today only local and `data:` pictures show.
+  - The tray icon's menu on Windows in the look of the in-app menus (rows, icons, corners, material, Compact
+    menus), in rustypad's theme instead of Windows' app mode (the owner's idea, December 2026, left for
+    later). `ctx_menu` relies on a rustypad window for the keyboard, the click elsewhere that closes it and
+    screen readers, and in the background there is none: the menu needs a window of its own for these, opened
+    above the icon at its monitor's scaling. Measure first how long it takes to show with no window open.
+    Not on Linux: the desktop's panel draws the menu there.
   - **Highlighting only the visible part of a large text** (a change to `vendor/gpui-component`'s
     `syntect_backend.rs`). Today a text over 64 KB is parsed whole after each pause in typing, so its
     colours are right only 10–11 s (1 MB) or 18–19 s (2 MB of Markdown) after the last edit. syntect
@@ -1069,6 +1077,18 @@ release build and a start-up check (PORTING.md).
     window everywhere but macOS. rustypad now sets `QuitMode::Explicit` (`lib.rs`) and quits itself
     in `app::last_window_closed`. Checked: the process stays and the tray icon brings the window
     back. File › Exit quits, and so does closing the window with the option off.
+    The rewritten icon (PR 97) was checked on Windows 11 (build 26300, x64, 150 %, one monitor, debug build,
+    29 December 2026) with real clicks and keys: click, double-click, each menu entry, Win+B with Enter,
+    Shift+F10 and the context-menu key, unsaved text back, `TaskbarCreated` posted to its window. Not
+    checked: the menu in dark Windows, a real restart of Explorer, other scalings, a second monitor, an icon
+    outside the overflow flyout, notifications (nothing sends one yet), Narrator and NVDA, ARM64.
+    The menu follows a new UI language, and New window, Settings, a click and Enter open a window that has the
+    keyboard (`crate::take_keyboard`; same machine and day). So does a double-click: its second click gives the
+    keyboard back to the overflow flyout, so it is a request of its own (`tray::Request::Raise`) that brings the
+    window to the front again and never opens one. The icon is not removed and added again when a window opens
+    (`window_ready`). Checked there on 30 December 2026 by typing after each, with the menu bar on: double-clicks
+    of 100 to 470 ms with no window open (12 of 12; before, 0 of 11) and with one open (8 of 8), single clicks,
+    Enter, New window, Settings, and Alt+F4 right after a double-click (the icon stays).
   - **IFEO redirect**: Windows 11 has its own `notepad.exe` key for the Store Notepad, with
     `UseFilter = 1` and three subkeys (`0`, `1`, `2`) whose `FilterFullPath` is
     `C:\Windows\System32\notepad.exe`, `C:\Windows\SysWOW64\notepad.exe` or `C:\Windows\notepad.exe`

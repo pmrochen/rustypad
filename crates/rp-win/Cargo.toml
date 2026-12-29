@@ -56,8 +56,6 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(windows)'.dependencies]
-# the tray thread's queue
-parking_lot.workspace = true
 windows-registry = "0.6"
 # (for the interface print/dwrite.rs implements: the macro names this crate; in the build anyway)
 windows-core = "0.62"
@@ -72,6 +70,7 @@ windows = { version = "0.62", features = [
     "Win32_System_Threading",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Direct2D",
