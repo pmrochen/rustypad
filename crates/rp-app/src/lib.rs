@@ -377,6 +377,16 @@ pub fn open_or_focus(cx: &mut App) -> Option<Target> {
     Some(Target::Opening(id))
 }
 
+/// The second click of a double-click on the tray icon: the window the first one opened or raised goes to the
+/// front again. It never opens one.
+pub fn raise_front(cx: &mut App) -> Option<Target> {
+    let target = front_target(cx)?;
+    if let Target::Window(handle, _) = &target {
+        let _ = handle.update(cx, |_, window, _| window.activate_window());
+    }
+    Some(target)
+}
+
 /// Asks for the windows of the saved session, when none is open (the process stayed without one):
 /// the last of them.
 fn restore_session(cx: &mut App) -> Option<u64> {
@@ -560,14 +570,13 @@ pub fn open_window(init: WindowInit, cx: &mut App) -> u64 {
     id
 }
 
-/// A window is made: the tray icon goes, and what was sent to it meanwhile is delivered.
+/// A window is made: the tray icon goes unless the setting keeps it, and what was sent to the window
+/// meanwhile is delivered.
 fn window_ready(handle: WindowHandle<gpui_kit::base::Root>, ws: Entity<Workspace>, waiting: Option<app::OpeningWindow>, cx: &mut App) {
-    rp_win::tray::hide();
+    // (an icon that stays is not taken away in between: the second half of a double-click may be on its way)
+    background::sync(cx);
     // (it was only finishing its work, and is in use again)
     app::state(cx).leaving = false;
-    if settings::get(cx).run_in_background {
-        background::sync(cx);
-    }
     let Some(w) = waiting else { return };
     if w.activate {
         let _ = handle.update(cx, |_, window, _| window.activate_window());

@@ -41,6 +41,7 @@ fn carry_out(request: tray::Request, cx: &mut App) {
     let token = tray::take_activation_token();
     let target = match request {
         tray::Request::Open => crate::open_or_focus(cx),
+        tray::Request::Raise => crate::raise_front(cx),
         tray::Request::NewWindow => Some(crate::open_from_tray(WindowInit::Empty, cx)),
         tray::Request::Settings => Some(crate::open_from_tray(WindowInit::Settings, cx)),
         tray::Request::Exit => return crate::quit_all(cx),

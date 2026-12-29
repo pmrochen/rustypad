@@ -208,8 +208,10 @@ fn on_icon_event(window: HWND, event: u32, anchor: POINT) {
         }
         NIN_SELECT | NIN_KEYSELECT => {
             // The click counts even when nothing comes of it: the icon may be back before its second half.
-            if with_tray(|tray| tray.clicks.select(now, limit) && tray.wanted.is_some()) == Some(true) {
-                send_request(Request::Open, None);
+            let choice = with_tray(|tray| (tray.clicks.select(now, limit), tray.wanted.is_some()));
+            // The second half of a double-click takes the keyboard from the window that the first one opened.
+            if let Some((first, true)) = choice {
+                send_request(if first { Request::Open } else { Request::Raise }, None);
             }
         }
         WM_RBUTTONUP => {
@@ -582,10 +584,18 @@ mod tests {
         }
         play(&double);
         assert_eq!(next(2_000), Some(Request::Open));
+        assert_eq!(next(2_000), Some(Request::Raise));
+        assert_eq!(next(200), None);
+        pause();
+        // An icon that was made anew between the two clicks gets two presses instead.
+        play(&[WM_LBUTTONDOWN, WM_LBUTTONUP, NIN_SELECT, WM_LBUTTONDOWN, WM_LBUTTONUP, NIN_SELECT]);
+        assert_eq!(next(2_000), Some(Request::Open));
+        assert_eq!(next(2_000), Some(Request::Raise));
         assert_eq!(next(200), None);
         pause();
         play(&[NIN_KEYSELECT, NIN_KEYSELECT]);
         assert_eq!(next(2_000), Some(Request::Open));
+        assert_eq!(next(2_000), Some(Request::Raise));
         assert_eq!(next(200), None);
         pause();
         hide();

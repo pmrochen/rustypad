@@ -28,6 +28,9 @@ mod platform {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
     Open,
+    /// The icon was clicked again right after `Open` (a double-click): the window goes to the front again, as
+    /// the click gave the keyboard to the taskbar, but none is opened.
+    Raise,
     NewWindow,
     Settings,
     Exit,

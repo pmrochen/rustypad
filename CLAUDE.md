@@ -1083,10 +1083,12 @@ release build and a start-up check (PORTING.md).
     checked: the menu in dark Windows, a real restart of Explorer, other scalings, a second monitor, an icon
     outside the overflow flyout, notifications (nothing sends one yet), Narrator and NVDA, ARM64.
     The menu follows a new UI language, and New window, Settings, a click and Enter open a window that has the
-    keyboard (`crate::take_keyboard`; same machine and day). *Known issue*: after a double-click on the icon in the
-    overflow flyout with no window open, the window is in front but the keyboard is in the flyout (11 of 11):
-    the window has it about 60 ms after the first click, and the second lands on the flyout and takes it back.
-    Older than the rewrite. Idea, not tried: bring the window to the front again when the second click is released.
+    keyboard (`crate::take_keyboard`; same machine and day). So does a double-click: its second click gives the
+    keyboard back to the overflow flyout, so it is a request of its own (`tray::Request::Raise`) that brings the
+    window to the front again and never opens one. The icon is not removed and added again when a window opens
+    (`window_ready`). Checked there on 30 December 2026 by typing after each, with the menu bar on: double-clicks
+    of 100 to 470 ms with no window open (12 of 12; before, 0 of 11) and with one open (8 of 8), single clicks,
+    Enter, New window, Settings, and Alt+F4 right after a double-click (the icon stays).
   - **IFEO redirect**: Windows 11 has its own `notepad.exe` key for the Store Notepad, with
     `UseFilter = 1` and three subkeys (`0`, `1`, `2`) whose `FilterFullPath` is
     `C:\Windows\System32\notepad.exe`, `C:\Windows\SysWOW64\notepad.exe` or `C:\Windows\notepad.exe`
