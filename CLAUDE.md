@@ -1082,6 +1082,11 @@ release build and a start-up check (PORTING.md).
     Shift+F10 and the context-menu key, unsaved text back, `TaskbarCreated` posted to its window. Not
     checked: the menu in dark Windows, a real restart of Explorer, other scalings, a second monitor, an icon
     outside the overflow flyout, notifications (nothing sends one yet), Narrator and NVDA, ARM64.
+    The menu follows a new UI language, and New window, Settings, a click and Enter open a window that has the
+    keyboard (`crate::take_keyboard`; same machine and day). *Known issue*: after a double-click on the icon in the
+    overflow flyout with no window open, the window is in front but the keyboard is in the flyout (11 of 11):
+    the window has it about 60 ms after the first click, and the second lands on the flyout and takes it back.
+    Older than the rewrite. Idea, not tried: bring the window to the front again when the second click is released.
   - **IFEO redirect**: Windows 11 has its own `notepad.exe` key for the Store Notepad, with
     `UseFilter = 1` and three subkeys (`0`, `1`, `2`) whose `FilterFullPath` is
     `C:\Windows\System32\notepad.exe`, `C:\Windows\SysWOW64\notepad.exe` or `C:\Windows\notepad.exe`
