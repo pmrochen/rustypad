@@ -22,7 +22,7 @@ rustyfiles
 License: MIT
 https://github.com/gelenmedya/rustyfiles
 
-Parts of rustypad are adapted from rustyfiles, among them the question dialog (crates/rp-app/src/prompt.rs).
+Parts of rustypad are adapted from rustyfiles.
 They stay under the MIT License alone.
 
 Copyright (c) 2026 Özer Güzel (gelenmedya)
