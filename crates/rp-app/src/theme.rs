@@ -338,6 +338,8 @@ pub fn apply(window: &mut Window, cx: &mut App) {
         t.switch = p.text_tertiary;
         t.input = p.border;
         t.window_border = p.border;
+        // how much a dialog dims the window under it: as the Print dialog and the Settings pop-up do
+        t.overlay = black().opacity(0.35);
         t.link = p.accent;
         // The editor's own colours: the current line's band (Highlight the current line; off: no colour
         // at all), and for the rest none, so that the editor takes them from the theme above. Since 1.1

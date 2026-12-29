@@ -372,12 +372,12 @@ pub async fn with_extension(path: PathBuf, exts: &[&str], cx: &mut AsyncWindowCo
     }
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let answer = cx.update(|window, cx| {
-        use crate::prompt::Kind;
-        crate::prompt::ask(
+        use crate::question::Answer;
+        crate::question::ask(
             crate::i18n::tf("{name} already exists. Do you want to replace it?", &[("name", &name)]),
             None,
             // (Enter must not write over a file)
-            vec![(t!("Replace").into(), Kind::Normal), (t!("Cancel").into(), Kind::Primary)],
+            [Answer::plain(t!("Replace")), Answer::main(t!("Cancel"))],
             window,
             cx,
         )

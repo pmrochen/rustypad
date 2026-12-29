@@ -21,6 +21,7 @@ use rp_core::settings::{
     MenuMaterial, MinimapClick, OpenFilesIn, Settings, StartupPref, ThemePref, WebSearch,
 };
 
+use crate::question::Answer;
 use crate::settings as cfg;
 use crate::t;
 use crate::theme::{self, Palette};
@@ -1526,13 +1527,13 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
 /// thread, and closes rustypad: the session is saved as at any exit, so unsaved text is kept for
 /// a later copy.
 fn confirm_remove_appimage(image: std::path::PathBuf, window: &mut Window, cx: &mut App) {
-    let answer = crate::prompt::ask(
+    let answer = crate::question::ask(
         t!("Remove rustypad from this computer?"),
         Some(crate::i18n::tf(
             "{file} is deleted, with rustypad's entry in the applications menu. rustypad closes afterwards.",
             &[("file", &image.display().to_string())],
         )),
-        vec![(t!("Remove").into(), crate::prompt::Kind::Danger), (t!("Cancel").into(), crate::prompt::Kind::Normal)],
+        [Answer::destructive(t!("Remove")), Answer::plain(t!("Cancel"))],
         window,
         cx,
     );
