@@ -72,7 +72,9 @@ crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings
                  (`markdown::html`), HTML of the other documents and what all of it shares (html.rs, with
                  page.css, source.css and data.css), freedesktop entries
                  (desktop_entry: the menu entry with its MIME types, autostart)
-crates/rp-win    Windows integration with the same API everywhere (stubs where not ported): tray,
+crates/rp-win    Windows integration with the same API everywhere (stubs where not ported): tray (tray/windows.rs
+                 is our own since December 2026, written without rustyfiles' code at hand so that it is
+                 under both licenses: do not bring code of rustyfiles' tray back into it),
                  file associations, Notepad (IFEO) redirect, start with Windows, accent/version (on
                  Linux the accent and reduced motion from the XDG settings portal), spell checking
                  (ISpellChecker on its own COM thread), HTML on the clipboard (clipboard.rs, for Copy and Cut:

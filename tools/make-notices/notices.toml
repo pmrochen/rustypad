@@ -13,8 +13,7 @@ name = "rustyfiles"
 license = "MIT"
 url = "https://github.com/gelenmedya/rustyfiles"
 about = """
-Parts of rustypad are adapted from rustyfiles, among them the tray icon (crates/rp-win/src/tray.rs) and the
-question dialog (crates/rp-app/src/prompt.rs).
+Parts of rustypad are adapted from rustyfiles, among them the question dialog (crates/rp-app/src/prompt.rs).
 They stay under the MIT License alone."""
 copyright = ["Copyright (c) 2026 Özer Güzel (gelenmedya)"]
 texts = ["MIT"]

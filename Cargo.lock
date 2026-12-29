@@ -6092,7 +6092,6 @@ dependencies = [
  "ksni",
  "libc",
  "log",
- "parking_lot",
  "pdf-writer",
  "raw-window-handle",
  "rp-core",
