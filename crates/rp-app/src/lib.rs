@@ -26,7 +26,7 @@ pub mod preview;
 pub mod print_dialog;
 pub mod print_pages;
 pub mod print_preview;
-pub mod prompt;
+pub mod question;
 pub mod settings;
 pub mod settings_view;
 pub mod single_instance;
@@ -106,7 +106,6 @@ pub fn main() {
         i18n::activate(&settings::get(cx).language);
         apply_layout_direction(cx);
         actions::bind_keys(cx);
-        prompt::bind_keys(cx);
         cx.on_action(|_: &actions::Quit, cx| quit_all(cx));
         cx.on_action(|_: &actions::NewWindow, cx| {
             open_window(WindowInit::Empty, cx);

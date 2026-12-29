@@ -161,6 +161,11 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/print_preview.rs what the preview shows made ready for printing ("Print the preview", below): the
                       document into `rich::Doc` (Markdown by the preview's own parser, code by its highlighter),
                       its pictures read, the fonts measured, all without a window, so also in the background
+  src/question.rs     the app's questions (`ask`: a title, a message, answers), on gpui-component's `AlertDialog`
+                      with our own row of buttons: the keyboard starts on the main answer (Cancel, when a file would
+                      be replaced), arrows as well as Tab, no answer from a held Enter. The dialog takes only plain
+                      text as its title, for its name to screen readers, so the title has gpui-component's size, as Go to
+                      line's. How much dialogs dim the window: `overlay` in `theme::apply`
   src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu:
                       the check gives none, they are asked for the word the right-click menu opens on),
                       and the Spelling submenu's items (`menu_items`: Spell checking, Autocorrect on Windows,
@@ -594,7 +599,7 @@ release build and a start-up check (PORTING.md).
     check too; in rustypad's own highlighter route (below) keep this change or get it upstream first.
 - Testing the UI on Windows from a script: when the desktop is locked, SendInput and screen capture
   are refused, but UI Automation still works. The app exposes its tree (title-bar Close, menu bar,
-  menu items, the editor); the app's questions (`prompt.rs`, drawn in the window) and the Print
+  menu items, the editor); the app's questions (`question.rs`, drawn in the window) and the Print
   dialog are in the main window's tree, their buttons UIA-invokable;
   GPUI buttons without UIA Invoke can be clicked with posted `WM_LBUTTONDOWN/UP` at their bounding
   box (to the HWND owning the element, as menus are popups), and text typed with posted `WM_CHAR`.
@@ -618,9 +623,8 @@ release build and a start-up check (PORTING.md).
   the items of its dropdown menus (Settings' lists) have no Invoke (the keyboard works); a Settings
   list opens for a screen reader by `settings_view::press`, a click where the button is drawn, as
   GPUI does for a Click without a handler. The command palette keeps the keyboard in its box, so the
-  chosen entry is announced through a live region rather than as the focus. A question (`prompt.rs`)
-  is a dialog named by its title and described by its message, the button with the keyboard ring its
-  active descendant (heard as the focus). The Print dialog keeps the keyboard on itself too: its
+  chosen entry is announced through a live region rather than as the focus. A question (`question.rs`)
+  is a dialog named by its title and described by its message; its buttons take the keyboard one by one. The Print dialog keeps the keyboard on itself too: its
   fields are combo boxes (Expand opens their lists, which take the focus), the page shown in the
   preview is a live region. Static text (a card's
   words, About) is heard through the controls' names and descriptions, not as text of its own.
