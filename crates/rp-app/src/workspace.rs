@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName as L;
+use gpui_kit::base::LogicalStyledExt as _;
 use gpui_kit::component::notification::{Notification, NotificationType};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::{Icon, TitleBar, WindowExt as _, h_flex, v_flex};
@@ -1164,6 +1165,9 @@ impl Workspace {
             let go_ok = go_ok.clone();
             dialog
                 .title(t!("Go to line"))
+                // (opaque: the theme's background lets the window's material through)
+                .bg(Palette::for_window(window, cx).card_bg)
+                .text_start(cx)
                 .w(px(360.))
                 .child(
                     v_flex().gap_2().pb(DIALOG_RING_ROOM).child(div().text_sm().child(prompt.clone())).child(

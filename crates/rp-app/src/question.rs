@@ -11,11 +11,10 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use futures::channel::oneshot::{Receiver, Sender, channel};
-use gpui_kit::base::LayoutDirection;
-use gpui_kit::component::FocusableExt as _;
-use gpui_kit::component::WindowExt as _;
+use gpui_kit::base::{LayoutDirection, LogicalStyledExt as _};
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::{DialogEntrance, DialogFooter, DialogId};
+use gpui_kit::component::{FocusableExt as _, TITLE_BAR_HEIGHT, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -168,6 +167,7 @@ pub fn ask(
             .pb_0()
             .bg(p.card_bg)
             .text_color(p.text)
+            .text_start(cx)
             .shadow_lg()
             .footer(buttons(&question, &p, window, cx))
             // (Enter off the buttons: nothing is chosen, so nothing happens)
@@ -203,9 +203,17 @@ fn buttons(question: &Rc<Pending>, p: &Palette, window: &mut Window, cx: &mut Ap
     let row = DialogFooter::new().children(question.answers.iter().zip(&question.focus).enumerate().map(|(ix, (answer, focus))| {
         let ([fill, hover, pressed], text) = answer.colors(p);
         let question = question.clone();
+        let focused = focus.is_focused(window);
         Button::new(("answer", ix))
             .label(answer.name.clone())
-            .custom(ButtonCustomVariant::new(cx).foreground(text).hover(hover).active(pressed))
+            .custom(
+                ButtonCustomVariant::new(cx)
+                    // (the variant's own colour is that of its border, also under the pointer; the fill is below)
+                    .color(if focused { p.text } else { p.border })
+                    .foreground(text)
+                    .hover(hover)
+                    .active(pressed),
+            )
             .bg(fill)
             .min_w(px(96.))
             .px_4()
@@ -213,9 +221,9 @@ fn buttons(question: &Rc<Pending>, p: &Palette, window: &mut Window, cx: &mut Ap
             // The button that Enter presses is always marked, also when the question was asked with the
             // mouse; gpui-component's own ring comes only once a key was used.
             .focus_ring(false)
-            .map(|b| match (focus.is_focused(window), answer.look) {
-                (true, _) => b.border_2().border_color(p.text),
-                (false, Look::Plain) => b.border_1().border_color(p.border),
+            .map(|b| match (focused, answer.look) {
+                (true, _) => b.border_2(),
+                (false, Look::Plain) => b.border_1(),
                 (false, _) => b,
             })
             .on_click(move |_, window, cx| {
@@ -259,6 +267,24 @@ fn buttons(question: &Rc<Pending>, p: &Palette, window: &mut Window, cx: &mut Ap
             }
         })
         .child(row)
+        .when(question.is_open(), |strip| strip.child(title_bar_guard()))
+}
+
+/// Keeps presses off the dimmed title bar. gpui-component lets them through there, so that a window can be
+/// moved under a dialog, and on Windows a double-click then maximized it, even one on the Close button.
+fn title_bar_guard() -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        |_, _, window, _| {
+            window.on_mouse_event(|ev: &MouseDownEvent, phase, _, cx| {
+                if phase.capture() && ev.position.y < TITLE_BAR_HEIGHT {
+                    cx.stop_propagation();
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
 }
 
 /// Whether the key presses the button that has the keyboard.
