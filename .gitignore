@@ -23,8 +23,9 @@ rustc-ice-*.txt
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
 
-# tools/splash3d's three.js (npm install there)
-node_modules/
+# tools/splash3d's Python packages (Blender)
+tools/splash3d/.venv/
+__pycache__/
 
 # the .deb and .rpm made locally (packaging/nfpm.yaml)
 packaging/out/
