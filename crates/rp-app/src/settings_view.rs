@@ -153,12 +153,16 @@ struct Ui {
     /// The command waiting for its new keys (Actions page).
     capturing: Option<&'static str>,
     keys_focus: Option<FocusHandle>,
+    /// What had the keyboard before it, to give it back once the keys are typed.
+    before_keys: Option<FocusHandle>,
+    /// The control last scrolled into sight because Tab came to it (`tab_stop`).
+    revealed: Option<FocusHandle>,
 }
 impl Global for Ui {}
 
 fn ui(cx: &mut App) -> &mut Ui {
     if !cx.has_global::<Ui>() {
-        cx.set_global(Ui { open: HashSet::new(), search: None, capturing: None, keys_focus: None });
+        cx.set_global(Ui { open: HashSet::new(), search: None, capturing: None, keys_focus: None, before_keys: None, revealed: None });
     }
     cx.global_mut::<Ui>()
 }
@@ -407,6 +411,57 @@ fn link_row(p: &Palette, id: &'static str, icon: L, title: &str, desc: Option<&s
 
 // ---------------------------------------------------------------- controls
 
+/// Room left above and below a control that Tab scrolls into sight: above it for its group's heading.
+const REVEAL_ABOVE: f32 = 48.0;
+const REVEAL_BELOW: f32 = 16.0;
+
+/// The keyboard's handle of the control `id`, a stop for Tab.
+fn stop_focus(id: impl Into<ElementId>, window: &mut Window, cx: &mut App) -> FocusHandle {
+    window.use_keyed_state(id, cx, |_, cx| cx.focus_handle().tab_index(0).tab_stop(true)).read(cx).clone()
+}
+
+/// Makes a control drawn here a stop for Tab: Enter and Space press it (GPUI's own, for its click), a
+/// frame shows that it has the keyboard, and one out of sight is scrolled into it. gpui-kit's controls
+/// do all this themselves, but its scrolling knows only them.
+fn tab_stop(el: Stateful<Div>, focus: &FocusHandle, p: &Palette, scroll: Option<&ScrollHandle>, window: &Window) -> Stateful<Div> {
+    let marked = focus.is_focused(window) && window.last_input_was_keyboard();
+    el.relative().track_focus(focus).when(marked, |d| {
+        d.child(div().absolute().inset_0().rounded(theme::RADIUS_SM).border_2().border_color(p.accent)).when_some(
+            scroll.cloned(),
+            |d, scroll| {
+                let focus = focus.clone();
+                let place = canvas(
+                    move |bounds, window, cx| {
+                        if ui(cx).revealed.as_ref() != Some(&focus) {
+                            ui(cx).revealed = Some(focus);
+                            window.defer(cx, move |window, _| reveal(&scroll, bounds, window));
+                        }
+                    },
+                    |_, _, _, _| {},
+                );
+                d.child(place.absolute().inset_0())
+            },
+        )
+    })
+}
+
+/// Scrolls the page just as far as `bounds` needs to be seen.
+fn reveal(scroll: &ScrollHandle, bounds: Bounds<Pixels>, window: &mut Window) {
+    let (page, mut offset) = (scroll.bounds(), scroll.offset());
+    let above = page.top() + px(REVEAL_ABOVE) - bounds.top();
+    let below = bounds.bottom() + px(REVEAL_BELOW) - page.bottom();
+    let by = if above > px(0.) {
+        above
+    } else if below > px(0.) {
+        -below
+    } else {
+        return;
+    };
+    offset.y = (offset.y + by).clamp(-scroll.max_offset().y, px(0.));
+    scroll.set_offset(offset);
+    window.refresh();
+}
+
 /// A Windows 11 switch as it is drawn (the Print dialog has one too).
 pub fn switch_track(p: &Palette, on: bool) -> Div {
     let knob = if on { p.accent_text } else { p.text_secondary };
@@ -540,12 +595,17 @@ fn press(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position, modifiers, click_count: 1 }), cx);
 }
 
-fn button(
+fn button(id: &'static str, p: &Palette, label: impl Into<SharedString>, run: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    button_drawn(id, p, label, run).tab_index(0).into_any_element()
+}
+
+/// A button without its place in Tab's order.
+fn button_drawn(
     id: impl Into<ElementId>,
     p: &Palette,
     label: impl Into<SharedString>,
     run: impl Fn(&mut Window, &mut App) + 'static,
-) -> AnyElement {
+) -> Stateful<Div> {
     let label = label.into();
     let run = std::rc::Rc::new(run);
     let a11y_run = run.clone();
@@ -566,12 +626,10 @@ fn button(
         .border_color(p.border)
         .text_sm()
         .cursor_pointer()
-        .tab_index(0)
         .hover(|s| s.bg(p.pressed))
         .active(|s| s.opacity(0.8))
         .child(label)
         .on_click(move |_, window, cx| run(window, cx))
-        .into_any_element()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1597,13 +1655,14 @@ fn association_extensions() -> Vec<&'static str> {
     v
 }
 
-fn actions_page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
+fn actions_page(p: &Palette, s: &Settings, scroll: &ScrollHandle, window: &mut Window, cx: &mut App) -> Vec<Row> {
     let capturing = ui(cx).capturing;
     let conflicts = rp_core::keymap::conflicts(&s.keybindings);
     let mut rows = vec![];
     let mut group = None;
     let mut grid = div().px_4().py_3().flex().flex_wrap().gap_x_6().gap_y_0p5();
     let mut all = Vec::new();
+    let mut first = None;
     for (i, (cmd, keys)) in rp_core::keymap::effective(&s.keybindings).into_iter().enumerate() {
         if group != Some(cmd.group) {
             if group.is_some() {
@@ -1640,9 +1699,14 @@ fn actions_page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             keys.iter().map(|k| rp_core::keymap::pretty(k)).collect::<Vec<_>>().join("  ").into()
         };
         let act = cmd.action;
+        let row_focus = stop_focus(("kb-stop", i), window, cx);
+        let reset_focus = stop_focus(("kb-reset-stop", i), window, cx);
+        first.get_or_insert_with(|| row_focus.clone());
         let pick = move |window: &mut Window, cx: &mut App| {
+            let had_keyboard = window.focused(cx);
             let u = ui(cx);
             u.capturing = Some(act);
+            u.before_keys = had_keyboard.filter(|f| u.keys_focus.as_ref() != Some(f));
             if let Some(f) = u.keys_focus.clone() {
                 window.focus(&f, cx);
             }
@@ -1653,83 +1717,93 @@ fn actions_page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             Some(clash) if !waiting => format!("{shown}. {clash}"),
             _ => shown.to_string(),
         };
-        grid = grid.child(
-            h_flex()
-                .id(("kb", i))
-                .role(Role::Button)
-                .aria_label(crate::actions::label(cmd, cx))
-                .aria_description(heard)
-                .on_a11y_action(AccessibleAction::Click, move |_, window, cx| pick(window, cx))
-                .w(px(380.))
-                .h(px(32.))
-                .px_2()
-                .rounded(theme::RADIUS_SM)
-                .justify_between()
-                .items_center()
-                .text_sm()
-                .cursor_pointer()
-                .hover(|st| st.bg(p.pressed))
-                .when(waiting, |d| d.bg(p.selection))
-                .on_click(move |_, window, cx| pick(window, cx))
-                .child(crate::actions::label(cmd, cx))
-                .child(
-                    h_flex()
-                        .id(("kb-keys", i))
-                        .gap_1()
-                        .items_center()
-                        .child(
-                            div()
-                                .px_2()
-                                .py_0p5()
-                                .rounded(px(4.))
-                                .border_1()
-                                .border_color(if clash.is_some() && !waiting { p.danger } else { p.border })
-                                .text_xs()
-                                .text_color(if clash.is_some() && !waiting {
-                                    p.danger
-                                } else if waiting || custom {
-                                    p.accent
-                                } else {
-                                    p.text_secondary
-                                })
-                                .child(shown),
-                        )
-                        .when_some(clash.filter(|_| !waiting), |d, tip| {
-                            d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
-                        })
-                        .when(custom && !waiting, |d| {
-                            d.child(
-                                div()
-                                    .id(("kb-reset", i))
-                                    .role(Role::Button)
-                                    .aria_label(t!("Restore default"))
-                                    .aria_description(crate::actions::label(cmd, cx))
-                                    .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
-                                        cfg::update(cx, |s| {
-                                            s.keybindings.remove(act);
-                                        });
-                                        window.refresh();
-                                    })
-                                    .px_1()
-                                    .rounded(theme::RADIUS_SM)
-                                    .text_xs()
-                                    .text_color(p.text_secondary)
-                                    .hover(|st| st.bg(p.pressed))
-                                    .child("↺")
-                                    .on_click(move |_, window, cx| {
-                                        cx.stop_propagation();
-                                        cfg::update(cx, |s| {
-                                            s.keybindings.remove(act);
-                                        });
-                                        window.refresh();
-                                    }),
-                            )
-                        }),
-                ),
-        );
+        let row = h_flex()
+            .id(("kb", i))
+            .role(Role::Button)
+            .aria_label(crate::actions::label(cmd, cx))
+            .aria_description(heard)
+            .on_a11y_action(AccessibleAction::Click, move |_, window, cx| pick(window, cx))
+            .w(px(380.))
+            .h(px(32.))
+            .px_2()
+            .rounded(theme::RADIUS_SM)
+            .justify_between()
+            .items_center()
+            .text_sm()
+            .cursor_pointer()
+            .hover(|st| st.bg(p.pressed))
+            .when(waiting, |d| d.bg(p.selection))
+            .on_click(move |_, window, cx| pick(window, cx))
+            .child(crate::actions::label(cmd, cx))
+            .child(
+                h_flex()
+                    .id(("kb-keys", i))
+                    .gap_1()
+                    .items_center()
+                    .child(
+                        div()
+                            .px_2()
+                            .py_0p5()
+                            .rounded(px(4.))
+                            .border_1()
+                            .border_color(if clash.is_some() && !waiting { p.danger } else { p.border })
+                            .text_xs()
+                            .text_color(if clash.is_some() && !waiting {
+                                p.danger
+                            } else if waiting || custom {
+                                p.accent
+                            } else {
+                                p.text_secondary
+                            })
+                            .child(shown),
+                    )
+                    .when_some(clash.filter(|_| !waiting), |d, tip| {
+                        d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
+                    })
+                    .when(custom && !waiting, |d| {
+                        // (it goes with the change it takes back, so the keyboard goes to the command)
+                        let row_focus = row_focus.clone();
+                        let restore = move |window: &mut Window, cx: &mut App| {
+                            cfg::update(cx, |s| {
+                                s.keybindings.remove(act);
+                            });
+                            window.focus(&row_focus, cx);
+                            window.refresh();
+                        };
+                        let a11y_restore = restore.clone();
+                        let button = div()
+                            .id(("kb-reset", i))
+                            .role(Role::Button)
+                            .aria_label(t!("Restore default"))
+                            .aria_description(crate::actions::label(cmd, cx))
+                            .on_a11y_action(AccessibleAction::Click, move |_, window, cx| a11y_restore(window, cx))
+                            .px_1()
+                            .rounded(theme::RADIUS_SM)
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .hover(|st| st.bg(p.pressed))
+                            .child("↺")
+                            .on_click(move |_, window, cx| {
+                                cx.stop_propagation();
+                                restore(window, cx);
+                            });
+                        d.child(tab_stop(button, &reset_focus, p, Some(scroll), window))
+                    }),
+            );
+        grid = grid.child(tab_stop(row, &row_focus, p, Some(scroll), window));
     }
     all.push(grid.into_any_element());
-    let any_custom = !s.keybindings.is_empty();
+    let restore_all = (!s.keybindings.is_empty()).then(|| {
+        let focus = stop_focus("kb-reset-all-stop", window, cx);
+        // (it goes when nothing is changed any more: the keyboard goes to the first command)
+        let button = button_drawn("kb-reset-all", p, t!("Restore all"), move |window, cx| {
+            cfg::update(cx, |s| s.keybindings.clear());
+            if let Some(first) = &first {
+                window.focus(first, cx);
+            }
+        });
+        tab_stop(button, &focus, p, Some(scroll), window).into_any_element()
+    });
     rows.push(Row {
         title: t!("Keyboard shortcuts").to_string(),
         desc: Some(t!("To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default.").to_string()),
@@ -1739,7 +1813,7 @@ fn actions_page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
                 L::Keyboard,
                 t!("Keyboard shortcuts"),
                 Some(t!("To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default.")),
-                any_custom.then(|| button("kb-reset-all", p, t!("Restore all"), |_, cx| cfg::update(cx, |s| s.keybindings.clear()))),
+                restore_all,
             ))
             .child(div().h(px(1.)).bg(p.divider))
             .children(all)
@@ -1759,6 +1833,10 @@ fn capture_key(k: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
         return false;
     }
     ui(cx).capturing = None;
+    // back to the command, for Tab to go on from there
+    if let Some(before) = ui(cx).before_keys.take() {
+        window.focus(&before, cx);
+    }
     match k.key.as_str() {
         "escape" if !k.modifiers.modified() => {}
         "backspace" if !k.modifiers.modified() => cfg::update(cx, |s| {
@@ -2059,13 +2137,13 @@ fn update_card(p: &Palette) -> Row {
     }
 }
 
-fn build_page(page: Page, p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<Row> {
+fn build_page(page: Page, p: &Palette, s: &Settings, scroll: &ScrollHandle, window: &mut Window, cx: &mut App) -> Vec<Row> {
     match page {
         Page::General => general(p, s, cx),
         Page::Appearance => appearance(p, s, cx),
         Page::Editor => editor(p, s, window, cx),
         Page::Files => files(p, s, cx),
-        Page::Actions => actions_page(p, s, cx),
+        Page::Actions => actions_page(p, s, scroll, window, cx),
         Page::Advanced => advanced(p, s, cx),
         Page::About => about(p, s, cx),
     }
@@ -2114,6 +2192,9 @@ fn render_page(p: &Palette, scroll: &ScrollHandle, in_popup: bool, window: &mut 
     if ui(cx).capturing.is_some() && window.is_window_active() && !keys_focus.is_focused(window) {
         ui(cx).capturing = None;
     }
+    if ui(cx).revealed.as_ref().is_some_and(|f| !f.is_focused(window)) {
+        ui(cx).revealed = None;
+    }
     let query = search.read(cx).value().trim().to_string();
     let pane_w = f32::from(window.viewport_size().width);
     let strip = pane_w < NAV_STRIP_BELOW;
@@ -2159,43 +2240,43 @@ fn render_page(p: &Palette, scroll: &ScrollHandle, in_popup: bool, window: &mut 
             })
         };
         let a11y_go = go.clone();
-        nav = nav.child(
-            crate::i18n::row()
-                .id(("set-nav", i))
-                .role(Role::Tab)
-                .aria_label(label_t)
-                .aria_selected(on)
-                .aria_position_in_set(i + 1)
-                .aria_size_of_set(PAGES.len())
-                .on_a11y_action(AccessibleAction::Click, move |_, window, cx| a11y_go(window, cx))
-                .h(px(36.))
-                .when(!strip, |d| d.px_3())
-                .when(strip, |d| d.justify_center().tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(label_t).build(w, cx)))
-                .gap_3()
-                .items_center()
-                .relative()
-                .rounded(theme::RADIUS_SM)
-                .text_sm()
-                .cursor_pointer()
-                .when(on, |d| {
-                    let pill = div().absolute().top(px(8.)).bottom(px(8.)).w(px(3.)).rounded(px(1.5)).bg(p.accent);
-                    d.bg(p.selection).child(if crate::i18n::rtl() { pill.right(px(0.)) } else { pill.left(px(0.)) })
-                })
-                .when(!on, |d| d.hover(|s| s.bg(p.hover)))
-                .child(Icon::new(icon).size(px(16.)).text_color(if on { p.accent } else { p.text_secondary }))
-                .when(!strip, |d| d.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label_t)))
-                .on_click(move |_, window, cx| go(window, cx)),
-        );
+        let focus = stop_focus(("set-nav-stop", i), window, cx);
+        let item = crate::i18n::row()
+            .id(("set-nav", i))
+            .role(Role::Tab)
+            .aria_label(label_t)
+            .aria_selected(on)
+            .aria_position_in_set(i + 1)
+            .aria_size_of_set(PAGES.len())
+            .on_a11y_action(AccessibleAction::Click, move |_, window, cx| a11y_go(window, cx))
+            .h(px(36.))
+            .when(!strip, |d| d.px_3())
+            .when(strip, |d| d.justify_center().tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(label_t).build(w, cx)))
+            .gap_3()
+            .items_center()
+            .relative()
+            .rounded(theme::RADIUS_SM)
+            .text_sm()
+            .cursor_pointer()
+            .when(on, |d| {
+                let pill = div().absolute().top(px(8.)).bottom(px(8.)).w(px(3.)).rounded(px(1.5)).bg(p.accent);
+                d.bg(p.selection).child(if crate::i18n::rtl() { pill.right(px(0.)) } else { pill.left(px(0.)) })
+            })
+            .when(!on, |d| d.hover(|s| s.bg(p.hover)))
+            .child(Icon::new(icon).size(px(16.)).text_color(if on { p.accent } else { p.text_secondary }))
+            .when(!strip, |d| d.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label_t)))
+            .on_click(move |_, window, cx| go(window, cx));
+        nav = nav.child(tab_stop(item, &focus, p, None, window));
     }
     let (title, rows): (String, Vec<Row>) = if query.is_empty() {
         (
             PAGES.iter().find(|x| x.0 == page).map(|x| crate::i18n::t(x.2).to_string()).unwrap_or_default(),
-            build_page(page, p, &s, window, cx),
+            build_page(page, p, &s, scroll, window, cx),
         )
     } else {
         let mut found = Vec::new();
         for (pg, _, _, _) in PAGES {
-            found.extend(build_page(*pg, p, &s, window, cx).into_iter().filter(|r| !r.section && matches(r, &query)));
+            found.extend(build_page(*pg, p, &s, scroll, window, cx).into_iter().filter(|r| !r.section && matches(r, &query)));
         }
         if found.is_empty() {
             found.push(Row {
