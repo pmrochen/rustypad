@@ -850,7 +850,7 @@ release build and a start-up check (PORTING.md).
     leaves Enter to the editor until the text changes, on every line (`Offer::dismissed`). A click puts the
     result in place without the new line that Enter starts. Undo brings such a line back with the cursor at its
     end, not selected as the editor's undo leaves things (`undone`; the owner's choice), so that a second Enter
-    evaluates it again instead of deleting it.
+    evaluates it again instead of deleting it; so it does a line evaluated by the command.
   - *`1,500`* is 1.5 or 1500: as another number of the expression tells (`1,500+2,5`, `1,500*2.5`), else by the
     system's decimal separator (`rp_win::system::decimal_comma`; the owner's choice). On Windows that is the
     regional format, not the display language `sys_locale` gives. `1.500` is always 1.5.
@@ -859,10 +859,11 @@ release build and a start-up check (PORTING.md).
     something is calculated, and not for what looks like a date, a post code or a telephone number
     (`Outcome::worth_offering`).
   - *Checked on Windows 11* (build 26300, x64, 150 %, Polish layout, 30 December 2026; posted messages, UI
-    Automation, and real keys for Alt+=, dead keys and the emoji panel): all of the above but the undo, which was
-    changed after it, both settings after a restart, the result's place, Light and Dark. Not checked: Narrator and
-    NVDA by ear (the result is a live region, announced again at each key that gives one, which may be a lot),
-    ARM64, right-to-left text, East Asian input methods.
+    Automation, and real keys for Alt+=, dead keys and the emoji panel): all of the above (`1,500` with a Polish
+    regional format and an English display language), both settings after a restart, the result's place, Light
+    and Dark. Not checked: undo after the command on a line (Linux only), a regional format with a decimal
+    point, Narrator and NVDA by ear (the result is a live region, announced again at each key that gives one,
+    which may be a lot), ARM64, right-to-left text, East Asian input methods.
 - **Postponed until after 1.0.0** (the owner's decision, 25 December 2026). Do not start on either
   before 1.0.0 is out, and ask the owner before starting then:
   - **Autocorrect on Linux.** Nothing technical is in the way: noticing a finished word and replacing

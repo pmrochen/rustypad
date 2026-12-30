@@ -235,9 +235,16 @@ pub fn evaluate(doc: &Entity<Document>, window: &mut Window, cx: &mut App) {
         let d = doc.read(cx);
         (d.text(cx), d.editor.read(cx).selected_range())
     };
+    let line = sel.is_empty();
     match calc::evaluate_edit(&text, sel, rules(cx)) {
         Ok((edit, left_out)) => {
-            doc.update(cx, |d, cx| d.apply_edit(edit, window, cx));
+            doc.update(cx, |d, cx| {
+                // (what was selected is selected again by Undo)
+                if line {
+                    remember(d, &edit.range, cx);
+                }
+                d.apply_edit(edit, window, cx);
+            });
             if left_out {
                 crate::workspace::notice(
                     NotificationType::Info,
