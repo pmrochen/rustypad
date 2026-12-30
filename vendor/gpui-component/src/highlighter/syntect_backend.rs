@@ -24,7 +24,7 @@ use std::{
 use gpui::{HighlightStyle, SharedString, Task};
 use gpui_base::input::{
     EditorState, FoldRange, HighlightStyleResolver, InputEdit, InputHighlighter,
-    InputHighlighterFactory, RopeExt as _,
+    InputHighlighterFactory, RopeExt as _, SyntaxContext,
 };
 use ropey::Rope;
 use syntect::{
@@ -847,6 +847,30 @@ impl InputHighlighter for SyntectInputHighlighter {
 
     fn fold_ranges(&self, _: &Rope) -> Vec<FoldRange> {
         self.folds.borrow().clone()
+    }
+
+    // (rustypad: added. Without it the editor takes everything for code, and a bracket in a string or a
+    // comment is outlined as the partner of one outside)
+    fn syntax_contexts(&self, range: &Range<usize>) -> Option<Vec<(Range<usize>, SyntaxContext)>> {
+        let document = self.document.borrow();
+        let mut contexts = Vec::new();
+        for block in document.blocks_in(range) {
+            let first =
+                block.highlights.partition_point(|(at, _)| block.start + at.end <= range.start);
+            for (at, name) in &block.highlights[first..] {
+                let start = (block.start + at.start).max(range.start);
+                let end = (block.start + at.end).min(range.end);
+                if start >= end {
+                    break;
+                }
+                match name.split('.').next() {
+                    Some("string") => contexts.push((start..end, SyntaxContext::String)),
+                    Some("comment") => contexts.push((start..end, SyntaxContext::Comment)),
+                    _ => {}
+                }
+            }
+        }
+        Some(contexts)
     }
 }
 

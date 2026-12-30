@@ -72,6 +72,7 @@ gpui_kit::assets::icon_assets!(
         Bold,
         BookOpen,
         Braces,
+        Brackets,
         ChevronDown,
         ChevronRight,
         ChevronUp,

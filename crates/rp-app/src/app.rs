@@ -241,6 +241,7 @@ fn apply_settings_change(before: &rp_core::settings::Settings, cx: &mut App) {
         || before.line_numbers != after.line_numbers
         || before.folding != after.folding
         || before.indent_guides != after.indent_guides
+        || before.match_brackets != after.match_brackets
         || before.auto_close_brackets != after.auto_close_brackets
         || before.smart_indent != after.smart_indent
         || before.show_whitespace != after.show_whitespace

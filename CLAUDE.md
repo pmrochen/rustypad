@@ -49,7 +49,7 @@ Notepad and like rustyfiles**.
 | rustyfiles companion | same look & settings layout; CLI/single-instance hooks so rustyfiles can use rustypad as its editor; "Open containing folder" opens the folder in rustyfiles when it is installed, on Windows and Linux (`rustyfiles --select <file>`: a new tab, the file selected), else Explorer or the desktop's file manager; same Velopack/update/About setup. No "Match rustyfiles" option: rustypad never reads rustyfiles' settings (removed at the owner's request) |
 | App icon | a notepad sheet with `</>` brackets. Since December 2026 in rustyfiles lite's colours: an ember sheet (`#ffa060→#c2410c`, `#ff7a2a→#b8380a`) with a cream `</>` (`#ffffff→#ffe7d1`), in the app's icon and the About page's wordmark. The original graphite one (rustyfiles' palette, `#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) is the source; to go back, `ICON_COLOURS = Colours::Graphite` in tools/make-icon |
 | Wordmark | the icon beside the name, made like rustyfiles' (`tools/make_wordmark.py` there): its font (Bricolage Grotesque 96pt SemiBold), sizes and colours, "rusty" in ink and "pad" in ember. At the top of About, on the installer splash (placed as rustyfiles' splash; in the logo's place our own 3-D scene, the notepad as sheets of glass, or the flat graphite logo with `--splash-2d`). The README opens with a banner made the same way as the splash, the full width of the page |
-| Defaults | system theme and language; the editor font is the first installed of `ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', 'Ubuntu Mono', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', Consolas, 'Courier New', monospace` (the universal list, as a reference across systems); word wrap on; line numbers on; minimap off; preview of newly opened documents off (each tab then has its own switch); Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only); large icon buttons in the context menu off (small icon-only buttons); menu bar off (since December 2026: a menu button in the title bar, in the place of the app's icon, opens a short menu of File, Edit, View and Settings); Compact menus off on Windows, on elsewhere; highlight the current line on |
+| Defaults | system theme and language; the editor font is the first installed of `ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', 'Ubuntu Mono', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', Consolas, 'Courier New', monospace` (the universal list, as a reference across systems); word wrap on; line numbers on; minimap off; preview of newly opened documents off (each tab then has its own switch); Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only); large icon buttons in the context menu off (small icon-only buttons); menu bar off (since December 2026: a menu button in the title bar, in the place of the app's icon, opens a short menu of File, Edit, View and Settings); Compact menus off on Windows, on elsewhere; highlight the current line on; matching brackets outlined |
 | Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; the underlines from `Check`, Autocorrect from `ComprehensiveCheck` as Notepad's (the user's `default.acl`, the dictionary's built-in fixes and the corrections Windows is sure of: "recieve" → "receive", not "teh", which has several suggestions; a capital at the start is kept); prose and document formats (plain text, Markdown, LaTeX, HTML, reStructuredText, AsciiDoc, Org…) are checked throughout but for the code and markup in them (a Markdown code block is checked as code; LaTeX's commands and math and HTML's tags are not checked, HTML's text attributes such as `alt` and `title` are), programs, scripts and data files in their comments and documentation strings (Python's and Julia's docstrings, GraphQL's descriptions, Elixir's `@doc`, Clojure's and Lisp's), string literals only with Check strings in code (`spell_check_strings`, off by default; strings of two words or more, without escapes and placeholders) (`rp_core::spell`). Linux: the system's Hunspell dictionaries through `spellbook` (pure Rust, `rp_win::spell`'s `hunspell.rs`), added words in Enchant's personal list (`~/.config/enchant/<lang>.dic`, shared with GNOME's apps), no Autocorrect (no system list of corrections; PORTING.md). macOS: NSSpellChecker (planned) |
 | Versions | below 1.0.0 until the owner decides otherwise (start: 0.1.0) |
 | License | MIT OR Apache-2.0, at the user's option (since December 2026; MIT alone up to 0.8.1). What is adapted from rustyfiles stays MIT, © Özer Güzel. The notices of all that ships are kept up to date: "Licenses and notices" |
@@ -602,7 +602,7 @@ release build and a start-up check (PORTING.md).
     `pretty_assertions = "1"` as upstream; run the same against crates.io's `markdown = "=1.0.0"`
     for a baseline. The copy goes once markdown-rs releases a fix (issue 113; PR 197 is the same
     change, PR 233 another) and gpui-base uses that release.
-  - `vendor/gpui-component` (1.2.0, through gpui-kit, the editor), three changes. 1) In
+  - `vendor/gpui-component` (1.2.0, through gpui-kit, the editor), four changes. 1) In
     `src/theme/mono_font.rs` (December 2026): at
     `init` gpui-component checks that its default monospace family (Consolas on Windows) is installed
     by comparing it with a family that cannot exist, and on Windows each family that fails to load
@@ -613,9 +613,11 @@ release build and a start-up check (PORTING.md).
     235 ms with the change. 2) In `src/title_bar.rs`: `TitleBar::window_control_width`, for the 45 px wide
     window buttons; without the copy rustypad would draw the three itself (`window_controls(false)`).
     3) Its `highlight_code` is public, for the code blocks of the printed preview and of the HTML export,
-    without which they are in one colour. The copy goes once gpui-kit has fixed the font check; moving to
-    another gpui-kit before that means vendoring that version again with the three changes. Up to 1.1.0 there
-    was a fourth, one background highlighting pass at a time; 1.2.0 highlights only what an edit changed
+    without which they are in one colour. 4) Its syntect highlighter tells the editor which text is a string or
+    a comment (`syntax_contexts`), so that matching brackets passes over the brackets in it. The copy goes once
+    gpui-kit has fixed the font check; moving to another gpui-kit before that means vendoring that version again
+    with the four changes. Up to 1.1.0 there
+    was another, one background highlighting pass at a time; 1.2.0 highlights only what an edit changed
     ("After the move to gpui-kit 1.2").
 - Testing the UI on Windows from a script: when the desktop is locked, SendInput and screen capture
   are refused, but UI Automation still works. The app exposes its tree (title-bar Close, menu bar,
@@ -1054,8 +1056,11 @@ release build and a start-up check (PORTING.md).
     the top of 1 MB of Markdown has its colour with the keystroke instead of after 1.5 s; typing five words there with
     the preview on takes 1.7 s of processor time instead of 4.5 s. Opening takes as long as before, and the last edit
     shows in the preview as soon as before (1 s). So the plan for a highlighter of our own is dropped.
-  - *Matching brackets*: the editor can outline the bracket at the cursor and its partner, on by default there.
-    rustypad switches it off (`match_brackets(false)` in document.rs) until the owner decides.
+  - *Matching brackets*: the bracket at the cursor and its partner are outlined (gpui-base's `match_brackets`, up to
+    100,000 bytes away), on by default, with the switch Outline matching brackets in Settings › Editor (`match_brackets`;
+    the owner's choice, December 2026). Not in plain text, for which gpui-component defines no brackets; in JSON only `{}`
+    and `[]`. Brackets in strings and comments do not count, for which the vendored highlighter tells them from code
+    (`syntax_contexts`). Checked on Linux only (x86_64, Light and Dark).
   - *Keys*: gpui-kit now has its own Shift+F10 (the text boxes' menu: in the find bar and the Settings search it opens
     Cut, Copy, Paste, Select All) and Ctrl+Shift+Z (Redo). In the editor rustypad's commands still answer both.
   - *The preview* shows the bullet of an empty list item, as the printed preview did.
@@ -1071,8 +1076,10 @@ release build and a start-up check (PORTING.md).
     Shift+Delete, Ctrl+Insert, Shift+Insert, the tray, paper, updating, ARM64, Narrator and NVDA.
   - *Scrollbars*: gpui-base now shows them only for the wheel, touch and the bar itself (gpui-kit PR 4957), and in the
     Markdown preview not even for the wheel. `scrollbar.rs` brings back what 1.1 did in both. gpui-kit PR 5287 (merged 29
-    December 2026, not released yet) repairs the wheel in the preview: `over_text_view` can go with it. Checked on Linux:
-    the same as 1.1 with the keys, typing, Find, the wheel and dragging, Light, Dark and Arabic. Not on Windows.
+    December 2026, not released yet) repairs the wheel in the preview: `over_text_view` can go with it. Checked on Linux
+    (x86_64) and Windows 11 (x64, posted input): as 1.1 with the keys, typing, Find, the wheel, dragging and an
+    `#anchor` link, Dark, Arabic and word wrap off. The bar comes at once after the keyboard, where 1.1 faded it in.
+    Not checked: Windows' "Always show scrollbars", ARM64.
 - Checked on Windows 11 (build 26300, December 2026) with a debug build:
   - **Window material**: Mica, Mica Alt, Acrylic and Solid all show and switch at runtime, active and
     inactive, in the Light and Dark themes. GPUI sets the material's light/dark variant

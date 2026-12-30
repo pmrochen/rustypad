@@ -216,6 +216,8 @@ pub struct Settings {
     pub change_markers: bool,
     pub syntax_highlighting: bool,
     pub indent_guides: bool,
+    /// An outline around the bracket at the cursor and its partner.
+    pub match_brackets: bool,
     pub show_whitespace: bool,
     pub folding: bool,
     pub minimap: bool,
@@ -326,6 +328,7 @@ impl Default for Settings {
             change_markers: true,
             syntax_highlighting: true,
             indent_guides: true,
+            match_brackets: true,
             show_whitespace: false,
             folding: true,
             minimap: false,
