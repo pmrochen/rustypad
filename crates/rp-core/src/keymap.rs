@@ -161,6 +161,19 @@ pub fn effective(user: &BTreeMap<String, String>) -> Vec<(&'static Command, Vec<
         .collect()
 }
 
+/// What to bind, in order (a later entry wins over an earlier one with the same keys): the keys and
+/// their command, or `None` for keys to switch off. Those are the defaults of commands the user has
+/// changed, which the editor may use on its own as well (Ctrl+Z). They all come first, so that they
+/// never take away a key that another command has now. A command's first key is its main one: it comes
+/// last of its keys.
+pub fn bindings(user: &BTreeMap<String, String>) -> Vec<(String, Option<&'static Command>)> {
+    let commands = effective(user);
+    let changed = commands.iter().filter(|(cmd, _)| user.contains_key(cmd.action));
+    let off = changed.flat_map(|(cmd, _)| cmd.keys.split('|').map(str::trim).filter(|k| !k.is_empty())).map(|k| (k.to_string(), None));
+    let on = commands.iter().flat_map(|(cmd, keys)| keys.iter().rev().map(|k| (k.clone(), Some(*cmd))));
+    off.chain(on).collect()
+}
+
 /// Pairs of commands that end up with the same keys: action → the other action.
 pub fn conflicts(user: &BTreeMap<String, String>) -> BTreeMap<&'static str, &'static str> {
     let mut seen: BTreeMap<String, &'static str> = BTreeMap::new();
@@ -264,6 +277,34 @@ mod tests {
         assert_eq!(c.get("DeleteLine"), Some(&"Save"));
         user.insert("DeleteLine".into(), String::new());
         assert!(effective(&user).iter().find(|(c, _)| c.action == "DeleteLine").unwrap().1.is_empty());
+    }
+
+    /// The command that a key runs with these user keys (the last binding wins).
+    fn runs(user: &[(&str, &str)], key: &str) -> Option<&'static str> {
+        let user = user.iter().map(|(a, k)| (a.to_string(), k.to_string())).collect();
+        let all = bindings(&user);
+        all.iter().rev().find(|(k, _)| normalize(k) == normalize(key)).and_then(|(_, cmd)| cmd.map(|c| c.action))
+    }
+
+    #[test]
+    fn a_key_runs_only_the_command_that_has_it_now() {
+        assert_eq!(runs(&[], "secondary-s"), Some("Save"));
+        assert_eq!(runs(&[("Save", "f9")], "f9"), Some("Save"));
+        assert_eq!(runs(&[("Save", "f9")], "secondary-s"), None);
+        assert_eq!(runs(&[("Save", "")], "secondary-s"), None);
+        // the default key of one command given to another, before and after it in the table
+        assert_eq!(runs(&[("NewTab", "secondary-s"), ("Save", "")], "secondary-s"), Some("NewTab"));
+        assert_eq!(runs(&[("DeleteLine", "secondary-s"), ("Save", "f9")], "secondary-s"), Some("DeleteLine"));
+        // one of the default keys kept
+        assert_eq!(runs(&[("NewTab", "secondary-t")], "secondary-t"), Some("NewTab"));
+        assert_eq!(runs(&[("NewTab", "secondary-t")], "secondary-n"), None);
+    }
+
+    #[test]
+    fn the_main_key_is_bound_last() {
+        let all = bindings(&BTreeMap::new());
+        let keys: Vec<_> = all.iter().filter(|(_, c)| c.is_some_and(|c| c.action == "NewTab")).map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, ["secondary-t", "secondary-n"]);
     }
 
     #[test]

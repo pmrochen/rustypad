@@ -330,6 +330,9 @@ a separate single-instance group.
   `Workspace::render`, and a menu item if it belongs in a menu. The Actions page, the command
   palette and menu shortcut hints pick it up automatically. Default keys must not conflict
   (a test checks it).
+  After a change of shortcuts the whole keymap is made again (`actions::bind_keys`): gpui-kit's
+  bindings as they were at start-up, then `rp_core::keymap::bindings`. So whatever binds keys of its
+  own must do it before the first `bind_keys`, or its keys go with the next change.
 - **Indentation** of a document: detected from the file (Detect indentation), else the Tab size /
   Insert spaces settings; the status bar shows it and can change it for one tab
   (`Document::set_indentation`). The editor's own search panel is off (`searchable(false)`): find
