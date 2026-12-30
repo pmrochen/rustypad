@@ -456,7 +456,7 @@ standing rule): every change to what ships comes with its notice in the same com
    editing the notes) and shows the x64 installer's report under Deployments › VirusTotal. It needs
    the `VT_API_KEY` secret (without it the job does nothing) and can be run by hand for an older tag.
    **Code signing** (Windows, from December 2026): the owner's Certum Open Source Code Signing
-   certificate in the cloud (SimplySign, RSA 3072, issued to "Open Source Developer, Paweł Mrocheń",
+   certificate in the cloud (SimplySign, RSA 3072, issued to "Open Source Developer Paweł Mrocheń",
    renewed yearly). Job `build-windows` builds both programs with no secrets and read-only access; job
    `release` (GitHub environment `code-signing`, secrets `CERTUM_USERNAME` and `CERTUM_TOTP_SECRET`, the
    Base32 secret of the SimplySign app's QR code) logs Certum's SimplySign Desktop in on the runner
