@@ -33,6 +33,7 @@ use std::time::Duration;
 
 use futures::channel::oneshot;
 use gpui_kit::assets::IconName as L;
+use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::{Icon, h_flex, v_flex};
@@ -1050,7 +1051,9 @@ impl Render for PrintDialog {
             .justify_center()
             .bg(hsla(0., 0., 0., VEIL))
             .occlude()
-            .track_focus(&self.focus)
+            // Tab stays in the dialog: without the trap it went on to the editor under it, where the next
+            // one typed into the document and Escape no longer closed the dialog
+            .focus_trap("print-layer", &self.focus)
             .key_context("PrintDialog")
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {

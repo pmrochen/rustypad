@@ -35,6 +35,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName as L;
+use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -1044,7 +1045,8 @@ impl ContextMenu {
             .absolute()
             .left_0()
             .top_0()
-            .track_focus(&self.focus)
+            // (Tab stays in the menu, also in a list of the Print dialog: it went on to the editor under it)
+            .focus_trap("cm-a11y", &self.focus)
             .role(Role::Menu)
             .when_some(self.name.clone(), |d, name| d.aria_label(name));
         let Some(&(x0, y0, h0, _)) = levels.first() else { return root.into_any_element() };
