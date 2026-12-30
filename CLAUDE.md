@@ -43,7 +43,7 @@ Notepad and like rustyfiles**.
 | --- | --- |
 | Editor engine | gpui-component's code editor (`EditorState` / `Editor` from gpui-kit); extend it, don't write a new one |
 | Highlighting | syntect + two-face (gpui-kit feature `syntect`), not tree-sitter |
-| GPUI | latest upstream gpui-kit (1.1, official `gpui` 0.3.0), **not** rustyfiles' gpui-pre-windows fork. Windows open asynchronously: see "Windows open in a later task" below |
+| GPUI | latest upstream gpui-kit (1.2, official `gpui` 0.3.0), **not** rustyfiles' gpui-pre-windows fork. Windows open asynchronously: see "Windows open in a later task" below |
 | UI languages | 21: en, pl-PL, de-DE, fr-FR, es-ES, it-IT, nl-NL, pt-BR, ru-RU, uk-UA, tr-TR, id-ID, vi-VN, th-TH, hi-IN, ja-JP, ko-KR, zh-CN, zh-TW, ar, he-IL (id, nl, vi, th and hi added in December 2026: the languages ibis Office has that rustypad had not) |
 | Replacing Notepad | opt-in, both ways: per-user file associations (HKCU) **and** an IFEO `notepad.exe` redirect (elevated helper); both off by default |
 | rustyfiles companion | same look & settings layout; CLI/single-instance hooks so rustyfiles can use rustypad as its editor; "Open containing folder" opens the folder in rustyfiles when it is installed, on Windows and Linux (`rustyfiles --select <file>`: a new tab, the file selected), else Explorer or the desktop's file manager; same Velopack/update/About setup. No "Match rustyfiles" option: rustypad never reads rustyfiles' settings (removed at the owner's request) |
@@ -559,11 +559,9 @@ release build and a start-up check (PORTING.md).
   marked with `rustypad` comments. When a copy can go, delete its folder and its `[patch.crates-io]`
   line. Cargo warns that a patch is unused once the dependency moves to another version.
   - *Updating the other dependencies*: a plain `cargo update` also moves gpui-kit past the vendored
-    gpui-component (1.2.0 is out since 28 December 2026; the copy then goes unused, with only that warning)
-    and ureq to 3.6, whose TLS comes from aws-lc-rs instead of ring: a new C build with CMake. Both are
-    held in `Cargo.lock` for now (gpui-kit, gpui-base and gpui-component 1.1.0, ureq 3.5.2): put them back
-    with `cargo update <crate> --precise <version>`, or name the crates to update. gpui-kit 1.2 comes
-    after the next release.
+    gpui-component as soon as a newer one is out (the copy then goes unused, with only a warning), and ureq
+    to 3.6, whose TLS comes from aws-lc-rs instead of ring: a new C build with CMake. ureq is held at 3.5.2
+    in `Cargo.lock`: put it back with `cargo update ureq --precise 3.5.2`, or name the crates to update.
   - `vendor/velopack` (1.2.161, the same copy as rustyfiles'): update checks trust the Windows
     certificate store (ureq's platform verifier), so they work behind proxies and company networks
     that add their own root certificate (rustyfiles issue 121). A delta's download progress is
@@ -599,28 +597,21 @@ release build and a start-up check (PORTING.md).
     `pretty_assertions = "1"` as upstream; run the same against crates.io's `markdown = "=1.0.0"`
     for a baseline. The copy goes once markdown-rs releases a fix (issue 113; PR 197 is the same
     change, PR 233 another) and gpui-base uses that release.
-  - `vendor/gpui-component` (1.1.0, through gpui-kit, the editor; the 0.11.0 change carried over; its
-    `highlight_code` made public for the code blocks of the printed preview and of the HTML export, without which they are in one
-    colour): its syntect highlighter
-    (`src/highlighter/syntect_backend.rs`) runs one background parse of a large text at a time, the
-    newest text after it, instead of one per pause in typing, which piled up on the background
-    threads and held back the Markdown preview (see "Preview timings"). The result of a parse made
-    while the text changed is moved by the edits made since, as the old highlights are. The crate's
-    unit tests cannot be built from the package (they read files of the gpui-kit repository); the
-    change was checked in the app. The copy goes once gpui-kit releases such a fix (1.1.0 still
-    starts a parse per pause, December 2026); moving to another gpui-kit means vendoring that version again with
-    the change, or dropping it. A second change, in `src/theme/mono_font.rs` (December 2026): at
+  - `vendor/gpui-component` (1.2.0, through gpui-kit, the editor), three changes. 1) In
+    `src/theme/mono_font.rs` (December 2026): at
     `init` gpui-component checks that its default monospace family (Consolas on Windows) is installed
     by comparing it with a family that cannot exist, and on Windows each family that fails to load
     reloads the system font collection (`gpui_platform_windows` 0.3.0), four times for that one with
     GPUI's fallbacks: 71 ms of every start-up, which made 1.0 start slower than 0.11. A family that
     resolved to itself now counts as installed without that lookup. Start-up until the window is on
     screen (release builds, a new profile, median of 15): 278 ms with gpui-kit 0.11, 312 ms with 1.0,
-    235 ms with the change.
-    A third, in `src/title_bar.rs` (December 2026): `TitleBar::window_control_width`, for the 45 px wide
+    235 ms with the change. 2) In `src/title_bar.rs`: `TitleBar::window_control_width`, for the 45 px wide
     window buttons; without the copy rustypad would draw the three itself (`window_controls(false)`).
-    Dropping the copy for the highlighter alone brings the 71 ms back unless gpui-kit has fixed the
-    check too; in rustypad's own highlighter route (below) keep this change or get it upstream first.
+    3) Its `highlight_code` is public, for the code blocks of the printed preview and of the HTML export,
+    without which they are in one colour. The copy goes once gpui-kit has fixed the font check; moving to
+    another gpui-kit before that means vendoring that version again with the three changes. Up to 1.1.0 there
+    was a fourth, one background highlighting pass at a time; 1.2.0 highlights only what an edit changed
+    ("After the move to gpui-kit 1.2").
 - Testing the UI on Windows from a script: when the desktop is locked, SendInput and screen capture
   are refused, but UI Automation still works. The app exposes its tree (title-bar Close, menu bar,
   menu items, the editor); the app's questions (`question.rs`, drawn in the window) and the Print
@@ -671,7 +662,7 @@ release build and a start-up check (PORTING.md).
   asserts that no two accessibility nodes share an id, and a release build leaves the second one out.
   The duplicate node is not looked into yet.
 - Undo and Redo are never grayed out, and Unfold all only when nothing can fold: gpui-base (0.11 to
-  1.1) keeps its undo history and the folded ranges private (`undo_manager`, `display_map`).
+  1.2) keeps its undo history and the folded ranges private (`undo_manager`, `display_map`).
 - **Preview timings** (December 2026, Linux sandbox, `--profile fast`, software rendering; a desktop
   is likely faster). Time from a keystroke to the frame that shows it, with the preview off: 2–7 ms.
   - Before: the Markdown view was not virtualised and was laid out in full every frame (35 ms at
@@ -688,20 +679,9 @@ release build and a start-up check (PORTING.md).
     edit shows after 0.5 s at 200 KB (0.8 s with Notepad Pro's delay), 0.9 s at 500 KB (1.7 s),
     1.6 s at 1 MB (2.9 s), and 9.6 s at 2 MB (10.5 s) with syntax highlighting on, 2.6 s with it off
     (before the vendored gpui-component; with it, 1.4 s at 1 MB and 2.8 s at 2 MB).
-  - **The editor's highlighting slowed the preview on large files** (fixed in `vendor/gpui-component`).
-    gpui-component's syntect highlighter (`highlighter/syntect_backend.rs`) parses a text over 64 KB
-    whole, on the shared background threads, 150 ms after an edit. A newer edit cancelled a parse
-    still waiting out those 150 ms, not one already running, and syntect is slow on Markdown: one
-    pass takes 1.9 s at 200 KB, 8.5 s at 1 MB and 16 s at 2 MB (one thread, this sandbox). Typing
-    with gaps over 150 ms started a pass per edit, so they piled up on the threads (4 here), and the
-    preview's work (`prepare`, gpui-base's parse) waited behind them: at 2 MB the preview's text was
-    handed over 8.5 s after the refresh delay. The vendored copy runs one pass at a time, the newest
-    text after it (as `MdView` does). With it, the preview shows an edit made in slow typing after
-    5.1 s at 2 MB instead of 16.9 s (1 MB: 4.0 s instead of 7.3 s), a burst's last edit after 2.8 s
-    instead of 9.6 s. The highlighting itself still needs one whole pass after the last edit (1 MB:
-    10–11 s, 2 MB: 18–19 s, as before); between passes the earlier colours are moved with the edits.
-    Highlighting only around what is visible would be the next step (in gpui-component; see
-    "Possible future enhancements").
+  - *The editor's highlighting no longer slows the preview on large files.* Up to gpui-kit 1.1 each pause in
+    typing started a parse of the whole text (8.5 s for 1 MB of Markdown), and the preview waited behind them;
+    since 1.2 only what an edit changed is parsed ("After the move to gpui-kit 1.2").
   - Markdown parsing grows faster than the text: first parse 0.1–0.6 s up to 500 KB, 3–4 s at 1 MB,
     21–25 s at 2 MB (with or without code blocks; `rp_core::markdown::prepare` adds 14 ms at 2 MB).
     Nearly all of it was the `markdown` crate's (markdown-rs 1.0.0) `to_mdast`, not gpui-base's own
@@ -893,56 +873,6 @@ release build and a start-up check (PORTING.md).
     screen readers, and in the background there is none: the menu needs a window of its own for these, opened
     above the icon at its monitor's scaling. Measure first how long it takes to show with no window open.
     Not on Linux: the desktop's panel draws the menu there.
-  - **Highlighting only the visible part of a large text** (a change to `vendor/gpui-component`'s
-    `syntect_backend.rs`). Today a text over 64 KB is parsed whole after each pause in typing, so its
-    colours are right only 10–11 s (1 MB) or 18–19 s (2 MB of Markdown) after the last edit. syntect
-    parses line by line with a state carried from the top of the file, so it cannot start in the
-    middle; the usual way is to keep the parse state (`ParseState` and `ScopeStack`, both comparable
-    with `==`) every N lines. An edit is then parsed from the checkpoint before it to the end of the
-    visible lines, and stops early once the state at a later checkpoint is the saved one again (the
-    rest keeps its colours); lines further down are parsed when they are scrolled to, or in the
-    background. The editor already asks `InputHighlighter::styles` for the visible lines only, at
-    each paint (gpui-base's `input/base/element.rs`), so the highlighter can learn the visible range
-    from those calls. Measured with syntect 5.3 and two-face (the app's syntaxes), one thread, release
-    build, this sandbox (December 2026), checkpoints every 256 lines:
-
-    | | Markdown 1 MB | Markdown 2 MB | JSON 1.6 MB | Rust 1 MB |
-    | --- | --- | --- | --- | --- |
-    | Lines | 38,612 | 76,870 | 143,188 | 24,440 |
-    | Whole pass (today, after each pause) | 7.9 s | 15.4 s | 0.55 s | 1.95 s |
-    | Time per line | 204 µs | 200 µs | 3.8 µs | 80 µs |
-    | A screen (60 lines) from a checkpoint | 9–13 ms | 13 ms | 0.3 ms | 2–6 ms |
-    | 316 lines (a checkpoint's stretch + a screen) | 61 ms | 62–66 ms | 1.2 ms | 21–26 ms |
-    | Typing a letter: state the same again after | 256 lines, 45–65 ms | 256 lines, 45–51 ms | 256 lines, 1 ms | 256 lines, 18–21 ms |
-    | Checkpoints (whole pass with them) | 151 (7.8 s) | 301 (15.5 s) | 560 (0.6 s) | 96 (1.9 s) |
-
-    So typing in a large Markdown file would be coloured in about 50–65 ms instead of 10–19 s.
-    Keeping the checkpoints costs nothing measurable (the scope stacks were at most 12 deep). An
-    edit that changes everything after it (an unclosed `/*` in Rust, a `"` in JSON) never gets back to
-    the same state: it is parsed to the end of the visible lines (21–44 ms in Rust) and the rest
-    later; in these Markdown files a lone ```` ``` ```` line got back to the same state after 257 lines
-    (in the test files, not proven in general). What stays slow: the first sight of the end of a file
-    right after it opens (Ctrl+End) needs every line before it parsed once, 7.9 s / 15.4 s for
-    Markdown, in the background as today (its colours come when the pass gets there); after that the
-    checkpoints make edits cheap. A jump far below the last parsed line, before the first pass is
-    done, waits for it the same way. Smaller texts (up to 64 KB) are parsed whole at each keystroke
-    and would not change.
-
-    **Where it would go: rustypad's own highlighter, no vendoring needed.** `Document::editor` is
-    gpui-base's `EditorState`, whose public `set_highlighter_factory` installs an app's highlighter;
-    gpui-component only `ensure_highlighter_factory`s its syntect one, which leaves an app's factory in
-    place. What it needs is public too: the `InputHighlighter` trait, `InputEdit`, `FoldRange`,
-    `EditorState::apply_highlighter_fold_candidates`. Costs: `syntect` and `two-face` as direct
-    dependencies at the versions gpui-component already uses (no new crates in the build); about 300
-    lines copied from gpui-component's private code (scope → theme highlight names, style runs, brace
-    folds, language-name lookup; Apache-2.0, so with its licence notice); and a second syntax set in
-    memory, about 22 MB once two languages are used (measured December 2026), because gpui-component's
-    copy is private. gpui-component's would then load only when the Markdown preview colours a code
-    block (`highlight_code`), so both are in memory only then. Doing it in `vendor/gpui-component`
-    instead shares one syntax set and copies nothing, but makes a temporary copy carry a large change
-    through every gpui-kit update. Recommended: rustypad's own highlighter; `vendor/gpui-component`
-    could then go, its fix replaced by the new highlighter, once gpui-kit no longer needs the
-    monospace-font change at start-up (see "Vendored crates").
 - Checked on Windows by the owner (December 2026): spell checking (including the underlines of a
   recovered unsaved file after a restart), Autocorrect (with an entry added to the system's
   `default.acl`), and Velopack updates (0.1.0 → 0.2.0, and ARM64 0.3.0 → 0.4.0 with the vendored
@@ -997,7 +927,7 @@ release build and a start-up check (PORTING.md).
   the focus again; the context-menu key on "computr" shows its four suggestions at the caret; Escape
   closes the menu and typing goes on in the editor; a caret on a line near the screen's bottom gets
   the menu above the line; a caret scrolled away gets it at the editor's top left; Shift+F10 in the
-  find bar opens nothing; "Show context menu" from the command palette opens it at the caret; the
+  find bar opens nothing (since gpui-kit 1.2 the box's own menu); "Show context menu" from the command palette opens it at the caret; the
   right click still opens it at the pointer. Not run on Linux (the key names were read from GPUI's
   Linux code, not tried).
 - The window's own menu (December 2026, PR 72): a press on the app's icon (there while the menu bar is
@@ -1111,6 +1041,23 @@ release build and a start-up check (PORTING.md).
     Arabic and Hebrew a click puts the caret at the letter (1.0: one letter off). Start-up 227 ms
     instead of 230 ms (median of 15). Not checked: Mica and Acrylic, every Settings page, Windows
     ARM64, Narrator and NVDA.
+- **After the move to gpui-kit 1.2** (30 December 2026; still GPUI 0.3.0, so what waits for a GPUI release above
+  still waits):
+  - *Highlighting* keeps the parser's state every 16 lines (gpui-kit PR 5225): an edit is parsed from there to the
+    line where the state is the same again, for up to 4 ms at once and the rest in short steps in the
+    background. Linux (sandbox, x86_64, `--profile fast`), beside the build of `8e7e217` with 1.1: a heading typed at
+    the top of 1 MB of Markdown has its colour with the keystroke instead of after 1.5 s; typing five words there with
+    the preview on takes 1.7 s of processor time instead of 4.5 s. Opening takes as long as before, and the last edit
+    shows in the preview as soon as before (1 s). So the plan for a highlighter of our own is dropped.
+  - *Matching brackets*: the editor can outline the bracket at the cursor and its partner, on by default there.
+    rustypad switches it off (`match_brackets(false)` in document.rs) until the owner decides.
+  - *Keys*: gpui-kit now has its own Shift+F10 (the text boxes' menu: in the find bar and the Settings search it opens
+    Cut, Copy, Paste, Select All) and Ctrl+Shift+Z (Redo). In the editor rustypad's commands still answer both.
+  - *The preview* shows the bullet of an empty list item, as the printed preview did.
+  - *Checked* there with the same keys sent to both builds, Light and Dark, 20 pictures each: the previews, moving
+    lines, comments, undo and redo, the menus, find, Go to line, a question, the palette and Settings are the same to
+    the pixel but for the last two points. Not checked: Windows by hand, ARM64 but for CI's builds and tests, Wayland,
+    screen readers.
 - Checked on Windows 11 (build 26300, December 2026) with a debug build:
   - **Window material**: Mica, Mica Alt, Acrylic and Solid all show and switch at runtime, active and
     inactive, in the Light and Dark themes. GPUI sets the material's light/dark variant

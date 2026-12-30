@@ -1,49 +1,23 @@
-# gpui-component 1.1.0, vendored for now with four changes
+# gpui-component 1.2.0, vendored for now with three changes
 
-**Temporary.** This copy goes away once gpui-kit releases both fixes: a syntect highlighter that runs one background parse at a
-time (or highlights only around what is visible) and a monospace-font check that does not look up a missing
-family when the default one is installed (below), and gpui-kit's `gpui-component` dependency uses that release:
-then delete this folder and its line in the workspace's `[patch.crates-io]`. The third change, the width of the
-window buttons, is an option upstream does not have: when the copy goes, either gpui-kit has one by then, or rustypad
-draws the three buttons itself (`TitleBar::window_controls(false)`); the build fails until that is done. If rustypad moves to another
-gpui-kit version before that, this copy no longer applies (Cargo warns that the patch is unused): vendor that
-version with the same change if its highlighter still starts a parse per pause in typing, or drop it. 1.0.0 and
-1.1.0 still had the same `update()` and the same font check (December 2026; both files are identical in the two
-versions): the changes were carried over unchanged, their diff applying without conflicts.
+**Temporary.** This copy goes away once gpui-kit's monospace-font check no longer looks up a missing family when the
+default one is installed (below) and its `gpui-component` dependency is that release: then delete this folder and its
+line in the workspace's `[patch.crates-io]`. The other two changes are small options upstream does not have: when the
+copy goes, either gpui-kit has them by then, or rustypad draws the three window buttons itself
+(`TitleBar::window_controls(false)`) and calls syntect directly for code blocks; the build fails until that is done. If
+rustypad moves to another gpui-kit version before that, this copy no longer applies (Cargo warns that the patch is
+unused): vendor that version with the same changes. 1.0.0, 1.1.0 and 1.2.0 have the same font check (December 2026).
 
-This is the `gpui-component` crate 1.1.0 from crates.io (gpui-kit, Apache-2.0, `LICENSE-APACHE`;
+This is the `gpui-component` crate 1.2.0 from crates.io (gpui-kit, Apache-2.0, `LICENSE-APACHE`;
 https://github.com/longbridge/gpui-kit, `crates/component`), which rustypad gets through `gpui-kit` for the editor.
 It is used through `[patch.crates-io]` in the workspace's `Cargo.toml`.
 
-The fourth change makes `highlighter::highlight_code` (syntect build) public, for the colours of code blocks in a
-printed Markdown preview (`print_preview.rs`) and in a page exported as HTML (`export.rs`). When the copy goes and upstream's is still private, print code
-blocks in one colour or call syntect directly.
+The changes are marked with `rustypad` comments, in `src/theme/mono_font.rs` (`family_is_installed`),
+`src/title_bar.rs` (`TitleBar::window_control_width`), and `src/highlighter/mod.rs` and `syntect_backend.rs`
+(`highlight_code`).
 
-The changes are marked with `rustypad` comments, in `src/highlighter/syntect_backend.rs`
-(`SyntectInputHighlighter`, `highlight_code`), `src/highlighter/mod.rs`, `src/theme/mono_font.rs` (`family_is_installed`) and `src/title_bar.rs`
-(`TitleBar::window_control_width`).
-
-## One background parse at a time
-
-- A text over 64 KB is highlighted by a background parse of the whole text, 150 ms after an edit. A newer edit
-  cancelled a parse still waiting out those 150 ms but not one already running, and syntect is slow on large
-  files (Markdown: 1.9 s at 200 KB, 8.5 s at 1 MB, 16 s at 2 MB on one thread). Typing with pauses over 150 ms
-  therefore started one parse per pause; they piled up on the shared background threads, and the app's other
-  background work (the Markdown preview's parse) waited behind them.
-- Now one parse runs at a time. An edit made while it runs only leaves the newest text (`pending`); when the parse
-  is done, its highlights are moved by the edits made meanwhile (`edits_since`, as the old highlights already were)
-  and shown, and the newest text is parsed next, after the same 150 ms. The fold ranges are taken only from a
-  parse of the current text. A text replaced without an edit while a parse runs throws that parse's result away.
-
-Measured in rustypad (December 2026, Linux sandbox, `--profile fast`): after typing at the top of a large Markdown
-file with the preview on, the preview showed the last edit of a burst after 2.8 s at 2 MB instead of 9.6 s, and
-an edit made in slow typing after 5.1 s instead of 16.9 s (1 MB: 4.0 s instead of 7.3 s). The highlighting of the
-final text is ready about as soon as before (1 MB: 10–11 s, 2 MB: 18–19 s after the last edit, which is syntect's
-pass over the whole text), without the extra passes beside it.
-
-The crate's own unit tests could not be built from the package (they read files from the gpui-kit repository that
-are not packaged); the tests of the highlighter's `parse`, `shift` and fold ranges cover code this change does not
-touch.
+Up to 1.1.0 there was a fourth: the syntect highlighter ran one background parse of a large text at a time, instead of
+one for each pause in typing. 1.2.0 parses only what an edit changed (gpui-kit PR 5225), so that change is gone.
 
 ## The monospace-font check at start-up
 
@@ -65,5 +39,10 @@ the theme's monospace family to its own editor font when a window opens, so it d
 The minimize, maximize and close buttons the title bar draws on Windows and Linux are 34 px wide, a constant.
 `TitleBar::window_control_width` sets another width (34 px stays the default); rustypad's are 45 px, near Windows'
 own (December 2026, the owner's choice).
+
+## Code highlighting for the app
+
+`highlighter::highlight_code` (syntect build) is public, for the colours of code blocks in a printed Markdown preview
+(`print_preview.rs`) and in a page exported as HTML (`export.rs`).
 
 The rest is the crate as published (without its `Cargo.toml.orig`, `Cargo.lock` and `.cargo-ok`).
