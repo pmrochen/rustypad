@@ -1067,7 +1067,9 @@ release build and a start-up check (PORTING.md).
     100,000 bytes away), on by default, with the switch Outline matching brackets in Settings › Editor (`match_brackets`;
     the owner's choice, December 2026). Not in plain text, for which gpui-component defines no brackets; in JSON only `{}`
     and `[]`. Brackets in strings and comments do not count, for which the vendored highlighter tells them from code
-    (`syntax_contexts`). Checked on Linux only (x86_64, Light and Dark).
+    (`syntax_contexts`); but `{}` in a Rust format string gets a box, as the highlighter takes it for a placeholder.
+    Checked on Linux (x86_64) and Windows 11 (x64, 150 %, posted input), Light and Dark. Not checked: a real mouse and
+    keyboard, other scalings, ARM64, Narrator and NVDA.
   - *Keys*: gpui-kit now has its own Shift+F10 (the text boxes' menu: in the find bar and the Settings search it opens
     Cut, Copy, Paste, Select All) and Ctrl+Shift+Z (Redo). In the editor rustypad's commands still answer both.
   - *The preview* shows the bullet of an empty list item, as the printed preview did.
