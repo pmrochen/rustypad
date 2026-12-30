@@ -1719,14 +1719,14 @@ fn actions_page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
     rows
 }
 
-/// A keystroke typed while a command waits for its keys.
-fn capture_key(ev: &KeyDownEvent, window: &mut Window, cx: &mut App) -> bool {
-    let Some(action) = ui(cx).capturing else {
+/// A keystroke typed in any window: whether it was the one that a command waits for.
+fn capture_key(k: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
+    let Ui { capturing: Some(action), keys_focus: Some(focus), .. } = ui(cx) else {
         return false;
     };
-    let k = &ev.keystroke;
-    if matches!(k.key.as_str(), "control" | "shift" | "alt" | "platform" | "function" | "") {
-        return true;
+    let (action, focus) = (*action, focus.clone());
+    if !focus.is_focused(window) || matches!(k.key.as_str(), "control" | "shift" | "alt" | "platform" | "function" | "") {
+        return false;
     }
     ui(cx).capturing = None;
     match k.key.as_str() {
@@ -2070,9 +2070,20 @@ fn render_page(p: &Palette, scroll: &ScrollHandle, in_popup: bool, window: &mut 
         None => {
             let f = cx.focus_handle();
             ui(cx).keys_focus = Some(f.clone());
+            // before the shortcuts: a key that a command has already would run it otherwise
+            cx.intercept_keystrokes(|ev, window, cx| {
+                if capture_key(&ev.keystroke, window, cx) {
+                    cx.stop_propagation();
+                }
+            })
+            .detach();
             f
         }
     };
+    // the keyboard went elsewhere (the search box, Settings closed and opened again): no longer waiting
+    if ui(cx).capturing.is_some() && window.is_window_active() && !keys_focus.is_focused(window) {
+        ui(cx).capturing = None;
+    }
     let query = search.read(cx).value().trim().to_string();
     let pane_w = f32::from(window.viewport_size().width);
     let strip = pane_w < NAV_STRIP_BELOW;
@@ -2169,11 +2180,6 @@ fn render_page(p: &Palette, scroll: &ScrollHandle, in_popup: bool, window: &mut 
     crate::i18n::row()
         .size_full()
         .track_focus(&keys_focus)
-        .capture_key_down(|ev: &KeyDownEvent, window, cx| {
-            if capture_key(ev, window, cx) {
-                cx.stop_propagation();
-            }
-        })
         .child(nav)
         .child(
             div().relative().flex_1().min_w_0().h_full().child(
@@ -2274,7 +2280,7 @@ pub fn popup(
         .track_focus(focus)
         .key_context("SettingsPopup")
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        // (bindings come first: an open list or the shortcut being recorded takes its Escape itself)
+        // (an open list takes its Escape itself by a binding, the shortcut being recorded by `capture_key`)
         .on_key_down(cx.listener(|ws, ev: &KeyDownEvent, window, cx| {
             if ev.keystroke.key == "escape" && !ev.keystroke.modifiers.modified() {
                 cx.stop_propagation();
