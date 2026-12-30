@@ -123,9 +123,8 @@ const DIVIDER_FRAME: bool = false;
 const MENU_MAX_W: f32 = 600.;
 /// The widest a list of paths gets (`Fit::Paths`): about 65 letters.
 const PATHS_MAX_W: f32 = 500.;
-/// Between the halves of an `Item::Pair`.
-const PAIR_GAP: f32 = 2.;
-/// The room a level's scrollbar takes beside its rows (gpui-base's scrollbar: 4 + 8 + 4).
+/// The width of a level's scrollbar, along the panel's edge (gpui-base's: 4 + 8 + 4). Part of it is
+/// in the panel's padding; `scrollbar_room` is what the rows leave free for the rest.
 const SCROLLBAR_W: f32 = 16.;
 /// The levels a menu may have: a submenu's row on the last one would not open.
 const LEVELS: usize = 3;
@@ -484,11 +483,15 @@ impl ContextMenu {
         true
     }
 
-    /// Keeps the highlighted row in view (keyboard).
+    /// Keeps the highlighted row in view (keyboard), with the heading above it when the list scrolls
+    /// up to it.
     fn reveal(&self) {
-        if let Some((lv, ix)) = self.hl {
-            self.scroll[lv.min(LEVELS - 1)].scroll_to_item(ix);
-        }
+        let Some((lv, ix)) = self.hl else { return };
+        let scroll = &self.scroll[lv.min(LEVELS - 1)];
+        let heading = ix.checked_sub(1).filter(|&i| matches!(self.level(lv).get(i), Some(Item::Label(_))));
+        // (an item's bounds are its place before scrolling)
+        let above = |i: usize| scroll.bounds_for_item(i).is_some_and(|b| b.top() + scroll.offset().y < scroll.bounds().top());
+        scroll.scroll_to_item(heading.filter(|&i| above(i)).unwrap_or(ix));
     }
 
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -923,7 +926,7 @@ impl ContextMenu {
         p: &Palette,
     ) -> AnyElement {
         let (hover, pressed, m) = (p.hover, p.pressed, self.m);
-        let mut row = crate::i18n::row().h(px(m.row_h)).flex_shrink_0().gap(px(PAIR_GAP));
+        let mut row = crate::i18n::row().h(px(m.row_h)).flex_shrink_0().gap(px(m.pair_gap));
         for (h, item) in pair.iter().enumerate() {
             let Item::Action { label, icon, enabled, hint, .. } = item else { continue };
             let enabled = *enabled;
@@ -984,19 +987,36 @@ impl ContextMenu {
     /// level is taller than its room. `via`: the main window, when this is drawn in a popup.
     fn panel(&self, me: &Entity<Self>, via: Option<AnyWindowHandle>, lv: usize, h: f32, full: f32, p: &Palette) -> Div {
         let quick = lv == 0 && !self.quick.is_empty();
-        let rows: Vec<AnyElement> = self.level(lv).iter().enumerate().map(|(ix, item)| self.render_row(me, via, lv, ix, item, p)).collect();
+        let items = self.level(lv);
+        let rows: Vec<AnyElement> = items
+            .iter()
+            .enumerate()
+            .map(|(ix, item)| {
+                let row = self.render_row(me, via, lv, ix, item, p);
+                // (the gap above a row that follows another, `row_spacing`; one element per item
+                // still, as the keyboard's scrolling counts them)
+                match gap_before(&self.m, items, ix) {
+                    0. => row,
+                    gap => div().flex_shrink_0().pt(px(gap)).child(row).into_any_element(),
+                }
+            })
+            .collect();
         // a level taller than its room scrolls (Language, Encoding), with a scrollbar
-        let list: AnyElement = if full > h + 0.5 {
+        let list: AnyElement = if scrolls(h, full) {
             let list_h = h - top_room(&self.m, self.quick_h(lv)) - self.m.pad - 2.;
             let handle = self.scroll[lv].clone();
-            v_flex()
+            // (the scrollbar beside the scrolling list, not in it: there it moved with the rows, and
+            // counted as one of the list's items, which `reveal` finds by their number)
+            let list = v_flex()
                 .id(("cm-list", lv))
-                .h(px(list_h))
+                .size_full()
                 .overflow_y_scroll()
                 .track_scroll(&handle)
-                .vertical_scrollbar(&handle)
-                .children(rows)
-                .into_any_element()
+                // (the rows end before the scrollbar, which would cover their shortcuts and notes; it is
+                // on the right in right-to-left languages too)
+                .pr(px(self.m.pad + scrollbar_room(&self.m)))
+                .children(rows);
+            div().relative().h(px(list_h)).mr(px(-self.m.pad)).child(list).vertical_scrollbar(&handle).into_any_element()
         } else {
             v_flex().children(rows).into_any_element()
         };
@@ -1076,6 +1096,7 @@ impl ContextMenu {
         let items = self.level(lv);
         // (a level that scrolls: the rows move with it)
         let scrolled = f32::from(self.scroll[lv].offset().y);
+        let scrollbar = if levels.get(lv).is_some_and(|l| scrolls(l.2, l.3)) { scrollbar_room(&self.m) } else { 0. };
         // "3 of 12": the items, without separators and headings
         let count = items
             .iter()
@@ -1097,7 +1118,7 @@ impl ContextMenu {
                 .absolute()
                 .left(px(left))
                 .top(px(top))
-                .w(px(self.w(lv) - 2. * m.pad))
+                .w(px(self.w(lv) - 2. * m.pad - scrollbar))
                 .h(px(item_h(&m, item)))
                 .when(self.hl == Some((lv, ix)), |d| d.aria_active_descendant());
             let row = match item {
@@ -1105,11 +1126,11 @@ impl ContextMenu {
                 Item::Pair(pair) => {
                     // two items, each where its half is drawn
                     let rtl = crate::i18n::rtl();
-                    let w = (self.w(lv) - 2. * m.pad - PAIR_GAP) / 2.;
+                    let w = (self.w(lv) - 2. * m.pad - scrollbar - m.pair_gap) / 2.;
                     for (h, half) in pair.iter().enumerate() {
                         let Item::Action { label, enabled, hint, .. } = half else { continue };
                         pos += 1;
-                        let x = if (h == 1) != rtl { left + w + PAIR_GAP } else { left };
+                        let x = if (h == 1) != rtl { left + w + m.pair_gap } else { left };
                         let node = div()
                             .id(("cm-a11y-pair", ix * 2 + h))
                             .absolute()
@@ -1357,7 +1378,7 @@ fn popup_look(cx: &App) -> (WindowBackgroundAppearance, rp_win::popup::Backdrop,
 /// open now, the levels' places). Run outside the menu's updates: a new window draws at once and
 /// reads the menu.
 fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
-    let (want, display, dark, frame) = {
+    let (want, display, dark, frame, corners) = {
         let m = me.read(cx);
         if m.closed || !m.popup {
             return;
@@ -1371,7 +1392,7 @@ fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
                 (lv, m.open[..lv].to_vec(), Bounds::new(origin, size(px(m.w(lv)), px(h))))
             })
             .collect();
-        (want, m.display, m.dark, m.frame)
+        (want, m.display, m.dark, m.frame, rp_win::popup::Corners::for_radius(m.m.panel_radius))
     };
     let gone = me.update(cx, |m, _| m.popups.keep(&want));
     for h in gone {
@@ -1399,7 +1420,7 @@ fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
             ..Default::default()
         };
         let made = cx.open_window(options, move |window, cx| {
-            native_popup(window, backdrop, dark, frame);
+            native_popup(window, backdrop, dark, frame, corners);
             let view = cx.new(|cx| {
                 let observe = menu.upgrade().map(|m| cx.observe(&m, |_, _, cx| cx.notify()));
                 MenuLevel { menu: menu.clone(), lv, material, _observe: observe }
@@ -1428,13 +1449,13 @@ fn sync_popups(me: &Entity<ContextMenu>, cx: &mut App) {
     }
 }
 
-/// The popup's native window: no activation on click, rounded corners, the frame in `frame`'s
-/// colour or else the system's, the material (Windows).
-fn native_popup(window: &Window, backdrop: rp_win::popup::Backdrop, dark: bool, frame: Option<Hsla>) {
+/// The popup's native window: no activation on click, the corners nearest to the menus' radius,
+/// the frame in `frame`'s colour or else the system's, the material (Windows).
+fn native_popup(window: &Window, backdrop: rp_win::popup::Backdrop, dark: bool, frame: Option<Hsla>, corners: rp_win::popup::Corners) {
     if let Some(hwnd) = crate::theme::native_hwnd(window) {
         let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
         let frame = frame.map(|f| f.to_rgb()).map(|c| [byte(c.r), byte(c.g), byte(c.b)]);
-        rp_win::popup::prepare(hwnd, backdrop, dark, frame);
+        rp_win::popup::prepare(hwnd, backdrop, dark, frame, corners);
     }
 }
 
@@ -1473,7 +1494,7 @@ fn fit_w(m: &MenuMetrics, items: &[Item], room: f32, window: &Window) -> f32 {
     if w <= 0. {
         return m.menu_w;
     }
-    let scrollbar = if level_h(m, items, 0.) > room { SCROLLBAR_W } else { 0. };
+    let scrollbar = if level_h(m, items, 0.) > room { scrollbar_room(m) } else { 0. };
     (w + scrollbar).ceil().min(MENU_MAX_W)
 }
 
@@ -1510,7 +1531,7 @@ fn fit_subs(
 
 /// The labels of `items` that are too long for a level `w` wide, shortened as paths into `short`.
 fn shorten_paths(m: &MenuMetrics, items: &[Item], w: f32, room: f32, short: &mut HashMap<SharedString, SharedString>, window: &Window) {
-    let scrollbar = if level_h(m, items, 0.) > room { SCROLLBAR_W } else { 0. };
+    let scrollbar = if level_h(m, items, 0.) > room { scrollbar_room(m) } else { 0. };
     for item in items {
         let Item::Action { label, .. } = item else { continue };
         // (what the row needs beside its label)
@@ -1557,9 +1578,30 @@ fn top_room(m: &MenuMetrics, quick_h: f32) -> f32 {
     if quick_h > 0. { quick_h } else { m.pad_top }
 }
 
-/// A level's height: the room above its rows (`top_room`), its rows and the padding under them.
+/// Whether a level shown `h` high scrolls, its rows being `full` high.
+fn scrolls(h: f32, full: f32) -> bool {
+    full > h + 0.5
+}
+
+/// What a scrollbar takes from the width of a level's rows, beside the panel's padding.
+fn scrollbar_room(m: &MenuMetrics) -> f32 {
+    (SCROLLBAR_W - m.pad).max(0.)
+}
+
+/// A level's height: the room above its rows (`top_room`), its rows with the gaps between them
+/// and the padding under them.
 fn level_h(m: &MenuMetrics, items: &[Item], quick_h: f32) -> f32 {
-    top_room(m, quick_h) + items.iter().map(|i| item_h(m, i)).sum::<f32>() + m.pad
+    top_room(m, quick_h) + (0..items.len()).map(|ix| gap_before(m, items, ix) + item_h(m, &items[ix])).sum::<f32>() + m.pad
+}
+
+/// The gap above item `ix`: `row_spacing` between two rows, none next to a separator or a heading
+/// (they have room of their own) or above the first.
+fn gap_before(m: &MenuMetrics, items: &[Item], ix: usize) -> f32 {
+    let row = |i: &Item| matches!(i, Item::Action { .. } | Item::Sub { .. } | Item::Pair(_));
+    match ix.checked_sub(1).map(|prev| (&items[prev], &items[ix])) {
+        Some((a, b)) if row(a) && row(b) => m.row_spacing,
+        _ => 0.,
+    }
 }
 
 fn item_h(m: &MenuMetrics, item: &Item) -> f32 {
@@ -1570,9 +1612,9 @@ fn item_h(m: &MenuMetrics, item: &Item) -> f32 {
     }
 }
 
-/// The top of row `ix` from the panel's top.
+/// The top of row `ix` from the panel's top (below the gap above it).
 fn row_top(m: &MenuMetrics, items: &[Item], ix: usize, quick_h: f32) -> f32 {
-    top_room(m, quick_h) + items.iter().take(ix).map(|i| item_h(m, i)).sum::<f32>()
+    top_room(m, quick_h) + (0..=ix).map(|i| gap_before(m, items, i)).sum::<f32>() + items.iter().take(ix).map(|i| item_h(m, i)).sum::<f32>()
 }
 
 fn selectable(item: &Item) -> bool {
@@ -1588,7 +1630,7 @@ fn pair_fits(item: &Item, m: &MenuMetrics, menu_w: f32, window: &Window) -> bool
     let Item::Action { label, hint, .. } = item else { return false };
     let measure = |text: &str, size: f32| text_w(text, px(size), window);
     // (as `render_pair` draws a half: the padding each side, the icon, the gaps between the parts)
-    let half = (menu_w - 2. * m.pad - PAIR_GAP) / 2.;
+    let half = (menu_w - 2. * m.pad - m.pair_gap) / 2.;
     let hint_w = hint.as_ref().map_or(0., |h| m.row_gap + measure(h, m.hint_text));
     let room = half - 2. * m.row_pad_x - m.row_icon - m.row_gap - hint_w;
     // (a pixel to spare against rounding)
@@ -1868,5 +1910,31 @@ mod popup_tests {
         // on to Edit: both go, although the third would stand in the same place
         assert_eq!(p.keep(&[(0, vec![], at(0.)), (1, vec![1], at(100.)), (2, vec![1, 3], at(200.))]), [2, 3]);
         assert!(p.has(0) && !p.has(1) && !p.has(2));
+    }
+}
+
+#[cfg(test)]
+mod spacing_tests {
+    use super::{Fit, Item, gap_before, level_h, row_top};
+    use crate::menu_metrics::MenuMetrics;
+
+    // (the rows touching, whatever the sizes' own gap is)
+    const LARGE: MenuMetrics = MenuMetrics { row_spacing: 0., ..MenuMetrics::LARGE };
+
+    fn row() -> Item {
+        Item::Sub { label: "a".into(), icon: None, enabled: true, items: Vec::new(), fit: Fit::Text }
+    }
+
+    #[test]
+    fn row_spacing_is_only_between_two_rows() {
+        let items = [row(), row(), Item::Separator, row(), Item::Label("h".into()), row(), row()];
+        let m = MenuMetrics { row_spacing: 5., ..LARGE };
+        let gaps: Vec<f32> = (0..items.len()).map(|ix| gap_before(&m, &items, ix)).collect();
+        assert_eq!(gaps, [0., 5., 0., 0., 0., 0., 5.]);
+        assert_eq!(level_h(&m, &items, 0.), level_h(&LARGE, &items, 0.) + 10.);
+        assert_eq!(row_top(&m, &items, 1, 0.), m.pad_top + m.row_h + 5.);
+        assert_eq!(row_top(&m, &items, 6, 0.), row_top(&LARGE, &items, 6, 0.) + 10.);
+        // none: the rows touch
+        assert!((0..items.len()).all(|ix| gap_before(&LARGE, &items, ix) == 0.));
     }
 }

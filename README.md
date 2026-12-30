@@ -103,6 +103,9 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
 **Windows:** download `rustypad-win-x64-Setup.exe` (x64) or `rustypad-win-arm64-Setup.exe` (ARM64)
 from the [releases](https://github.com/pmrochen/rustypad/releases), or the portable zip.
 
+From 0.9.0, the Windows installers and programs are signed with a code signing certificate issued
+to Paweł Mrocheń (Certum's Open Source Code Signing), so Windows shows that name as the publisher.
+
 From 0.8.0, each release's files are scanned on
 [VirusTotal](https://www.virustotal.com) (the reports are linked at the end of its notes) and carry
 GitHub's build provenance: `gh attestation verify <file> --repo pmrochen/rustypad` shows that a file
@@ -209,10 +212,9 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or
 conditions.
 
-The parts adapted from [rustyfiles](https://github.com/gelenmedya/rustyfiles) (the tray icon, the question dialog
-and the splash's 3-D scene) are © Özer Güzel and stay under the MIT license alone. The licenses and notices of
-everything else that ships with rustypad are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES), which is in every
-download too.
+The parts of rustypad adapted from [rustyfiles](https://github.com/gelenmedya/rustyfiles) are © Özer Güzel and
+stay under the MIT license alone. The licenses and notices of everything else
+that ships with rustypad are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES), which is in every download too.
 
 Built with [GPUI](https://www.gpui.rs) and [gpui-kit](https://gpui-kit.com),
 [syntect](https://github.com/trishume/syntect), [Velopack](https://velopack.io),

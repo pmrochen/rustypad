@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName as L;
+use gpui_kit::base::LogicalStyledExt as _;
 use gpui_kit::component::notification::{Notification, NotificationType};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::{Icon, TitleBar, WindowExt as _, h_flex, v_flex};
@@ -22,6 +23,7 @@ use rp_core::text_ops;
 
 use crate::actions::*;
 use crate::document::{self, DocEvent, Document};
+use crate::question::Answer;
 use crate::t;
 use crate::theme::{self, Palette};
 
@@ -438,7 +440,7 @@ impl Workspace {
         if let Some(doc) = tab.doc().cloned()
             && doc.read(cx).dirty
         {
-            if crate::prompt::is_open(window, cx) {
+            if crate::question::is_open(window, cx) {
                 return;
             }
             let title = doc.read(cx).title();
@@ -855,7 +857,7 @@ impl Workspace {
     /// The file changed on disk: reload it, or ask when there are unsaved changes here.
     fn check_disk(&mut self, doc: &Entity<Document>, window: &mut Window, cx: &mut Context<Self>) {
         // (asked again the next time the window or the tab comes back, once no other question is open)
-        if self.disk_prompt_open || crate::prompt::is_open(window, cx) {
+        if self.disk_prompt_open || crate::question::is_open(window, cx) {
             return;
         }
         let ask = doc.update(cx, |d, cx| d.check_disk(window, cx));
@@ -865,10 +867,10 @@ impl Workspace {
         self.disk_prompt_open = true;
         let title = doc.read(cx).title();
         // keeping the text is the main answer: Enter must never throw changes away
-        let answer = crate::prompt::ask(
+        let answer = crate::question::ask(
             crate::i18n::tf("{name} was changed by another program.", &[("name", &title)]),
             Some(t!("Do you want to reload it and lose your changes here?").to_string()),
-            vec![(t!("Keep my changes").into(), crate::prompt::Kind::Primary), (t!("Reload").into(), crate::prompt::Kind::Normal)],
+            [Answer::main(t!("Keep my changes")), Answer::plain(t!("Reload"))],
             window,
             cx,
         );
@@ -904,7 +906,7 @@ impl Workspace {
             return true;
         }
         // (the window's question is still open: the close button was pressed again)
-        if crate::prompt::is_open(window, cx) {
+        if crate::question::is_open(window, cx) {
             return false;
         }
         let msg = if dirty.len() == 1 {
@@ -1163,6 +1165,9 @@ impl Workspace {
             let go_ok = go_ok.clone();
             dialog
                 .title(t!("Go to line"))
+                // (opaque: the theme's background lets the window's material through)
+                .bg(Palette::for_window(window, cx).card_bg)
+                .text_start(cx)
                 .w(px(360.))
                 .child(
                     v_flex().gap_2().pb(DIALOG_RING_ROOM).child(div().text_sm().child(prompt.clone())).child(
@@ -1319,7 +1324,7 @@ impl Workspace {
         let s = crate::settings::get(cx).clone();
         let (h, tab_gap) = tab_strip(s.compact_window, s.menu_bar, window.scale_factor());
         // (no tab tooltips over an open menu or question)
-        let menu_closed = self.context_menu.is_none() && !crate::prompt::is_open(window, cx);
+        let menu_closed = self.context_menu.is_none() && !crate::question::is_open(window, cx);
         let mut tabs = h_flex()
             .id("tabs")
             .role(Role::TabList)
@@ -1965,19 +1970,16 @@ impl Render for Workspace {
             .children(self.print_view.clone())
             // over everything: the editor's right-click menu (and the print dialog's lists)
             .children(self.context_menu.clone());
-        // A question (prompt.rs) goes over all of it, beside the element with the commands rather
-        // than inside it: while the question has the keyboard, the app's shortcuts find no handler.
-        div().relative().size_full().child(content).children(crate::prompt::current(window, cx)).child(notice_region(window, cx))
+        div().relative().size_full().child(content).child(notice_region(window, cx))
     }
 }
 
 /// The question about unsaved changes: Save (0), Don't save (1), Cancel (2, also Escape).
 fn ask_save(question: String, window: &mut Window, cx: &mut App) -> futures::channel::oneshot::Receiver<usize> {
-    use crate::prompt::Kind;
-    crate::prompt::ask(
+    crate::question::ask(
         question,
         Some(t!("Your changes will be lost if you don't save them.").to_string()),
-        vec![(t!("Save").into(), Kind::Primary), (t!("Don't save").into(), Kind::Normal), (t!("Cancel").into(), Kind::Normal)],
+        [Answer::main(t!("Save")), Answer::plain(t!("Don't save")), Answer::plain(t!("Cancel"))],
         window,
         cx,
     )

@@ -47,8 +47,8 @@ Notepad and like rustyfiles**.
 | UI languages | 21: en, pl-PL, de-DE, fr-FR, es-ES, it-IT, nl-NL, pt-BR, ru-RU, uk-UA, tr-TR, id-ID, vi-VN, th-TH, hi-IN, ja-JP, ko-KR, zh-CN, zh-TW, ar, he-IL (id, nl, vi, th and hi added in December 2026: the languages ibis Office has that rustypad had not) |
 | Replacing Notepad | opt-in, both ways: per-user file associations (HKCU) **and** an IFEO `notepad.exe` redirect (elevated helper); both off by default |
 | rustyfiles companion | same look & settings layout; CLI/single-instance hooks so rustyfiles can use rustypad as its editor; "Open containing folder" opens the folder in rustyfiles when it is installed, on Windows and Linux (`rustyfiles --select <file>`: a new tab, the file selected), else Explorer or the desktop's file manager; same Velopack/update/About setup. No "Match rustyfiles" option: rustypad never reads rustyfiles' settings (removed at the owner's request) |
-| App icon | a notepad sheet with `</>` brackets. Since December 2026 in rustyfiles lite's colours: an ember sheet (`#ffa060→#c2410c`, `#ff7a2a→#b8380a`) with a cream `</>` (`#ffffff→#ffe7d1`), in the app's icon and the About page's wordmark. The original graphite one (rustyfiles' palette, `#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) is the source, kept for the splash and the README's banner; to go back, `ICON_COLOURS = Colours::Graphite` in tools/make-icon |
-| Wordmark | the icon beside the name, made like rustyfiles' (`tools/make_wordmark.py` there): its font (Bricolage Grotesque 96pt SemiBold), sizes and colours, "rusty" in ink and "pad" in ember. At the top of About, on the installer splash (placed as rustyfiles' splash, the logo in 3-D as there; the flat one with `--splash-2d`). The README opens with a banner made the same way as the splash, the full width of the page |
+| App icon | a notepad sheet with `</>` brackets. Since December 2026 in rustyfiles lite's colours: an ember sheet (`#ffa060→#c2410c`, `#ff7a2a→#b8380a`) with a cream `</>` (`#ffffff→#ffe7d1`), in the app's icon and the About page's wordmark. The original graphite one (rustyfiles' palette, `#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) is the source; to go back, `ICON_COLOURS = Colours::Graphite` in tools/make-icon |
+| Wordmark | the icon beside the name, made like rustyfiles' (`tools/make_wordmark.py` there): its font (Bricolage Grotesque 96pt SemiBold), sizes and colours, "rusty" in ink and "pad" in ember. At the top of About, on the installer splash (placed as rustyfiles' splash; in the logo's place our own 3-D scene, the notepad as sheets of glass, or the flat graphite logo with `--splash-2d`). The README opens with a banner made the same way as the splash, the full width of the page |
 | Defaults | system theme and language; the editor font is the first installed of `ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', 'Ubuntu Mono', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', Consolas, 'Courier New', monospace` (the universal list, as a reference across systems); word wrap on; line numbers on; minimap off; preview of newly opened documents off (each tab then has its own switch); Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only); large icon buttons in the context menu off (small icon-only buttons); menu bar off (since December 2026: a menu button in the title bar, in the place of the app's icon, opens a short menu of File, Edit, View and Settings); Compact menus off on Windows, on elsewhere; highlight the current line on |
 | Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; the underlines from `Check`, Autocorrect from `ComprehensiveCheck` as Notepad's (the user's `default.acl`, the dictionary's built-in fixes and the corrections Windows is sure of: "recieve" → "receive", not "teh", which has several suggestions; a capital at the start is kept); prose and document formats (plain text, Markdown, LaTeX, HTML, reStructuredText, AsciiDoc, Org…) are checked throughout but for the code and markup in them (a Markdown code block is checked as code; LaTeX's commands and math and HTML's tags are not checked, HTML's text attributes such as `alt` and `title` are), programs, scripts and data files in their comments and documentation strings (Python's and Julia's docstrings, GraphQL's descriptions, Elixir's `@doc`, Clojure's and Lisp's), string literals only with Check strings in code (`spell_check_strings`, off by default; strings of two words or more, without escapes and placeholders) (`rp_core::spell`). Linux: the system's Hunspell dictionaries through `spellbook` (pure Rust, `rp_win::spell`'s `hunspell.rs`), added words in Enchant's personal list (`~/.config/enchant/<lang>.dic`, shared with GNOME's apps), no Autocorrect (no system list of corrections; PORTING.md). macOS: NSSpellChecker (planned) |
 | Versions | below 1.0.0 until the owner decides otherwise (start: 0.1.0) |
@@ -73,7 +73,9 @@ crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings
                  (`markdown::html`), HTML of the other documents and what all of it shares (html.rs, with
                  page.css, source.css and data.css), freedesktop entries
                  (desktop_entry: the menu entry with its MIME types, autostart)
-crates/rp-win    Windows integration with the same API everywhere (stubs where not ported): tray,
+crates/rp-win    Windows integration with the same API everywhere (stubs where not ported): tray (tray/windows.rs
+                 is our own since December 2026, written without rustyfiles' code at hand so that it is
+                 under both licenses: do not bring code of rustyfiles' tray back into it),
                  file associations, Notepad (IFEO) redirect, start with Windows, accent/version (on
                  Linux the accent and reduced motion from the XDG settings portal), spell checking
                  (ISpellChecker on its own COM thread), HTML on the clipboard (clipboard.rs, for Copy and Cut:
@@ -162,6 +164,11 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/print_preview.rs what the preview shows made ready for printing ("Print the preview", below): the
                       document into `rich::Doc` (Markdown by the preview's own parser, code by its highlighter),
                       its pictures read, the fonts measured, all without a window, so also in the background
+  src/question.rs     the app's questions (`ask`: a title, a message, answers), on gpui-component's `AlertDialog`
+                      with our own row of buttons: the keyboard starts on the main answer (Cancel, when a file would
+                      be replaced), arrows as well as Tab, no answer from a held Enter. The dialog takes only plain
+                      text as its title, for its name to screen readers, so the title has gpui-component's size, as Go to
+                      line's. How much dialogs dim the window: `overlay` in `theme::apply`
   src/spelling.rs     dictionary choice, wavy underlines, the spelling actions (suggestions are in ctx_menu:
                       the check gives none, they are asked for the word the right-click menu opens on),
                       and the Spelling submenu's items (`menu_items`: Spell checking, Autocorrect on Windows,
@@ -173,7 +180,7 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       selection, the command `EvaluateExpression` (Alt+=). "Math expressions", below
   src/menu_metrics.rs the menus' and the menu bar's sizes in one place: `LARGE` (rustyfiles' sizes) and
                       `COMPACT` (Appearance › Compact menus, `compact_menus`: bar 32 whatever Compact tab strip,
-                      toolbar buttons 28 × 26, rows 26 with padding 8, separators 6 + 1 + 6, panel padding 6,
+                      toolbar buttons 28 × 26, rows 26 with padding 8 (`row_spacing`, the gap between two rows: 4 large, 2 compact; `pair_gap`, between Undo and Redo side by side: 5 large, 4 compact), separators 6 + 1 + 6, panel padding 6,
                       Obsidian's look), and `NAMED_BUTTONS` (the right-click menu's large buttons with names).
                       Change a size there, not in the drawing code. The buttons on top of the right-click
                       menu have their own gaps above and below (`quick_top`, `quick_bottom`); the other
@@ -240,29 +247,35 @@ vendor/          temporary patched copies of crates.io crates (velopack, accessk
                  gpui-component), see each
                  VENDORED.md and "Vendored crates" below
 tools/make-icon  colours the graphite logo (`ICON_COLOURS`: ember, rustyfiles lite's colours, or graphite) into
-                 rustypad.svg and rustypad-small.svg, renders those into rustypad.ico and rustypad.png and
-                 the graphite logo into splash.png and the README's banner
+                 rustypad.svg and rustypad-small.svg, renders those into rustypad.ico and rustypad.png, makes
+                 splash.png and the README's banner
                  (rustypad-banner.png: the splash made 1280 × 300, drawn at 2×, the logo 1.25 and the name
-                 1.9 times as big, rounded corners; its 3-D logo is banner-3d.png from
-                 `node render.js --banner`), and writes the wordmark
+                 1.9 times as big, rounded corners; its 3-D scene is a render of its own), and writes the wordmark
                  (the logo beside the name, as rustyfiles': Bricolage Grotesque 96pt SemiBold as outlines,
                  "rusty" #f2f0ec / #1b1a1f, "pad" #ff6a1a; the splash's name in Bold and one colour, on a
                  background of dim Rust code (from rp_core::text_ops, in Cascadia Mono) with sparkling
                  letters instead of rustyfiles' dots and ribbon (`-- --splash-falling`: the letters as
                  sparks that have dropped down, tails dissolving upward); the fonts are in tools/make-icon/fonts,
-                 OFL). The splash's logo is the 3-D render in
-                 tools/make-icon/splash; `cargo run -p make-icon -- --splash-2d` puts the flat logo instead
+                 OFL). In the logo's place the splash has the 3-D scene in
+                 tools/make-icon/splash (`put_scene`); `cargo run -p make-icon -- --splash-2d` puts the flat logo instead
                  (its `</>` glowing as rustyfiles' bolt). The choice is not remembered: a run without the
-                 flag puts the 3-D logo back, so to keep the flat splash, pass the flag every time
-tools/splash3d   the splash's 3-D logo, as rustyfiles' splash scene (three.js in headless Chrome, software
-                 WebGL): extruded sheets with bevels, the `</>` glowing in slots. After changing the logo:
-                 `cd tools/splash3d && npm install && node render.js && node render.js --banner`
-                 (CHROME=path if Chrome is elsewhere), then `cargo run -p make-icon`
+                 flag puts the 3-D scene back, so to keep the flat splash, pass the flag every time
+tools/splash3d   the splash's and the banner's 3-D scene (since December 2026 our own, the owner's choice of six
+                 concepts, instead of one adapted from rustyfiles): the notepad as three sheets of glass, the
+                 `</>` glowing on the first, lines of code on the second. render.py makes it in Blender (the Python
+                 package `bpy`, on the processor; its glow and how it lights the code behind are worked out
+                 there too) and writes two pictures of each into tools/make-icon/splash: the scene's light, and
+                 how much of the background shows. It has its own shapes and does not read the logo's SVG. The
+                 commands are under "Commands"; `--draft` is quick. Blender is GPL, but only
+                 this tool uses it and nothing of it ships. Its place and size are in both render.py
+                 (`PICTURES`) and make-icon (`SPLASH`, `BANNER`): change them together
 tools/make-notices  writes THIRD_PARTY_NOTICES (see "Licenses and notices"): the crates' notices from Cargo.lock and
                  their sources, the rest from its notices.toml and texts/
 scripts/         i18n_source.py, i18n_check.py, i18n_merge.py; smoke_linux.sh (CI's start-up check on Linux);
                  linux_packages.sh (the .deb and .rpm, for release.yml and CI); release_notes.py (puts
-                 a tag's notes on its published GitHub release, keeping the VirusTotal links)
+                 a tag's notes on its published GitHub release, keeping the VirusTotal links);
+                 check_signatures.ps1 (release.yml and sign-test.yml: every Windows program in the
+                 packages is signed and timestamped)
 .github/release-notes/  each release's notes, <tag>.md, written for it (see "Release workflow")
 LICENSE_MIT, LICENSE_APACHE, THIRD_PARTY_NOTICES  in every package, beside the program
 packaging/       copyright (the .deb's) and nfpm.yaml: the Linux .deb and .rpm (release.yml; the menu entry from
@@ -283,9 +296,10 @@ cargo clippy --workspace -- -D warnings     # must be clean (CI enforces it)
 cargo fmt --all                             # rustfmt.toml: max_width 140
 cargo build --profile fast -p rp-app        # optimized without LTO, for quick perf checks
 cargo run -p make-notices                   # after any change to Cargo.lock or to what ships (THIRD_PARTY_NOTICES); -- --check is CI's
-cargo run -p make-icon                      # after editing assets/rustypad-graphite*.svg (icon, wordmark, 3-D splash)
-cargo run -p make-icon -- --splash-2d       # the same, with the flat logo on the splash instead of the 3-D one
-cd tools/splash3d && npm install && node render.js && node render.js --banner   # redraw the 3-D logo (Node + Chrome), then make-icon
+cargo run -p make-icon                      # after editing assets/rustypad-graphite*.svg (icon, wordmark, splash, banner)
+cargo run -p make-icon -- --splash-2d       # the same, with the flat logo on the splash instead of the 3-D scene
+cd tools/splash3d && python3.13 -m venv .venv && .venv/bin/pip install -r requirements.txt   # once: Blender as a Python package (430 MB)
+tools/splash3d/.venv/bin/python tools/splash3d/render.py   # redraw the 3-D scene (about a minute), then make-icon
 python3 scripts/i18n_source.py              # after adding/changing UI strings
 python3 scripts/i18n_check.py [--strict]    # translation coverage and placeholder check
 ```
@@ -444,6 +458,19 @@ standing rule): every change to what ships comes with its notice in the same com
    report links to the end of the release notes (after `<!-- virustotal -->`: keep that part when
    editing the notes) and shows the x64 installer's report under Deployments › VirusTotal. It needs
    the `VT_API_KEY` secret (without it the job does nothing) and can be run by hand for an older tag.
+   **Code signing** (Windows, from December 2026): the owner's Certum Open Source Code Signing
+   certificate in the cloud (SimplySign, RSA 3072, issued to "Open Source Developer, Paweł Mrocheń",
+   renewed yearly). Job `build-windows` builds both programs with no secrets and read-only access; job
+   `release` (GitHub environment `code-signing`, secrets `CERTUM_USERNAME` and `CERTUM_TOTP_SECRET`, the
+   Base32 secret of the SimplySign app's QR code) logs Certum's SimplySign Desktop in on the runner
+   with `jay0lee/certum-cloud-code-sign` (its code reviewed, pinned to a commit: update it only after
+   reading the new code, as it gets the secret), and `vpk pack --signTemplate` signs every program it
+   packs and both Setup.exe files with the SDK's x64 signtool, timestamped by `time.certum.pl`;
+   `scripts/check_signatures.ps1` then stops the release if any program is unsigned. The attestations
+   come after signing. Without the secrets the release is made unsigned, with a warning. Signing
+   jobs share the concurrency group `certum-signing`, because overlapping SimplySign logins fail and
+   repeated failures can lock the account. `sign-test.yml` (run by hand) signs an x64 build the same
+   way without publishing anything and keeps the signed Setup.exe and zip as its artifact.
 5. Installed copies check 30 s after start and every 2 h, download in the background, and apply at
    the next start or via About › Restart and update. On Windows both show rustypad's own splash window
    (`update_splash.rs`) while Velopack applies the update silently, instead of Velopack's progress
@@ -463,7 +490,9 @@ release build and a start-up check (PORTING.md).
   way counts as present (`Popups::opening`), and one that arrives after its menu closed or moved on is
   removed at once; closing the menu cancels those still on their way. `rp_win::popup`
   subclasses each to answer `WM_MOUSEACTIVATE` with `MA_NOACTIVATE` (GPUI answers `MA_ACTIVATE`, which
-  would take the focus and the active look from the main window), sets small rounded corners, the
+  would take the focus and the active look from the main window), sets rounded corners (Windows has
+  three: `menu_metrics`' `panel_radius` under 2 gives square ones, under 6 small, about 4 px, else
+  normal, about 8 px; `rp_win::popup::Corners::for_radius`), the
   thin frame Windows draws along them (gpui 0.3.0 hides it on every popup, `DWMWA_BORDER_COLOR` = none;
   without it the corners did not show either, December 2026). Its look is `ctx_menu::DIVIDER_FRAME`:
   `false` (the default, the owner's choice of 24 December 2026) the system's own colour, a darker
@@ -590,7 +619,7 @@ release build and a start-up check (PORTING.md).
     check too; in rustypad's own highlighter route (below) keep this change or get it upstream first.
 - Testing the UI on Windows from a script: when the desktop is locked, SendInput and screen capture
   are refused, but UI Automation still works. The app exposes its tree (title-bar Close, menu bar,
-  menu items, the editor); the app's questions (`prompt.rs`, drawn in the window) and the Print
+  menu items, the editor); the app's questions (`question.rs`, drawn in the window) and the Print
   dialog are in the main window's tree, their buttons UIA-invokable;
   GPUI buttons without UIA Invoke can be clicked with posted `WM_LBUTTONDOWN/UP` at their bounding
   box (to the HWND owning the element, as menus are popups), and text typed with posted `WM_CHAR`.
@@ -614,9 +643,8 @@ release build and a start-up check (PORTING.md).
   the items of its dropdown menus (Settings' lists) have no Invoke (the keyboard works); a Settings
   list opens for a screen reader by `settings_view::press`, a click where the button is drawn, as
   GPUI does for a Click without a handler. The command palette keeps the keyboard in its box, so the
-  chosen entry is announced through a live region rather than as the focus. A question (`prompt.rs`)
-  is a dialog named by its title and described by its message, the button with the keyboard ring its
-  active descendant (heard as the focus). The Print dialog keeps the keyboard on itself too: its
+  chosen entry is announced through a live region rather than as the focus. A question (`question.rs`)
+  is a dialog named by its title and described by its message; its buttons take the keyboard one by one. The Print dialog keeps the keyboard on itself too: its
   fields are combo boxes (Expand opens their lists, which take the focus), the page shown in the
   preview is a live region. Static text (a card's
   words, About) is heard through the controls' names and descriptions, not as text of its own.
@@ -839,6 +867,12 @@ release build and a start-up check (PORTING.md).
   - Web pictures and badges (`https://` images) in the Markdown preview. They need an HTTP client in
     the app (a new dependency of weight) and requests to other servers when a file is opened, which
     matters for privacy; if added, opt-in and off by default. Today only local and `data:` pictures show.
+  - The tray icon's menu on Windows in the look of the in-app menus (rows, icons, corners, material, Compact
+    menus), in rustypad's theme instead of Windows' app mode (the owner's idea, December 2026, left for
+    later). `ctx_menu` relies on a rustypad window for the keyboard, the click elsewhere that closes it and
+    screen readers, and in the background there is none: the menu needs a window of its own for these, opened
+    above the icon at its monitor's scaling. Measure first how long it takes to show with no window open.
+    Not on Linux: the desktop's panel draws the menu there.
   - **Highlighting only the visible part of a large text** (a change to `vendor/gpui-component`'s
     `syntect_backend.rs`). Today a text over 64 KB is parsed whole after each pause in typing, so its
     colours are right only 10–11 s (1 MB) or 18–19 s (2 MB of Markdown) after the last edit. syntect
@@ -1074,6 +1108,18 @@ release build and a start-up check (PORTING.md).
     window everywhere but macOS. rustypad now sets `QuitMode::Explicit` (`lib.rs`) and quits itself
     in `app::last_window_closed`. Checked: the process stays and the tray icon brings the window
     back. File › Exit quits, and so does closing the window with the option off.
+    The rewritten icon (PR 97) was checked on Windows 11 (build 26300, x64, 150 %, one monitor, debug build,
+    29 December 2026) with real clicks and keys: click, double-click, each menu entry, Win+B with Enter,
+    Shift+F10 and the context-menu key, unsaved text back, `TaskbarCreated` posted to its window. Not
+    checked: the menu in dark Windows, a real restart of Explorer, other scalings, a second monitor, an icon
+    outside the overflow flyout, notifications (nothing sends one yet), Narrator and NVDA, ARM64.
+    The menu follows a new UI language, and New window, Settings, a click and Enter open a window that has the
+    keyboard (`crate::take_keyboard`; same machine and day). So does a double-click: its second click gives the
+    keyboard back to the overflow flyout, so it is a request of its own (`tray::Request::Raise`) that brings the
+    window to the front again and never opens one. The icon is not removed and added again when a window opens
+    (`window_ready`). Checked there on 30 December 2026 by typing after each, with the menu bar on: double-clicks
+    of 100 to 470 ms with no window open (12 of 12; before, 0 of 11) and with one open (8 of 8), single clicks,
+    Enter, New window, Settings, and Alt+F4 right after a double-click (the icon stays).
   - **IFEO redirect**: Windows 11 has its own `notepad.exe` key for the Store Notepad, with
     `UseFilter = 1` and three subkeys (`0`, `1`, `2`) whose `FilterFullPath` is
     `C:\Windows\System32\notepad.exe`, `C:\Windows\SysWOW64\notepad.exe` or `C:\Windows\notepad.exe`
