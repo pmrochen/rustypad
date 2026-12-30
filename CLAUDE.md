@@ -334,7 +334,13 @@ a separate single-instance group.
   group, default keys with `secondary-` for Ctrl/Cmd), the action to `actions.rs`, the handler to
   `Workspace::render`, and a menu item if it belongs in a menu. The Actions page, the command
   palette and menu shortcut hints pick it up automatically. Default keys must not conflict
-  (a test checks it).
+  (a test checks it). While the Print dialog, the PDF export, Settings, the command palette or one of
+  the app's menus is open, only the keys of `rp_core::keymap::IN_DIALOGS` work (the text boxes' own, Full
+  screen, the window menu): they are drawn inside the workspace, whose commands would change the document
+  under them. The workspace then has the key context `Covered` (`Workspace::covered`), which the other
+  bindings exclude (`actions::bind_keys`); a new pop-up drawn there belongs in `covered`. What a menu's row
+  or the palette runs is sent as an action, not by its keys, so it works. A menu closes when a tab is
+  activated or Settings opens from outside (`Workspace::leave_menu`), as the keyboard goes there.
   After a change of shortcuts the whole keymap is made again (`actions::bind_keys`): gpui-kit's
   bindings as they were at start-up, then `rp_core::keymap::bindings`. So whatever binds keys of its
   own must do it before the first `bind_keys`, or its keys go with the next change.
@@ -648,10 +654,10 @@ release build and a start-up check (PORTING.md).
   chosen entry is announced through a live region rather than as the focus. A question (`question.rs`)
   is a dialog named by its title and described by its message; its buttons take the keyboard one by one. The Print dialog keeps the keyboard on itself too: its
   fields are combo boxes (Expand opens their lists, which take the focus), the page shown in the
-  preview is a live region. Tab stays in it, in the PDF export's and in the app's menus and lists, as
+  preview is a live region. Tab stays in it, in the PDF export's, Settings, the command palette and the app's menus and lists, as
   each is a focus trap (gpui-base's `focus_trap`): without one, Tab went on to the editor under the
-  dialog and the next one typed into the document. Tab goes only between a dialog's text boxes, as its
-  other controls take no focus. Static text (a card's
+  dialog and the next one typed into the document. In the Print dialog Tab goes only between the text boxes,
+  as its other controls take no focus. Static text (a card's
   words, About) is heard through the controls' names and descriptions, not as text of its own.
 - **Known issue on Linux: the editor and the print preview draw a variable font at its default
   weight** (Cascadia Mono and Ubuntu Mono with Font weight 700 look Regular), while printing uses the
@@ -1063,7 +1069,9 @@ release build and a start-up check (PORTING.md).
     100,000 bytes away), on by default, with the switch Outline matching brackets in Settings › Editor (`match_brackets`;
     the owner's choice, December 2026). Not in plain text, for which gpui-component defines no brackets; in JSON only `{}`
     and `[]`. Brackets in strings and comments do not count, for which the vendored highlighter tells them from code
-    (`syntax_contexts`). Checked on Linux only (x86_64, Light and Dark).
+    (`syntax_contexts`); but `{}` in a Rust format string gets a box, as the highlighter takes it for a placeholder.
+    Checked on Linux (x86_64) and Windows 11 (x64, 150 %, posted input), Light and Dark. Not checked: a real mouse and
+    keyboard, other scalings, ARM64, Narrator and NVDA.
   - *Keys*: gpui-kit now has its own Shift+F10 (the text boxes' menu: in the find bar and the Settings search it opens
     Cut, Copy, Paste, Select All) and Ctrl+Shift+Z (Redo). In the editor rustypad's commands still answer both.
   - *The preview* shows the bullet of an empty list item, as the printed preview did.

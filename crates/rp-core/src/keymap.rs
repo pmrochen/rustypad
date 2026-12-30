@@ -148,6 +148,11 @@ pub fn available(action: &str) -> bool {
     !cfg!(target_os = "macos") || !NOT_ON_MACOS.contains(&action)
 }
 
+/// Commands whose keys also work while something covers the window (the Print dialog, Settings, the
+/// command palette, an open menu): those of its text boxes, and the window's own. The others would change the
+/// document under it, which has not got the keyboard.
+pub const IN_DIALOGS: &[&str] = &["Undo", "Redo", "Cut", "Copy", "Paste", "Delete", "SelectAll", "ToggleFullScreen", "ShowWindowMenu"];
+
 /// The keys in effect for each command available here: the user's (when set) or the default.
 pub fn effective(user: &BTreeMap<String, String>) -> Vec<(&'static Command, Vec<String>)> {
     COMMANDS
@@ -261,6 +266,12 @@ mod tests {
         let n = names.len();
         names.dedup();
         assert_eq!(names.len(), n);
+    }
+
+    #[test]
+    fn dialogs_keep_commands_that_exist_and_none_that_edits_the_document() {
+        assert!(IN_DIALOGS.iter().all(|a| command(a).is_some()));
+        assert!(!["DeleteLine", "NewTab", "Save", "CloseTab", "Print"].iter().any(|a| IN_DIALOGS.contains(a)));
     }
 
     #[test]

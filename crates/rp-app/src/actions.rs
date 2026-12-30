@@ -93,8 +93,19 @@ pub fn build(command: &str, cx: &App) -> Option<Box<dyn Action>> {
 /// defaults, because they are added after them.
 const EDITOR_CONTEXT: &str = "Input";
 
-fn contexts() -> [Option<std::rc::Rc<KeyBindingContextPredicate>>; 2] {
-    [None, KeyBindingContextPredicate::parse(EDITOR_CONTEXT).ok().map(std::rc::Rc::new)]
+/// The window's key context while something covers it that has the keyboard (`Workspace::covered`).
+pub const COVERED_CONTEXT: &str = "Covered";
+
+/// Where a command's keys work: anywhere, and over the editor's own. Most only while nothing covers
+/// the window (`keymap::IN_DIALOGS`): the Print dialog, Settings, the command palette and the
+/// app's menus are drawn inside the workspace, so its commands would run under them.
+fn contexts(in_dialogs: bool) -> [Option<std::rc::Rc<KeyBindingContextPredicate>>; 2] {
+    let parse = |s: &str| KeyBindingContextPredicate::parse(s).ok().map(std::rc::Rc::new);
+    if in_dialogs {
+        [None, parse(EDITOR_CONTEXT)]
+    } else {
+        [parse(&format!("!{COVERED_CONTEXT}")), parse(&format!("{EDITOR_CONTEXT} && !{COVERED_CONTEXT}"))]
+    }
 }
 
 /// The bindings gpui-kit makes at start-up (the editor's, the dialogs', the lists').
@@ -125,7 +136,8 @@ pub fn bind_keys(cx: &mut App) {
                 }
             },
         };
-        for ctx in contexts() {
+        // (a key that is switched off is off in the text boxes too)
+        for ctx in contexts(cmd.is_none_or(|c| rp_core::keymap::IN_DIALOGS.contains(&c.action))) {
             match KeyBinding::load(&keys, action.boxed_clone(), ctx, false, None, cx) {
                 Ok(b) => bindings.push(b),
                 Err(e) => log::warn!("bad keys {keys:?} for {name}: {e}"),

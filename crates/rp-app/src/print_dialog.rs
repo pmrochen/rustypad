@@ -1014,6 +1014,12 @@ fn boxed(p: &Palette, input: &Entity<InputState>, name: SharedString, bad: bool)
         .child(Input::new(input).aria_label(name).appearance(false).text_sm())
 }
 
+impl Focusable for PrintDialog {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
 impl Render for PrintDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window, cx);

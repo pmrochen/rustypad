@@ -1,6 +1,7 @@
 //! The command palette (Ctrl+Shift+P): every command with its shortcut, filtered as you type.
 //! The same box picks the document's language (Ctrl+K M).
 
+use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -20,6 +21,8 @@ pub struct Palette {
     mode: Mode,
     input: Entity<InputState>,
     selected: usize,
+    /// The palette as a whole, for Tab to stay in.
+    focus: FocusHandle,
     ws: WeakEntity<Workspace>,
     _subs: Vec<Subscription>,
 }
@@ -75,7 +78,7 @@ impl Palette {
             InputEvent::PressEnter { .. } => this.run(window, cx),
             _ => {}
         })];
-        Self { mode, input, selected: 0, ws, _subs: subs }
+        Self { mode, input, selected: 0, focus: cx.focus_handle(), ws, _subs: subs }
     }
 
     fn entries(&self, cx: &App) -> Vec<Entry> {
@@ -125,6 +128,13 @@ impl Palette {
                 }
             }
         }
+    }
+}
+
+impl Focusable for Palette {
+    /// The box's: the palette keeps the keyboard in it.
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.input.read(cx).focus_handle(cx)
     }
 }
 
@@ -188,7 +198,8 @@ impl Render for Palette {
             .size_0();
         div().absolute().top(px(48.)).left_0().right_0().flex().justify_center().child(
             v_flex()
-                .id("palette")
+                // (Tab stays in it: it went on to the editor, where the next one typed into the document)
+                .focus_trap("palette", &self.focus)
                 .w(px(560.))
                 .max_w(relative(0.9))
                 .bg(p.card_bg)

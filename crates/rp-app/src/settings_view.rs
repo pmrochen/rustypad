@@ -7,6 +7,7 @@
 use std::collections::HashSet;
 
 use gpui_kit::assets::IconName as L;
+use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::base::LogicalStyledExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
@@ -2306,7 +2307,8 @@ pub fn popup(
         .justify_center()
         .bg(hsla(0., 0., 0., POPUP_VEIL))
         .occlude()
-        .track_focus(focus)
+        // (Tab stays in the pop-up: it went on to the status bar's buttons under it)
+        .focus_trap("settings-layer", focus)
         .key_context("SettingsPopup")
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         // (an open list takes its Escape itself by a binding, the shortcut being recorded by `capture_key`)
