@@ -41,14 +41,21 @@ pub enum PowerRules {
     Programming,
 }
 
+/// How an expression is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Rules {
+    pub powers: PowerRules,
+    /// The system's decimal separator is a comma. Decides only what can be read two ways: `1,500`,
+    /// which is 1.5 to some and 1500 to others.
+    pub decimal_comma: bool,
+}
+
 /// Why a text has no result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     NotAnExpression,
     /// A name that is neither a function nor a constant.
     UnknownName(String),
-    /// `1,500` is 1.5 to some and 1500 to others.
-    AmbiguousComma(String),
     DivisionByZero,
     /// Not a real number: `sqrt(-1)`, `ln(0)`.
     Undefined,
@@ -66,13 +73,13 @@ pub struct Outcome {
 }
 
 /// Evaluates `text`, which may start with an `=` as in Excel.
-pub fn evaluate(text: &str, powers: PowerRules) -> Result<Outcome, Error> {
+pub fn evaluate(text: &str, rules: Rules) -> Result<Outcome, Error> {
     let text = text.trim();
     let text = text.strip_prefix('=').unwrap_or(text).trim();
     if text.is_empty() || text.len() > MAX_BYTES {
         return Err(Error::NotAnExpression);
     }
-    let n = normalize(text, powers)?;
+    let n = normalize(text, rules)?;
     let expression = FlatEx::<Num, Operators, Literals>::parse_wo_compile(&n.text).map_err(|_| Error::NotAnExpression)?;
     let value = expression.eval(&[]).map_err(|_| Error::NotAnExpression)?;
     let mut result = value.show()?;
@@ -84,20 +91,20 @@ pub fn evaluate(text: &str, powers: PowerRules) -> Result<Outcome, Error> {
 
 /// What Enter puts in the place of `line`, which has the cursor at byte `caret`, after its indentation:
 /// the result, when the line starts with `=` and can be evaluated. `None` leaves Enter as it is.
-pub fn resolve_line(line: &str, caret: usize, powers: PowerRules) -> Option<String> {
+pub fn resolve_line(line: &str, caret: usize, rules: Rules) -> Option<String> {
     let indent = line.len() - line.trim_start().len();
     // (before the `=`, Enter puts a line above, as anywhere)
     if caret <= indent || !line[indent..].starts_with('=') {
         return None;
     }
-    Some(evaluate(line, powers).ok()?.text)
+    Some(evaluate(line, rules).ok()?.text)
 }
 
 /// The command Evaluate expression: the selection, or with nothing selected the line of the cursor,
 /// is replaced by its result. Several lines are evaluated one by one, and those that are not an
 /// expression stay; the second value tells that there were some. When nothing can be evaluated the
 /// error is the first line's.
-pub fn evaluate_edit(text: &str, sel: Range<usize>, powers: PowerRules) -> Result<(Edit, bool), Error> {
+pub fn evaluate_edit(text: &str, sel: Range<usize>, rules: Rules) -> Result<(Edit, bool), Error> {
     let range = if sel.is_empty() { crate::text_ops::line_span(text, &sel) } else { sel };
     let mut first_error = None;
     let mut evaluated = false;
@@ -108,7 +115,7 @@ pub fn evaluate_edit(text: &str, sel: Range<usize>, powers: PowerRules) -> Resul
             if body.is_empty() {
                 return line.to_string();
             }
-            match evaluate(body, powers) {
+            match evaluate(body, rules) {
                 Ok(outcome) => {
                     evaluated = true;
                     with_spaces_of(line, &outcome.text)
@@ -276,14 +283,14 @@ struct Normalizer<'a> {
     semicolons: bool,
     decimal_comma: bool,
     calculates: bool,
-    powers: PowerRules,
+    rules: Rules,
     /// The parentheses written around the powers before the current place (`PowerRules::Programming`),
     /// to be closed where these end.
     powers_open: usize,
     source: &'a str,
 }
 
-fn normalize(source: &str, powers: PowerRules) -> Result<Normalized, Error> {
+fn normalize(source: &str, rules: Rules) -> Result<Normalized, Error> {
     let mut n = Normalizer {
         chars: source.chars().collect(),
         at: 0,
@@ -294,7 +301,7 @@ fn normalize(source: &str, powers: PowerRules) -> Result<Normalized, Error> {
         semicolons: source.contains(';'),
         decimal_comma: false,
         calculates: false,
-        powers,
+        rules,
         powers_open: 0,
         source,
     };
@@ -418,7 +425,7 @@ impl Normalizer<'_> {
             _ => return Err(Error::NotAnExpression),
         };
         self.at += 1;
-        if op == '^' && self.powers == PowerRules::Programming {
+        if op == '^' && self.rules.powers == PowerRules::Programming {
             // `-2^3^2` as `-(2^(3^(2)))`: up to the next operator that is not a power
             self.out.insert(self.operand, '(');
             self.out.push_str("^(");
@@ -471,7 +478,7 @@ impl Normalizer<'_> {
         }
         self.operand = from;
         self.out.push(' ');
-        if self.powers == PowerRules::Programming {
+        if self.rules.powers == PowerRules::Programming {
             // (one operand with its base, so that `-5²` is -25 and `2^10²` is 2^100)
             self.out.insert(base, '(');
             self.out.push(')');
@@ -575,7 +582,6 @@ impl Normalizer<'_> {
             return Ok(value.to_string());
         }
         // the groups of digits, and what stands between them
-        let start = self.at;
         let commas = self.comma_in_number();
         let mut groups = vec![String::new()];
         let mut between = Vec::new();
@@ -607,8 +613,7 @@ impl Normalizer<'_> {
             }
             self.at += 1;
         }
-        let raw: String = self.chars[start..self.at].iter().collect();
-        let mut number = self.resolve_separators(&raw, &groups, &between)?;
+        let mut number = self.resolve_separators(&groups, &between)?;
         // the exponent
         if matches!(self.peek(0), Some('e' | 'E')) {
             let sign = usize::from(matches!(self.peek(1), Some('+' | '-')));
@@ -623,7 +628,7 @@ impl Normalizer<'_> {
     }
 
     /// Which separator is the decimal one and which the thousands'.
-    fn resolve_separators(&mut self, raw: &str, groups: &[String], between: &[char]) -> Result<String, Error> {
+    fn resolve_separators(&mut self, groups: &[String], between: &[char]) -> Result<String, Error> {
         // the groups from the second to `end` have three digits, the first one to three
         let thousands = |end: usize| (1..=3).contains(&groups[0].len()) && groups[1..end].iter().all(|g| g.len() == 3);
         let whole = |end: usize| groups[..end].concat();
@@ -644,9 +649,9 @@ impl Normalizer<'_> {
             // 1,5, 1 234,5, 1.234,5
             Some(',') if commas == 1 && (last == 1 || thousands(last)) => {
                 if last == 1 && fraction.len() == 3 && (1..=3).contains(&groups[0].len()) && !groups[0].starts_with('0') {
-                    // (another number of the expression can tell: `1,500 + 2,5`)
-                    if !self.has_plain_decimal_comma() {
-                        return Err(Error::AmbiguousComma(raw.to_string()));
+                    // `1,500`: as the other numbers of the expression, else as the system writes them
+                    if !self.decimal_comma_elsewhere().unwrap_or(self.rules.decimal_comma) {
+                        return Ok(whole(groups.len()));
                     }
                 }
                 self.decimal_comma = true;
@@ -656,12 +661,25 @@ impl Normalizer<'_> {
         }
     }
 
-    /// Whether a number of the expression has a comma that can only be a decimal one.
-    fn has_plain_decimal_comma(&self) -> bool {
-        self.source.split(|c: char| !c.is_ascii_digit() && c != ',').any(|n| {
-            let parts: Vec<&str> = n.split(',').collect();
-            parts.len() == 2 && !parts[0].is_empty() && !parts[1].is_empty() && (parts[1].len() != 3 || parts[0] == "0")
-        }) && (self.semicolons || !self.source.contains('('))
+    /// Whether the commas of the expression are decimal ones (`1,500 + 2,5`) or the thousands'
+    /// (`1,500 * 2.5`), when one of its numbers can be read in one way only.
+    fn decimal_comma_elsewhere(&self) -> Option<bool> {
+        // (a comma in parentheses may stand between arguments)
+        let commas_tell = self.semicolons || !self.source.contains('(');
+        let mut thousands = None;
+        for number in self.source.split(|c: char| !c.is_ascii_digit() && c != ',' && c != '.') {
+            let dots = number.matches('.').count();
+            let parts: Vec<&str> = number.split(',').collect();
+            match (parts.len() - 1, dots) {
+                (0, 1) if number.len() > 1 => thousands = Some(false),
+                (_, 1..) | (0, _) => {}
+                _ if !commas_tell || parts.iter().any(|p| p.is_empty()) => {}
+                (1, _) if parts[1].len() != 3 || parts[0].len() > 3 || parts[0].starts_with('0') => return Some(true),
+                (1, _) => {}
+                _ => thousands = Some(false),
+            }
+        }
+        thousands
     }
 }
 
@@ -940,14 +958,16 @@ impl MakeOperators<Num> for Operators {
 mod tests {
     use super::*;
 
-    use PowerRules::{Excel, Programming};
+    const EXCEL: Rules = Rules { powers: PowerRules::Excel, decimal_comma: false };
+    const PROGRAMMING: Rules = Rules { powers: PowerRules::Programming, ..EXCEL };
+    const COMMA: Rules = Rules { decimal_comma: true, ..EXCEL };
 
     fn eval(text: &str) -> String {
-        eval_by(text, Excel)
+        eval_by(text, EXCEL)
     }
 
-    fn eval_by(text: &str, powers: PowerRules) -> String {
-        match evaluate(text, powers) {
+    fn eval_by(text: &str, rules: Rules) -> String {
+        match evaluate(text, rules) {
             Ok(o) => o.text,
             Err(e) => format!("{e:?}"),
         }
@@ -1021,8 +1041,8 @@ mod tests {
             ("-8 mod 3^2", "1", "1"),
             ("-0,5^2", "0,25", "-0,25"),
         ] {
-            assert_eq!(eval_by(text, Excel), excel, "{text}");
-            assert_eq!(eval_by(text, Programming), programming, "{text}");
+            assert_eq!(eval_by(text, EXCEL), excel, "{text}");
+            assert_eq!(eval_by(text, PROGRAMMING), programming, "{text}");
         }
     }
 
@@ -1122,7 +1142,7 @@ mod tests {
             ("max(1,5; 2,5)", "2,5"),
             ("max(1; 2; 3)", "3"),
             ("max(1,5)", "5"),
-            ("round(2,345; 2)", "AmbiguousComma(\"2,345\")"),
+            ("round(2,345; 2)", "2345"),
             ("round(2,345 + 0,5; 2)", "2,85"),
             // thousands
             ("1,234,567+1", "1234568"),
@@ -1131,8 +1151,9 @@ mod tests {
             ("1 000 000/4", "250000"),
             ("1 234,5*2", "2469"),
             ("1\u{a0}000*2", "2000"),
-            // one or the other: not guessed
-            ("1,500*2", "AmbiguousComma(\"1,500\")"),
+            // one or the other: another number tells, else the system
+            ("1,500*2", "3000"),
+            ("1,500*2.5", "3750"),
             ("1,500+2,5", "4"),
             ("1 2", NOT),
             ("10 20 30", NOT),
@@ -1140,6 +1161,35 @@ mod tests {
             ("192.168.0.1", NOT),
             ("192.168.100.200", NOT),
         ]);
+    }
+
+    #[test]
+    fn a_comma_that_can_be_either_follows_the_system() {
+        for (text, point, comma) in [
+            ("1,500*2", "3000", "3"),
+            ("1,234+1", "1235", "2,234"),
+            ("-12,500/2", "-6250", "-6,25"),
+            ("round(2,345; 2)", "2345", "2,35"),
+            ("sqrt(6,250)", "79.0569415042095", "2,5"),
+            ("1,500", "1500", "1,5"),
+            // another number tells
+            ("1,500+2,5", "4", "4"),
+            ("1,500*2.5", "3750", "3750"),
+            ("1,500+1,234,567", "1236067", "1236067"),
+            ("0,500*2", "1", "1"),
+            ("1234,567*2", "2469,134", "2469,134"),
+            // nothing to decide
+            ("1.500*2", "3", "3"),
+            ("2.5*2", "5", "5"),
+            ("10/4", "2.5", "2.5"),
+            ("1,234,567*2", "2469134", "2469134"),
+            ("1,234.5*2", "2469", "2469"),
+            ("1.234,5*2", "2469", "2469"),
+            ("max(1,500)", "500", "500"),
+        ] {
+            assert_eq!(eval_by(text, EXCEL), point, "{text}");
+            assert_eq!(eval_by(text, COMMA), comma, "{text}, decimal comma");
+        }
     }
 
     #[test]
@@ -1219,14 +1269,14 @@ mod tests {
             ("hello world", "UnknownName(\"hello\")"),
         ]);
         assert_eq!(eval(&"1+".repeat(MAX_BYTES)), NOT);
-        // Excel closes what was left open
+        // EXCEL closes what was left open
         assert_eq!(eval("2*(3+4"), "14");
         assert_eq!(eval("sqrt(max(4; 16"), "4");
     }
 
     #[test]
     fn offered_only_when_something_is_calculated() {
-        let offered = |t: &str| evaluate(t, Excel).is_ok_and(|o| o.worth_offering);
+        let offered = |t: &str| evaluate(t, EXCEL).is_ok_and(|o| o.worth_offering);
         for t in ["2+2", "sin(pi)", "5!", "2pi", "10-12", "10/4", "3 x 4", "200*10%", "2026 - 12 - 28", "√2", "0,5*3"] {
             assert!(offered(t), "{t}");
         }
@@ -1256,7 +1306,7 @@ mod tests {
 
     #[test]
     fn enter_resolves_a_line_that_starts_with_an_equals_sign() {
-        let resolve_line = |line, caret| super::resolve_line(line, caret, Excel);
+        let resolve_line = |line, caret| super::resolve_line(line, caret, EXCEL);
         assert_eq!(resolve_line("=2+2", 4).as_deref(), Some("4"));
         assert_eq!(resolve_line("  =2+2", 6).as_deref(), Some("4"));
         // (in the middle, as in a cell; the bracket the editor closed by itself is after the cursor)
@@ -1272,7 +1322,7 @@ mod tests {
 
     #[test]
     fn the_command_takes_the_line_or_the_selection() {
-        let evaluate_edit = |text, sel| super::evaluate_edit(text, sel, Excel);
+        let evaluate_edit = |text, sel| super::evaluate_edit(text, sel, EXCEL);
         let (e, left) = evaluate_edit("a\n  2+2 \nb", 5..5).unwrap();
         assert_eq!((e.range, e.replacement.as_str(), e.selection, left), (2..8, "  4 ", 6..6, false));
         let (e, left) = evaluate_edit("sum: 2+3;", 5..8).unwrap();
@@ -1296,15 +1346,15 @@ mod tests {
     }
 
     /// An expression and its value worked out here, by the rules in this module's description.
-    fn random_expression(r: &mut Random, depth: usize, powers: PowerRules) -> (String, f64, u8) {
+    fn random_expression(r: &mut Random, depth: usize, rules: Rules) -> (String, f64, u8) {
         // (the last value: how tightly it binds, 3 for a sum up to 0 for a number)
         if depth == 0 || r.below(4) == 0 {
             let n = r.below(9) + 1;
             return (n.to_string(), n as f64, 0);
         }
         let paren = |(t, v, b): (String, f64, u8), max: u8| if b > max { (format!("({t})"), v) } else { (t, v) };
-        let a = random_expression(r, depth - 1, powers);
-        let b = random_expression(r, depth - 1, powers);
+        let a = random_expression(r, depth - 1, rules);
+        let b = random_expression(r, depth - 1, rules);
         match r.below(7) {
             0 => {
                 let ((a, x), (b, y)) = (paren(a, 3), paren(b, 2));
@@ -1324,14 +1374,14 @@ mod tests {
             }
             4 => {
                 // (a sign has the value 0 with Excel's rules, and 1 otherwise)
-                let (a, x) = paren(a, u8::from(powers == Excel));
+                let (a, x) = paren(a, u8::from(rules == EXCEL));
                 let (n, m) = (r.below(3) + 1, r.below(2) + 1);
-                let value = if powers == Excel { x.powi(n as i32).powi(m as i32) } else { x.powi(n.pow(m as u32) as i32) };
+                let value = if rules == EXCEL { x.powi(n as i32).powi(m as i32) } else { x.powi(n.pow(m as u32) as i32) };
                 (format!("{a}^{n}^{m}"), value, 1)
             }
             5 => {
                 let (a, x) = paren(a, 0);
-                (format!("-{a}"), -x, u8::from(powers == Programming))
+                (format!("-{a}"), -x, u8::from(rules == PROGRAMMING))
             }
             _ => (format!("max({}; {})", a.0, b.0), a.1.max(b.1), 0),
         }
@@ -1341,16 +1391,16 @@ mod tests {
     fn random_expressions_come_out_right() {
         let mut r = Random(0x2545_f491_4f6c_dd1d);
         for n in 0..40_000 {
-            let powers = if n % 2 == 0 { Excel } else { Programming };
-            let (text, value, _) = random_expression(&mut r, 5, powers);
-            let Ok(o) = evaluate(&text, powers) else {
+            let rules = if n % 2 == 0 { EXCEL } else { PROGRAMMING };
+            let (text, value, _) = random_expression(&mut r, 5, rules);
+            let Ok(o) = evaluate(&text, rules) else {
                 // (a division by zero, or too long)
                 assert!(!value.is_finite() || value.abs() > 1e300 || text.len() > MAX_BYTES || text.contains('/'), "{text} = {value}");
                 continue;
             };
             let got: f64 = o.text.parse().unwrap();
             // (a difference of nearly equal numbers can lose more digits)
-            assert!((got - value).abs() <= 1e-9 * value.abs().max(1.), "{text} ({powers:?}): {got}, not {value}");
+            assert!((got - value).abs() <= 1e-9 * value.abs().max(1.), "{text} ({rules:?}): {got}, not {value}");
         }
     }
 
@@ -1408,7 +1458,7 @@ mod tests {
         for _ in 0..200_000 {
             let n = r.below(12) + 1;
             let text: String = (0..n).map(|_| PIECES[r.below(PIECES.len())]).collect();
-            let _ = (evaluate(&text, Excel), evaluate(&text, Programming));
+            let _ = (evaluate(&text, EXCEL), evaluate(&text, PROGRAMMING), evaluate(&text, COMMA));
         }
         for deep in [
             "(".repeat(999),
@@ -1418,7 +1468,7 @@ mod tests {
             "sin(".repeat(249) + "1",
             "1".to_string() + &"!".repeat(900),
         ] {
-            let _ = (evaluate(&deep, Excel), evaluate(&deep, Programming));
+            let _ = (evaluate(&deep, EXCEL), evaluate(&deep, PROGRAMMING));
         }
     }
 }

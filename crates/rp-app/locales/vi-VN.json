@@ -482,6 +482,5 @@
  "{page} of {count}": "{page} / {count}",
  "{total} results": "{total} kết quả",
  "{words} ({count} selected)": "{words} (đã chọn {count})",
- "“{name}” is not a known function or constant.": "“{name}” không phải là hàm hoặc hằng số đã biết.",
- "“{number}” can be a decimal fraction or thousands. Write {fraction} or {thousands}.": "“{number}” có thể là số thập phân hoặc hàng nghìn. Hãy viết {fraction} hoặc {thousands}."
+ "“{name}” is not a known function or constant.": "“{name}” không phải là hàm hoặc hằng số đã biết."
 }

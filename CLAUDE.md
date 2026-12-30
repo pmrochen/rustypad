@@ -851,7 +851,9 @@ release build and a start-up check (PORTING.md).
     result in place without the new line that Enter starts. Undo brings such a line back with the cursor at its
     end, not selected as the editor's undo leaves things (`undone`; the owner's choice), so that a second Enter
     evaluates it again instead of deleting it.
-  - *Not guessed*: `1,500` (1.5 or 1500) is an error, unless another number of the expression tells.
+  - *`1,500`* is 1.5 or 1500: as another number of the expression tells (`1,500+2,5`, `1,500*2.5`), else by the
+    system's decimal separator (`rp_win::system::decimal_comma`; the owner's choice). On Windows that is the
+    regional format, not the display language `sys_locale` gives. `1.500` is always 1.5.
   - *Over a selection* no key is taken from the editor but Escape (Tab was, in the first prototype; the owner
     did not want it): the result names the command's shortcut, or none when it has none. Offered only when
     something is calculated, and not for what looks like a date, a post code or a telephone number

@@ -482,6 +482,5 @@
  "{page} of {count}": "{page} из {count}",
  "{total} results": "Результатов: {total}",
  "{words} ({count} selected)": "{words} (выделено: {count})",
- "“{name}” is not a known function or constant.": "«{name}» — неизвестная функция или константа.",
- "“{number}” can be a decimal fraction or thousands. Write {fraction} or {thousands}.": "«{number}» может быть десятичной дробью или тысячами. Напишите {fraction} или {thousands}."
+ "“{name}” is not a known function or constant.": "«{name}» — неизвестная функция или константа."
 }

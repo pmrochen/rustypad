@@ -482,6 +482,5 @@
  "{page} of {count}": "{page} van {count}",
  "{total} results": "{total} resultaten",
  "{words} ({count} selected)": "{words} ({count} geselecteerd)",
- "“{name}” is not a known function or constant.": "‘{name}’ is geen bekende functie of constante.",
- "“{number}” can be a decimal fraction or thousands. Write {fraction} or {thousands}.": "‘{number}’ kan een decimaal getal of duizendtallen zijn. Schrijf {fraction} of {thousands}."
+ "“{name}” is not a known function or constant.": "‘{name}’ is geen bekende functie of constante."
 }

@@ -482,6 +482,5 @@
  "{page} of {count}": "{page} / {count}",
  "{total} results": "{total} 件",
  "{words} ({count} selected)": "{words} ({count} 語選択)",
- "“{name}” is not a known function or constant.": "「{name}」は既知の関数または定数ではありません。",
- "“{number}” can be a decimal fraction or thousands. Write {fraction} or {thousands}.": "「{number}」は小数とも桁区切りとも読めます。{fraction} または {thousands} と入力してください。"
+ "“{name}” is not a known function or constant.": "「{name}」は既知の関数または定数ではありません。"
 }

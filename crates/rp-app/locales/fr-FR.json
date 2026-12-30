@@ -482,6 +482,5 @@
  "{page} of {count}": "{page} sur {count}",
  "{total} results": "{total} résultats",
  "{words} ({count} selected)": "{words} ({count} sélectionnés)",
- "“{name}” is not a known function or constant.": "« {name} » n’est pas une fonction ni une constante connue.",
- "“{number}” can be a decimal fraction or thousands. Write {fraction} or {thousands}.": "« {number} » peut être une fraction décimale ou des milliers. Écrivez {fraction} ou {thousands}."
+ "“{name}” is not a known function or constant.": "« {name} » n’est pas une fonction ni une constante connue."
 }

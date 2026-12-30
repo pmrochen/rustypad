@@ -482,6 +482,5 @@
  "{page} of {count}": "{page} dari {count}",
  "{total} results": "{total} hasil",
  "{words} ({count} selected)": "{words} ({count} dipilih)",
- "“{name}” is not a known function or constant.": "“{name}” bukan fungsi atau konstanta yang dikenal.",
- "“{number}” can be a decimal fraction or thousands. Write {fraction} or {thousands}.": "“{number}” bisa berarti pecahan desimal atau ribuan. Tulis {fraction} atau {thousands}."
+ "“{name}” is not a known function or constant.": "“{name}” bukan fungsi atau konstanta yang dikenal."
 }

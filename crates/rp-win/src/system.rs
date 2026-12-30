@@ -217,6 +217,38 @@ mod portal {
     }
 }
 
+/// Whether the user's numbers have a decimal comma, by the system's regional settings (not its
+/// display language, which can be another one).
+pub fn decimal_comma() -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_SDECIMAL};
+        // (no name: the user's own settings, with a separator changed by hand. Asked for each time, as
+        // they can change while rustypad runs)
+        let mut text = [0u16; 8];
+        let len = unsafe { GetLocaleInfoEx(windows::core::PCWSTR::null(), LOCALE_SDECIMAL, Some(&mut text)) };
+        len > 1 && text[0] == u16::from(b',')
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        // LC_ALL, LC_NUMERIC or LANG, which stay as they were when rustypad started. A locale that is
+        // not installed has a decimal point, as in other programs.
+        static COMMA: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *COMMA.get_or_init(|| unsafe {
+            let locale = libc::newlocale(libc::LC_NUMERIC_MASK, c"".as_ptr(), std::ptr::null_mut());
+            if locale.is_null() {
+                return false;
+            }
+            let separator = libc::nl_langinfo_l(libc::RADIXCHAR, locale);
+            let comma = !separator.is_null() && std::ffi::CStr::from_ptr(separator) == c",";
+            libc::freelocale(locale);
+            comma
+        })
+    }
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
+    false
+}
+
 /// Whether the system wants animations: Windows' "Animation effects" switch (Accessibility > Visual
 /// effects), or on Linux the desktop's reduced-motion setting.
 pub fn animations_enabled() -> bool {

@@ -482,6 +482,5 @@
  "{page} of {count}": "{page} з {count}",
  "{total} results": "Результатів: {total}",
  "{words} ({count} selected)": "{words} (вибрано: {count})",
- "“{name}” is not a known function or constant.": "«{name}» — невідома функція або константа.",
- "“{number}” can be a decimal fraction or thousands. Write {fraction} or {thousands}.": "«{number}» може бути десятковим дробом або тисячами. Напишіть {fraction} або {thousands}."
+ "“{name}” is not a known function or constant.": "«{name}» — невідома функція або константа."
 }

@@ -482,6 +482,5 @@
  "{page} of {count}": "{page} / {count}",
  "{total} results": "{total} sonuç",
  "{words} ({count} selected)": "{words} ({count} seçili)",
- "“{name}” is not a known function or constant.": "“{name}” bilinen bir işlev veya sabit değil.",
- "“{number}” can be a decimal fraction or thousands. Write {fraction} or {thousands}.": "“{number}” ondalık kesir veya binlik olabilir. {fraction} ya da {thousands} yazın."
+ "“{name}” is not a known function or constant.": "“{name}” bilinen bir işlev veya sabit değil."
 }

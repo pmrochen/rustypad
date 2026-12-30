@@ -20,7 +20,7 @@ use gpui_kit::component::input::Enter;
 use gpui_kit::component::notification::NotificationType;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use rp_core::calc::{self, Error};
+use rp_core::calc::{self, Error, Rules};
 use rp_core::text_ops::Edit;
 
 use crate::document::Document;
@@ -61,6 +61,11 @@ struct Shown {
     line: bool,
 }
 
+/// How expressions are read: the setting for powers and the system's decimal separator.
+fn rules(cx: &App) -> Rules {
+    Rules { powers: crate::settings::get(cx).power_rules, decimal_comma: rp_win::system::decimal_comma() }
+}
+
 /// The selection, when it is one piece of text on one line.
 fn selected_piece(doc: &Document, cx: &App) -> Option<(Range<usize>, String)> {
     let e = doc.editor.read(cx);
@@ -75,8 +80,7 @@ fn selected_piece(doc: &Document, cx: &App) -> Option<(Range<usize>, String)> {
 /// The cursor's line without its indentation, and its result, when Enter would put that in its
 /// place: the setting is on, the line starts with `=` and is an expression, and Escape was not pressed.
 fn line_to_resolve(doc: &Document, cx: &App) -> Option<(Range<usize>, String)> {
-    let settings = crate::settings::get(cx);
-    if !settings.evaluate_lines || doc.offer.dismissed == Some(doc.edit_serial()) {
+    if !crate::settings::get(cx).evaluate_lines || doc.offer.dismissed == Some(doc.edit_serial()) {
         return None;
     }
     let e = doc.editor.read(cx);
@@ -94,7 +98,7 @@ fn line_to_resolve(doc: &Document, cx: &App) -> Option<(Range<usize>, String)> {
         return None;
     }
     let line = text.slice(start..next).to_string();
-    let result = calc::resolve_line(&line, caret - start, settings.power_rules)?;
+    let result = calc::resolve_line(&line, caret - start, rules(cx))?;
     Some((start + line.len() - line.trim_start().len()..next, result))
 }
 
@@ -148,8 +152,7 @@ pub fn look_again(doc: &mut Document, cx: &mut Context<Document>) {
         cx.notify();
     }
     let Some((range, piece)) = selected_piece(doc, cx) else { return };
-    let powers = crate::settings::get(cx).power_rules;
-    let Some(outcome) = calc::evaluate(&piece, powers).ok().filter(|o| o.worth_offering) else { return };
+    let Some(outcome) = calc::evaluate(&piece, rules(cx)).ok().filter(|o| o.worth_offering) else { return };
     let shown = Shown { range, result: calc::with_spaces_of(&piece, &outcome.text).into(), line: false };
     doc.offer.wait = Some(cx.spawn(async move |this, cx| {
         cx.background_executor().timer(DELAY).await;
@@ -232,8 +235,7 @@ pub fn evaluate(doc: &Entity<Document>, window: &mut Window, cx: &mut App) {
         let d = doc.read(cx);
         (d.text(cx), d.editor.read(cx).selected_range())
     };
-    let powers = crate::settings::get(cx).power_rules;
-    match calc::evaluate_edit(&text, sel, powers) {
+    match calc::evaluate_edit(&text, sel, rules(cx)) {
         Ok((edit, left_out)) => {
             doc.update(cx, |d, cx| d.apply_edit(edit, window, cx));
             if left_out {
@@ -253,10 +255,6 @@ fn reason(e: &Error) -> String {
     match e {
         Error::NotAnExpression => t!("This is not a math expression.").to_string(),
         Error::UnknownName(name) => crate::i18n::tf("“{name}” is not a known function or constant.", &[("name", name)]),
-        Error::AmbiguousComma(number) => crate::i18n::tf(
-            "“{number}” can be a decimal fraction or thousands. Write {fraction} or {thousands}.",
-            &[("number", number), ("fraction", &number.replace(',', ".")), ("thousands", &number.replace(',', ""))],
-        ),
         Error::DivisionByZero => t!("Division by zero.").to_string(),
         Error::Undefined => t!("The result is not a real number.").to_string(),
         Error::TooLarge => t!("The result is too large.").to_string(),

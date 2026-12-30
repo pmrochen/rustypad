@@ -482,6 +482,5 @@
  "{page} of {count}": "{page} จาก {count}",
  "{total} results": "{total} ผลลัพธ์",
  "{words} ({count} selected)": "{words} (เลือก {count})",
- "“{name}” is not a known function or constant.": "“{name}” ไม่ใช่ฟังก์ชันหรือค่าคงที่ที่รู้จัก",
- "“{number}” can be a decimal fraction or thousands. Write {fraction} or {thousands}.": "“{number}” อาจเป็นเลขทศนิยมหรือหลักพัน ให้เขียน {fraction} หรือ {thousands}"
+ "“{name}” is not a known function or constant.": "“{name}” ไม่ใช่ฟังก์ชันหรือค่าคงที่ที่รู้จัก"
 }

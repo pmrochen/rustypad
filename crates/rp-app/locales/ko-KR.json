@@ -482,6 +482,5 @@
  "{page} of {count}": "{page} / {count}",
  "{total} results": "결과 {total}개",
  "{words} ({count} selected)": "{words}({count}단어 선택됨)",
- "“{name}” is not a known function or constant.": "“{name}”은(는) 알려진 함수나 상수가 아닙니다.",
- "“{number}” can be a decimal fraction or thousands. Write {fraction} or {thousands}.": "“{number}”은(는) 소수 또는 천 단위 구분일 수 있습니다. {fraction} 또는 {thousands}(으)로 입력하세요."
+ "“{name}” is not a known function or constant.": "“{name}”은(는) 알려진 함수나 상수가 아닙니다."
 }

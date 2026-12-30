@@ -482,6 +482,5 @@
  "{page} of {count}": "{page} / {count}",
  "{total} results": "{total} 個結果",
  "{words} ({count} selected)": "{words} (已選取 {count} 個)",
- "“{name}” is not a known function or constant.": "「{name}」不是已知的函式或常數。",
- "“{number}” can be a decimal fraction or thousands. Write {fraction} or {thousands}.": "「{number}」可能是小數，也可能是千分位。請寫成 {fraction} 或 {thousands}。"
+ "“{name}” is not a known function or constant.": "「{name}」不是已知的函式或常數。"
 }

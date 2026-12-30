@@ -39,7 +39,8 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
   by one.
   - *What it knows*: `+ - * / ^ %`, `5!`, `50%`, `√`, `²`, `2pi`, `sin`, `sqrt`, `ln`, `log`, `round`,
     `min`, `max`, `sum`, `average` and others, in small or capital letters. Arguments are separated by `,`
-    or `;`, and a decimal comma works as well as a point.
+    or `;`, and a decimal comma works as well as a point. A number that can be read two ways, such as
+    `1,500`, follows your system's decimal separator.
   - *Its rules are Excel's*: `-2^2` is 4, `2^3^2` is 64, `log(100)` is 2. For powers you can choose those of
     most programming languages instead (-4 and 512). Whole numbers are exact up to 38 digits, others are
     rounded to 15.

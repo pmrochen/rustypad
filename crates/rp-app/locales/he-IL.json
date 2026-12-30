@@ -482,6 +482,5 @@
  "{page} of {count}": "{page} מתוך {count}",
  "{total} results": "{total} תוצאות",
  "{words} ({count} selected)": "{words} ({count} נבחרו)",
- "“{name}” is not a known function or constant.": "„{name}” אינה פונקציה או קבוע מוכרים.",
- "“{number}” can be a decimal fraction or thousands. Write {fraction} or {thousands}.": "„{number}” יכול להיות שבר עשרוני או אלפים. יש לכתוב {fraction} או {thousands}."
+ "“{name}” is not a known function or constant.": "„{name}” אינה פונקציה או קבוע מוכרים."
 }

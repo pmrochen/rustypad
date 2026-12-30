@@ -482,6 +482,5 @@
  "{page} of {count}": "{count} में से {page}",
  "{total} results": "{total} परिणाम",
  "{words} ({count} selected)": "{words} ({count} चयनित)",
- "“{name}” is not a known function or constant.": "“{name}” कोई ज्ञात फ़ंक्शन या स्थिरांक नहीं है।",
- "“{number}” can be a decimal fraction or thousands. Write {fraction} or {thousands}.": "“{number}” दशमलव भिन्न या हज़ार हो सकता है। {fraction} या {thousands} लिखें।"
+ "“{name}” is not a known function or constant.": "“{name}” कोई ज्ञात फ़ंक्शन या स्थिरांक नहीं है।"
 }

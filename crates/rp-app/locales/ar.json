@@ -482,6 +482,5 @@
  "{page} of {count}": "{page} من {count}",
  "{total} results": "{total} من النتائج",
  "{words} ({count} selected)": "{words} (تم تحديد {count})",
- "“{name}” is not a known function or constant.": "«{name}» ليست دالة أو ثابتًا معروفًا.",
- "“{number}” can be a decimal fraction or thousands. Write {fraction} or {thousands}.": "قد يكون «{number}» كسرًا عشريًا أو آلافًا. اكتب {fraction} أو {thousands}."
+ "“{name}” is not a known function or constant.": "«{name}» ليست دالة أو ثابتًا معروفًا."
 }
