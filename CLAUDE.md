@@ -334,7 +334,11 @@ a separate single-instance group.
   group, default keys with `secondary-` for Ctrl/Cmd), the action to `actions.rs`, the handler to
   `Workspace::render`, and a menu item if it belongs in a menu. The Actions page, the command
   palette and menu shortcut hints pick it up automatically. Default keys must not conflict
-  (a test checks it).
+  (a test checks it). While the Print dialog, the PDF export, Settings or the command palette covers
+  the window, only the keys of `rp_core::keymap::IN_DIALOGS` work (the text boxes' own, Full screen, the
+  window menu): those pop-ups are drawn inside the workspace, whose commands would change the document
+  under them. The workspace then has the key context `Covered` (`Workspace::covered`), which the other
+  bindings exclude (`actions::bind_keys`); a new pop-up drawn there belongs in `covered`.
   After a change of shortcuts the whole keymap is made again (`actions::bind_keys`): gpui-kit's
   bindings as they were at start-up, then `rp_core::keymap::bindings`. So whatever binds keys of its
   own must do it before the first `bind_keys`, or its keys go with the next change.
@@ -648,10 +652,10 @@ release build and a start-up check (PORTING.md).
   chosen entry is announced through a live region rather than as the focus. A question (`question.rs`)
   is a dialog named by its title and described by its message; its buttons take the keyboard one by one. The Print dialog keeps the keyboard on itself too: its
   fields are combo boxes (Expand opens their lists, which take the focus), the page shown in the
-  preview is a live region. Tab stays in it, in the PDF export's and in the app's menus and lists, as
+  preview is a live region. Tab stays in it, in the PDF export's, Settings, the command palette and the app's menus and lists, as
   each is a focus trap (gpui-base's `focus_trap`): without one, Tab went on to the editor under the
-  dialog and the next one typed into the document. Tab goes only between a dialog's text boxes, as its
-  other controls take no focus. Static text (a card's
+  dialog and the next one typed into the document. In the Print dialog Tab goes only between the text boxes,
+  as its other controls take no focus. Static text (a card's
   words, About) is heard through the controls' names and descriptions, not as text of its own.
 - **Known issue on Linux: the editor and the print preview draw a variable font at its default
   weight** (Cascadia Mono and Ubuntu Mono with Font weight 700 look Regular), while printing uses the

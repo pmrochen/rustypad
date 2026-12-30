@@ -398,7 +398,19 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Something is open over the window that has the keyboard, so the shortcuts of the commands do
+    /// not work (`actions::bind_keys`). What the command palette runs is no shortcut and works.
+    fn covered(&self) -> bool {
+        self.settings_open || self.print_view.is_some() || self.palette_view.is_some()
+    }
+
     pub fn focus_active(&self, window: &mut Window, cx: &mut App) {
+        // (a file can be opened from outside while the print dialog or the command palette is open)
+        let over = self.palette_view.as_ref().map(|v| v.focus_handle(cx)).or_else(|| self.print_view.as_ref().map(|v| v.focus_handle(cx)));
+        if let Some(over) = over {
+            window.focus(&over, cx);
+            return;
+        }
         // the keyboard stays in the Settings pop-up while it is open (tabs can change under it)
         if self.settings_open {
             window.focus(&self.settings_focus, cx);
@@ -1754,10 +1766,12 @@ impl Render for Workspace {
             None => div().into_any_element(),
         };
         let on_doc = matches!(self.tabs.get(self.active).map(|t| &t.kind), Some(TabKind::Doc(_)));
+        // (where the shortcuts work: `actions::bind_keys`)
+        let keys_in = if self.covered() { format!("Workspace {}", crate::actions::COVERED_CONTEXT) } else { "Workspace".into() };
         let content = v_flex()
             .id("workspace")
             .relative()
-            .key_context("Workspace")
+            .key_context(keys_in.as_str())
             .track_focus(&self.focus)
             .size_full()
             .bg(p.window_bg)
