@@ -234,6 +234,10 @@ pub struct Settings {
     /// Copy and Cut also put code on the clipboard as HTML with its colours (opt-in: a copy is plain
     /// text, as Notepad's). Markdown and CSV always come formatted too.
     pub copy_code_colors: bool,
+    /// The result of a line that starts with `=` shows beside it, and Enter puts it in its place.
+    pub evaluate_lines: bool,
+    /// How powers are worked out in math expressions.
+    pub power_rules: crate::calc::PowerRules,
     /// Underline misspelled words, with the system's dictionaries (off by default: opt-in).
     pub spell_check: bool,
     /// Fix common typos while typing, with the system's list of corrections (opt-in).
@@ -337,6 +341,8 @@ impl Default for Settings {
             large_file_mb: 32,
             word_count: false,
             copy_code_colors: false,
+            evaluate_lines: true,
+            power_rules: crate::calc::PowerRules::Excel,
             spell_check: false,
             auto_correct: false,
             spell_check_strings: false,

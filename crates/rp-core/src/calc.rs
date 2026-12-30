@@ -12,20 +12,34 @@
 //!   (`3^40`), and a division by zero is an error instead of `inf`.
 //! - Rounding errors are not shown: `0.1+0.2` is 0.3 and `sin(PI)` is 0.
 //!
-//! The rules are Excel's: a sign goes before the power (`-2^2` is 4), powers are worked out from the
-//! left (`2^3^2` is 64), `log` is the decimal logarithm, `%` after a number is a hundredth of it, and
-//! the remainder (`17 % 5`, `mod`) has the divisor's sign.
+//! The rules are Excel's: `log` is the decimal logarithm, `%` after a number is a hundredth of it, and
+//! the remainder (`17 % 5`, `mod`) has the divisor's sign. Only for powers there is a choice, the
+//! setting [`PowerRules`]: exmex has Excel's, and for the other `normalize` writes parentheses.
 
 use std::ops::Range;
 use std::str::FromStr;
 
 use exmex::{BinOp, Express, FlatEx, MakeOperators, MatchLiteral, Operator};
+use serde::{Deserialize, Serialize};
 
 use crate::text_ops::Edit;
 
 /// Longer texts are not looked at: nobody writes such an expression, and a selection is evaluated on
 /// the UI thread.
 pub const MAX_BYTES: usize = 1000;
+
+/// How powers are worked out (a setting).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum PowerRules {
+    /// A sign goes before the power (`-2^2` is 4), and powers are worked out from the left
+    /// (`2^3^2` is 64).
+    #[default]
+    Excel,
+    /// As in mathematics and most programming languages: the power goes before a sign (-4), and
+    /// powers are worked out from the right (512).
+    Programming,
+}
 
 /// Why a text has no result.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,13 +66,13 @@ pub struct Outcome {
 }
 
 /// Evaluates `text`, which may start with an `=` as in Excel.
-pub fn evaluate(text: &str) -> Result<Outcome, Error> {
+pub fn evaluate(text: &str, powers: PowerRules) -> Result<Outcome, Error> {
     let text = text.trim();
     let text = text.strip_prefix('=').unwrap_or(text).trim();
     if text.is_empty() || text.len() > MAX_BYTES {
         return Err(Error::NotAnExpression);
     }
-    let n = normalize(text)?;
+    let n = normalize(text, powers)?;
     let expression = FlatEx::<Num, Operators, Literals>::parse_wo_compile(&n.text).map_err(|_| Error::NotAnExpression)?;
     let value = expression.eval(&[]).map_err(|_| Error::NotAnExpression)?;
     let mut result = value.show()?;
@@ -68,23 +82,22 @@ pub fn evaluate(text: &str) -> Result<Outcome, Error> {
     Ok(Outcome { worth_offering: n.calculates && !looks_like_a_code(text) && result != text, text: result })
 }
 
-/// Enter on `line`, which has the cursor at byte `caret`: a line that starts with `=` (after its
-/// indentation) and can be evaluated is replaced by this, its result. `None` leaves Enter as it is.
-pub fn resolve_line(line: &str, caret: usize) -> Option<String> {
+/// What Enter puts in the place of `line`, which has the cursor at byte `caret`, after its indentation:
+/// the result, when the line starts with `=` and can be evaluated. `None` leaves Enter as it is.
+pub fn resolve_line(line: &str, caret: usize, powers: PowerRules) -> Option<String> {
     let indent = line.len() - line.trim_start().len();
     // (before the `=`, Enter puts a line above, as anywhere)
     if caret <= indent || !line[indent..].starts_with('=') {
         return None;
     }
-    let result = evaluate(line).ok()?.text;
-    Some(format!("{}{result}", &line[..indent]))
+    Some(evaluate(line, powers).ok()?.text)
 }
 
 /// The command Evaluate expression: the selection, or with nothing selected the line of the cursor,
 /// is replaced by its result. Several lines are evaluated one by one, and those that are not an
 /// expression stay; the second value tells that there were some. When nothing can be evaluated the
 /// error is the first line's.
-pub fn evaluate_edit(text: &str, sel: Range<usize>) -> Result<(Edit, bool), Error> {
+pub fn evaluate_edit(text: &str, sel: Range<usize>, powers: PowerRules) -> Result<(Edit, bool), Error> {
     let range = if sel.is_empty() { crate::text_ops::line_span(text, &sel) } else { sel };
     let mut first_error = None;
     let mut evaluated = false;
@@ -95,7 +108,7 @@ pub fn evaluate_edit(text: &str, sel: Range<usize>) -> Result<(Edit, bool), Erro
             if body.is_empty() {
                 return line.to_string();
             }
-            match evaluate(body) {
+            match evaluate(body, powers) {
                 Ok(outcome) => {
                     evaluated = true;
                     with_spaces_of(line, &outcome.text)
@@ -245,6 +258,8 @@ struct Open {
     function: Option<Function>,
     args: Vec<String>,
     before: String,
+    /// `Normalizer::powers_open` in front of it.
+    powers_open: usize,
 }
 
 struct Normalizer<'a> {
@@ -261,10 +276,14 @@ struct Normalizer<'a> {
     semicolons: bool,
     decimal_comma: bool,
     calculates: bool,
+    powers: PowerRules,
+    /// The parentheses written around the powers before the current place (`PowerRules::Programming`),
+    /// to be closed where these end.
+    powers_open: usize,
     source: &'a str,
 }
 
-fn normalize(source: &str) -> Result<Normalized, Error> {
+fn normalize(source: &str, powers: PowerRules) -> Result<Normalized, Error> {
     let mut n = Normalizer {
         chars: source.chars().collect(),
         at: 0,
@@ -275,6 +294,8 @@ fn normalize(source: &str) -> Result<Normalized, Error> {
         semicolons: source.contains(';'),
         decimal_comma: false,
         calculates: false,
+        powers,
+        powers_open: 0,
         source,
     };
     n.run()?;
@@ -308,6 +329,7 @@ impl Normalizer<'_> {
             }
             self.calculates = false;
         }
+        self.end_powers();
         if self.ended { Ok(()) } else { Err(Error::NotAnExpression) }
     }
 
@@ -339,6 +361,11 @@ impl Normalizer<'_> {
         Ok(())
     }
 
+    /// Closes the parentheses around the powers that end here.
+    fn end_powers(&mut self) {
+        self.out.extend(std::iter::repeat_n(')', std::mem::take(&mut self.powers_open)));
+    }
+
     fn after_operand(&mut self, c: char) -> Result<(), Error> {
         let op = match c {
             '*' if self.peek(1) == Some('*') => {
@@ -366,6 +393,7 @@ impl Normalizer<'_> {
                 if c == ',' && self.semicolons {
                     return Err(Error::NotAnExpression);
                 }
+                self.end_powers();
                 let arg = std::mem::take(&mut self.out);
                 match self.open.last_mut() {
                     Some(Open { function: Some(_), args, .. }) => args.push(arg),
@@ -381,6 +409,7 @@ impl Normalizer<'_> {
             // `2pi`, `2(3+4)`, `(1+2)(3+4)`: a multiplication nobody wrote. Not before a number
             // (`2 3` is a slip), nor `2e`, a number that breaks off.
             _ if matches!(c, '(' | '√') || (c.is_alphabetic() && !matches!(self.word().as_str(), "e" | "E")) => {
+                self.end_powers();
                 self.out.push('*');
                 self.ended = false;
                 self.calculates = true;
@@ -389,7 +418,17 @@ impl Normalizer<'_> {
             _ => return Err(Error::NotAnExpression),
         };
         self.at += 1;
-        self.out.push(op);
+        if op == '^' && self.powers == PowerRules::Programming {
+            // `-2^3^2` as `-(2^(3^(2)))`: up to the next operator that is not a power
+            self.out.insert(self.operand, '(');
+            self.out.push_str("^(");
+            self.powers_open += 2;
+        } else {
+            if op != '^' {
+                self.end_powers();
+            }
+            self.out.push(op);
+        }
         self.ended = false;
         self.calculates = true;
         Ok(())
@@ -416,6 +455,7 @@ impl Normalizer<'_> {
 
     /// `x²`, `10⁻³`.
     fn superscript(&mut self) -> Result<(), Error> {
+        let base = self.operand;
         self.out.push('^');
         if self.peek(0) == Some('⁻') {
             self.at += 1;
@@ -431,12 +471,23 @@ impl Normalizer<'_> {
         }
         self.operand = from;
         self.out.push(' ');
+        if self.powers == PowerRules::Programming {
+            // (one operand with its base, so that `-5²` is -25 and `2^10²` is 2^100)
+            self.out.insert(base, '(');
+            self.out.push(')');
+            self.operand = base;
+        }
         self.calculates = true;
         Ok(())
     }
 
     fn push(&mut self, function: Option<Function>) {
-        self.open.push(Open { function, args: Vec::new(), before: std::mem::take(&mut self.out) });
+        self.open.push(Open {
+            function,
+            args: Vec::new(),
+            before: std::mem::take(&mut self.out),
+            powers_open: std::mem::take(&mut self.powers_open),
+        });
         self.ended = false;
     }
 
@@ -444,7 +495,9 @@ impl Normalizer<'_> {
         if !self.ended {
             return Err(Error::NotAnExpression);
         }
-        let Some(Open { function, mut args, before }) = self.open.pop() else { return Err(Error::NotAnExpression) };
+        self.end_powers();
+        let Some(Open { function, mut args, before, powers_open }) = self.open.pop() else { return Err(Error::NotAnExpression) };
+        self.powers_open = powers_open;
         let inner = std::mem::replace(&mut self.out, before);
         self.operand = self.out.len();
         match function {
@@ -887,8 +940,14 @@ impl MakeOperators<Num> for Operators {
 mod tests {
     use super::*;
 
+    use PowerRules::{Excel, Programming};
+
     fn eval(text: &str) -> String {
-        match evaluate(text) {
+        eval_by(text, Excel)
+    }
+
+    fn eval_by(text: &str, powers: PowerRules) -> String {
+        match evaluate(text, powers) {
             Ok(o) => o.text,
             Err(e) => format!("{e:?}"),
         }
@@ -925,6 +984,46 @@ mod tests {
             ("-sqrt(4)", "-2"),
             ("42", "42"),
         ]);
+    }
+
+    #[test]
+    fn powers_by_the_rules_of_programming_languages() {
+        for (text, excel, programming) in [
+            ("-2^2", "4", "-4"),
+            ("=-2^2", "4", "-4"),
+            ("(-2)^2", "4", "4"),
+            ("5-2^2", "1", "1"),
+            ("5+-2^2", "9", "1"),
+            ("2*-3^2+1", "19", "-17"),
+            ("2^3^2", "64", "512"),
+            ("(2^3)^2", "64", "64"),
+            ("2**3**2", "64", "512"),
+            ("2^3^2*2", "128", "1024"),
+            ("2^2^3^1", "64", "256"),
+            ("2^-1", "0.5", "0.5"),
+            ("2^-2^2", "0.0625", "0.0625"),
+            ("-2^-2", "0.25", "-0.25"),
+            ("2^3!", "64", "64"),
+            ("-3^2!", "9", "-9"),
+            ("4^50%", "2", "2"),
+            ("-5²", "25", "-25"),
+            ("5²^2", "625", "625"),
+            ("2^3²", "64", "512"),
+            ("-10⁻²", "0.01", "-0.01"),
+            ("-sqrt(4)^2", "4", "-4"),
+            ("-(1+1)^2", "4", "-4"),
+            ("-max(1; -2^2; 3^1)", "-4", "-3"),
+            ("2pi^2/pi^2", "2", "2"),
+            ("-2^2(3)", "12", "-12"),
+            ("-√4^2", "4", "-4"),
+            ("2^(3^2", "512", "512"),
+            ("-power(2; 2)", "-4", "-4"),
+            ("-8 mod 3^2", "1", "1"),
+            ("-0,5^2", "0,25", "-0,25"),
+        ] {
+            assert_eq!(eval_by(text, Excel), excel, "{text}");
+            assert_eq!(eval_by(text, Programming), programming, "{text}");
+        }
     }
 
     #[test]
@@ -1127,7 +1226,7 @@ mod tests {
 
     #[test]
     fn offered_only_when_something_is_calculated() {
-        let offered = |t: &str| evaluate(t).is_ok_and(|o| o.worth_offering);
+        let offered = |t: &str| evaluate(t, Excel).is_ok_and(|o| o.worth_offering);
         for t in ["2+2", "sin(pi)", "5!", "2pi", "10-12", "10/4", "3 x 4", "200*10%", "2026 - 12 - 28", "√2", "0,5*3"] {
             assert!(offered(t), "{t}");
         }
@@ -1157,8 +1256,9 @@ mod tests {
 
     #[test]
     fn enter_resolves_a_line_that_starts_with_an_equals_sign() {
+        let resolve_line = |line, caret| super::resolve_line(line, caret, Excel);
         assert_eq!(resolve_line("=2+2", 4).as_deref(), Some("4"));
-        assert_eq!(resolve_line("  =2+2", 6).as_deref(), Some("  4"));
+        assert_eq!(resolve_line("  =2+2", 6).as_deref(), Some("4"));
         // (in the middle, as in a cell; the bracket the editor closed by itself is after the cursor)
         assert_eq!(resolve_line("=sqrt(16)", 8).as_deref(), Some("4"));
         assert_eq!(resolve_line("=2+2", 0), None);
@@ -1172,6 +1272,7 @@ mod tests {
 
     #[test]
     fn the_command_takes_the_line_or_the_selection() {
+        let evaluate_edit = |text, sel| super::evaluate_edit(text, sel, Excel);
         let (e, left) = evaluate_edit("a\n  2+2 \nb", 5..5).unwrap();
         assert_eq!((e.range, e.replacement.as_str(), e.selection, left), (2..8, "  4 ", 6..6, false));
         let (e, left) = evaluate_edit("sum: 2+3;", 5..8).unwrap();
@@ -1195,15 +1296,15 @@ mod tests {
     }
 
     /// An expression and its value worked out here, by the rules in this module's description.
-    fn random_expression(r: &mut Random, depth: usize) -> (String, f64, u8) {
+    fn random_expression(r: &mut Random, depth: usize, powers: PowerRules) -> (String, f64, u8) {
         // (the last value: how tightly it binds, 3 for a sum up to 0 for a number)
         if depth == 0 || r.below(4) == 0 {
             let n = r.below(9) + 1;
             return (n.to_string(), n as f64, 0);
         }
         let paren = |(t, v, b): (String, f64, u8), max: u8| if b > max { (format!("({t})"), v) } else { (t, v) };
-        let a = random_expression(r, depth - 1);
-        let b = random_expression(r, depth - 1);
+        let a = random_expression(r, depth - 1, powers);
+        let b = random_expression(r, depth - 1, powers);
         match r.below(7) {
             0 => {
                 let ((a, x), (b, y)) = (paren(a, 3), paren(b, 2));
@@ -1222,13 +1323,15 @@ mod tests {
                 (format!("{a} / {b}"), x / y, 2)
             }
             4 => {
-                let (a, x) = paren(a, 1);
-                let n = r.below(3) + 1;
-                (format!("{a}^{n}"), x.powi(n as i32), 1)
+                // (a sign has the value 0 with Excel's rules, and 1 otherwise)
+                let (a, x) = paren(a, u8::from(powers == Excel));
+                let (n, m) = (r.below(3) + 1, r.below(2) + 1);
+                let value = if powers == Excel { x.powi(n as i32).powi(m as i32) } else { x.powi(n.pow(m as u32) as i32) };
+                (format!("{a}^{n}^{m}"), value, 1)
             }
             5 => {
                 let (a, x) = paren(a, 0);
-                (format!("-{a}"), -x, 0)
+                (format!("-{a}"), -x, u8::from(powers == Programming))
             }
             _ => (format!("max({}; {})", a.0, b.0), a.1.max(b.1), 0),
         }
@@ -1237,16 +1340,17 @@ mod tests {
     #[test]
     fn random_expressions_come_out_right() {
         let mut r = Random(0x2545_f491_4f6c_dd1d);
-        for _ in 0..20_000 {
-            let (text, value, _) = random_expression(&mut r, 5);
-            let Ok(o) = evaluate(&text) else {
+        for n in 0..40_000 {
+            let powers = if n % 2 == 0 { Excel } else { Programming };
+            let (text, value, _) = random_expression(&mut r, 5, powers);
+            let Ok(o) = evaluate(&text, powers) else {
                 // (a division by zero, or too long)
                 assert!(!value.is_finite() || value.abs() > 1e300 || text.len() > MAX_BYTES || text.contains('/'), "{text} = {value}");
                 continue;
             };
             let got: f64 = o.text.parse().unwrap();
             // (a difference of nearly equal numbers can lose more digits)
-            assert!((got - value).abs() <= 1e-9 * value.abs().max(1.), "{text}: {got}, not {value}");
+            assert!((got - value).abs() <= 1e-9 * value.abs().max(1.), "{text} ({powers:?}): {got}, not {value}");
         }
     }
 
@@ -1304,11 +1408,17 @@ mod tests {
         for _ in 0..200_000 {
             let n = r.below(12) + 1;
             let text: String = (0..n).map(|_| PIECES[r.below(PIECES.len())]).collect();
-            let _ = evaluate(&text);
+            let _ = (evaluate(&text, Excel), evaluate(&text, Programming));
         }
-        for deep in ["(".repeat(999), "-".repeat(999), "-(".repeat(499) + "1", "sin(".repeat(249) + "1", "1".to_string() + &"!".repeat(900)]
-        {
-            let _ = evaluate(&deep);
+        for deep in [
+            "(".repeat(999),
+            "-".repeat(999),
+            "-(".repeat(499) + "1",
+            "2^".repeat(499) + "2",
+            "sin(".repeat(249) + "1",
+            "1".to_string() + &"!".repeat(900),
+        ] {
+            let _ = (evaluate(&deep, Excel), evaluate(&deep, Programming));
         }
     }
 }

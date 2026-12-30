@@ -986,6 +986,9 @@ impl Workspace {
     }
 
     pub fn settings_changed(&mut self, editor_changed: bool, cx: &mut Context<Self>) {
+        for doc in self.tabs.iter().filter_map(Tab::doc) {
+            doc.update(cx, crate::calc::look_again);
+        }
         if editor_changed {
             let docs: Vec<_> = self.tabs.iter().filter_map(Tab::doc).cloned().collect();
             let handle = cx.entity().downgrade();

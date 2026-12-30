@@ -32,15 +32,19 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
   change markers in the gutter, minimap, indent guides, live preview for Markdown, CSV/TSV and JSON
   (View › Preview, or the eye button on the tab, open while the preview is on). Each tab has its own
   switch; Settings › Editor says whether newly opened documents start with it (off by default).
-- **Math expressions**: type `=2+2` and press Enter, and the line becomes `4` (Shift+Enter leaves it as
-  it is); select an expression such as `sin(PI)^2` or `(12,5+7,5)*3` and its result shows over it, to
-  put in its place with a click or Tab; or press Alt+= to evaluate the line or the selection (several
-  lines one by one).
+- **Math expressions**: type `=2+2` and the result shows as you type; press Enter, and the line becomes
+  `4` (Esc hides the result, and Enter then leaves the line as it is, as Shift+Enter always does). Select
+  an expression such as `sin(PI)^2` or `(12,5+7,5)*3` and its result shows over it, to put in its place
+  with a click or Alt+=. Alt+= also evaluates the line without a selection, or several selected lines one
+  by one.
   - *What it knows*: `+ - * / ^ %`, `5!`, `50%`, `√`, `²`, `2pi`, `sin`, `sqrt`, `ln`, `log`, `round`,
     `min`, `max`, `sum`, `average` and others, in small or capital letters. Arguments are separated by `,`
     or `;`, and a decimal comma works as well as a point.
-  - *Its rules are Excel's*: `-2^2` is 4, `2^3^2` is 64, `log(100)` is 2. Whole numbers are exact up to 38
-    digits, others are rounded to 15.
+  - *Its rules are Excel's*: `-2^2` is 4, `2^3^2` is 64, `log(100)` is 2. For powers you can choose those of
+    most programming languages instead (-4 and 512). Whole numbers are exact up to 38 digits, others are
+    rounded to 15.
+  - *Settings › Editor › Math expressions* has the switch for lines that start with `=` and the rules for
+    powers.
 - **Markdown preview**: GitHub-flavoured Markdown with highlighted code blocks, tables and task lists;
   GitHub alerts (`[!NOTE]`, `[!INFO]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`) with
   Obsidian-style custom titles (`> [!tip] My title`); footnotes with back links; YAML or TOML front

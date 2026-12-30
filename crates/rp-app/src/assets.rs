@@ -129,6 +129,7 @@ gpui_kit::assets::icon_assets!(
         SquarePlus,
         Star,
         SunMoon,
+        Superscript,
         TextQuote,
         Quote,
         Timer,

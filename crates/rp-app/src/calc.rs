@@ -1,9 +1,11 @@
 //! Math expressions in the editor, calculated by `rp_core::calc`, in three ways:
 //!
-//! - Enter on a line that starts with `=` puts the result in its place, as in Excel (`on_enter`).
-//!   Shift+Enter starts a new line and leaves the expression.
-//! - The result of a selected expression is shown over the selection (`render`); a click on it or Tab
-//!   replaces the selection, Escape hides it.
+//! - The result of a line that starts with `=` shows while it is typed, and Enter puts it in the
+//!   line's place, as in Excel (`on_enter`; a setting). Escape hides it, and Enter is then the
+//!   editor's until the text changes. Shift+Enter always starts a new line and leaves the expression.
+//! - The result of a selected expression is shown over the selection (`render`); a click on it, or
+//!   the command below, replaces the selection. No key is taken from the editor for it but Escape,
+//!   which hides it.
 //! - The command Evaluate expression does the same with the selection, or with the cursor's line
 //!   when nothing is selected (`evaluate`), and says why when it cannot.
 //!
@@ -32,15 +34,27 @@ const DELAY: Duration = Duration::from_millis(200);
 const HEIGHT: Pixels = px(28.);
 const GAP: Pixels = px(4.);
 
-/// The result offered for the selection of a document.
+/// The result offered for the selection, or for the cursor's line, of a document.
 #[derive(Default)]
 pub struct Offer {
     /// The selection it was worked out for, and the text (`Document::edit_serial`).
     of: Option<(Range<usize>, u64)>,
     /// The result, once it shows.
-    result: Option<SharedString>,
-    /// The pause before it does (a newer selection replaces it, which cancels it).
+    shown: Option<Shown>,
+    /// The pause before that of a selection does (a newer selection replaces it, which cancels it).
     wait: Option<Task<()>>,
+    /// The text (`Document::edit_serial`) in which Escape hid the result of a line: as long as it is
+    /// unchanged none shows, and Enter only starts a new line.
+    dismissed: Option<u64>,
+}
+
+#[derive(Clone)]
+struct Shown {
+    /// What the result takes the place of.
+    range: Range<usize>,
+    result: SharedString,
+    /// Of a line that starts with `=`, for Enter; otherwise of the selection.
+    line: bool,
 }
 
 /// The selection, when it is one piece of text on one line.
@@ -54,70 +68,100 @@ fn selected_piece(doc: &Document, cx: &App) -> Option<(Range<usize>, String)> {
     (!piece.contains('\n')).then_some((sel, piece))
 }
 
-/// Called whenever the editor changed: works out the result of a new selection, to be shown after a
-/// pause.
-pub fn look_at_selection(doc: &mut Document, cx: &mut Context<Document>) {
-    let sel = doc.editor.read(cx).selected_range();
-    let of = (sel, doc.edit_serial());
-    if doc.offer.of.as_ref() == Some(&of) {
-        return;
+/// The cursor's line without its indentation, and its result, when Enter would put that in its
+/// place: the setting is on, the line starts with `=` and is an expression, and Escape was not pressed.
+fn line_to_resolve(doc: &Document, cx: &App) -> Option<(Range<usize>, String)> {
+    let settings = crate::settings::get(cx);
+    if !settings.evaluate_lines || doc.offer.dismissed == Some(doc.edit_serial()) {
+        return None;
     }
-    let shown = doc.offer.result.is_some();
-    doc.offer = Offer { of: Some(of), ..Default::default() };
-    if shown {
+    let e = doc.editor.read(cx);
+    if !e.selected_range().is_empty() || e.is_composing() || e.selections().len() != 1 {
+        return None;
+    }
+    let text = e.text();
+    let caret = e.cursor().min(text.len());
+    let row = text.byte_to_line_idx(caret, ropey::LineType::LF);
+    let start = text.line_to_byte_idx(row, ropey::LineType::LF);
+    let next =
+        if row + 1 < text.len_lines(ropey::LineType::LF) { text.line_to_byte_idx(row + 1, ropey::LineType::LF) - 1 } else { text.len() };
+    // (a line can be the whole of a large file)
+    if next - start > calc::MAX_BYTES {
+        return None;
+    }
+    let line = text.slice(start..next).to_string();
+    let result = calc::resolve_line(&line, caret - start, settings.power_rules)?;
+    Some((start + line.len() - line.trim_start().len()..next, result))
+}
+
+/// Called whenever the editor changed: works out the result of a new selection, to be shown after a
+/// pause, or that of the cursor's line, which shows at once.
+pub fn look(doc: &mut Document, cx: &mut Context<Document>) {
+    let of = (doc.editor.read(cx).selected_range(), doc.edit_serial());
+    if doc.offer.of.as_ref() != Some(&of) {
+        look_again(doc, cx);
+    }
+}
+
+/// The same when the settings changed, with the text and the selection as they were.
+pub fn look_again(doc: &mut Document, cx: &mut Context<Document>) {
+    let of = (doc.editor.read(cx).selected_range(), doc.edit_serial());
+    let shown = doc.offer.shown.is_some();
+    doc.offer = Offer { of: Some(of), dismissed: doc.offer.dismissed, ..Default::default() };
+    if let Some((range, result)) = line_to_resolve(doc, cx) {
+        doc.offer.shown = Some(Shown { range, result: result.into(), line: true });
+    }
+    if shown || doc.offer.shown.is_some() {
         cx.notify();
     }
-    let Some((_, piece)) = selected_piece(doc, cx) else { return };
-    let Some(outcome) = calc::evaluate(&piece).ok().filter(|o| o.worth_offering) else { return };
+    let Some((range, piece)) = selected_piece(doc, cx) else { return };
+    let powers = crate::settings::get(cx).power_rules;
+    let Some(outcome) = calc::evaluate(&piece, powers).ok().filter(|o| o.worth_offering) else { return };
+    let shown = Shown { range, result: calc::with_spaces_of(&piece, &outcome.text).into(), line: false };
     doc.offer.wait = Some(cx.spawn(async move |this, cx| {
         cx.background_executor().timer(DELAY).await;
         // (a newer selection would have dropped this task)
         let _ = this.update(cx, |this, cx| {
-            this.offer.result = Some(outcome.text.into());
+            this.offer.shown = Some(shown);
             cx.notify();
         });
     }));
 }
 
-/// The result that shows now: of the selection as it is, and only while the editor has the keyboard.
-fn offered(doc: &Document, window: &Window, cx: &App) -> Option<SharedString> {
+/// The result that shows now: of the text and the selection as they are, and only while the editor
+/// has the keyboard.
+fn offered(doc: &Document, window: &Window, cx: &App) -> Option<Shown> {
     let e = doc.editor.read(cx);
     let (sel, serial) = doc.offer.of.as_ref()?;
-    let current = *sel == e.selected_range() && *serial == doc.edit_serial();
-    let result = doc.offer.result.as_ref().filter(|_| current)?;
-    (window.is_window_active() && e.focus_handle(cx).is_focused(window)).then(|| result.clone())
+    let current = *sel == e.selected_range() && *serial == doc.edit_serial() && !e.is_composing();
+    let shown = doc.offer.shown.as_ref().filter(|_| current)?;
+    (window.is_window_active() && e.focus_handle(cx).is_focused(window)).then(|| shown.clone())
 }
 
-/// Puts the result in the place of the selection.
+/// A click on the result: it takes the place of the selection, or of the line (without the new line
+/// that Enter starts after it).
 fn accept(doc: &WeakEntity<Document>, window: &mut Window, cx: &mut App) {
     let _ = doc.update(cx, |doc, cx| {
-        let Some(result) = offered(doc, window, cx) else { return };
-        let Some((range, piece)) = selected_piece(doc, cx) else { return };
-        let replacement = calc::with_spaces_of(&piece, &result);
-        let end = range.start + replacement.len();
-        doc.offer.result = None;
-        doc.apply_edit(Edit { range, replacement, selection: end..end }, window, cx);
+        let Some(Shown { range, result, .. }) = offered(doc, window, cx) else { return };
+        let end = range.start + result.len();
+        doc.offer.shown = None;
+        doc.apply_edit(Edit { range, replacement: result.into(), selection: end..end }, window, cx);
         cx.notify();
     });
 }
 
-/// Tab replaces the selection while its result shows; otherwise it is the editor's.
-pub fn on_tab(doc: &WeakEntity<Document>, window: &mut Window, cx: &mut App) {
-    if doc.upgrade().is_some_and(|d| offered(d.read(cx), window, cx).is_some()) {
-        cx.stop_propagation();
-        accept(doc, window, cx);
-    }
-}
-
-/// Escape hides the result (Tab is the editor's again); it comes back for a new selection.
-pub fn on_escape(doc: &WeakEntity<Document>, cx: &mut App) {
+/// Escape hides the result: that of a selection until there is a new one, that of a line, and with it
+/// what Enter does there, until the text changes.
+pub fn on_escape(doc: &WeakEntity<Document>, window: &mut Window, cx: &mut App) {
     let hidden = doc.update(cx, |doc, cx| {
         doc.offer.wait = None;
-        let shown = doc.offer.result.take().is_some();
-        if shown {
-            cx.notify();
+        let Some(shown) = offered(doc, window, cx) else { return false };
+        doc.offer.shown = None;
+        if shown.line {
+            doc.offer.dismissed = Some(doc.edit_serial());
         }
-        shown
+        cx.notify();
+        true
     });
     if hidden.unwrap_or(false) {
         cx.stop_propagation();
@@ -125,36 +169,22 @@ pub fn on_escape(doc: &WeakEntity<Document>, cx: &mut App) {
 }
 
 /// Enter on a line that starts with `=`: the result takes its place and a new line starts after it,
-/// with the same indentation. (Settings are to get a switch for this one.)
+/// with the same indentation.
 pub fn on_enter(doc: &WeakEntity<Document>, key: &Enter, window: &mut Window, cx: &mut App) {
     if key.shift || key.secondary {
         return;
     }
     let _ = doc.update(cx, |doc, cx| {
-        let e = doc.editor.read(cx);
-        if !e.selected_range().is_empty() || e.is_composing() || e.selections().len() != 1 {
-            return;
-        }
-        let text = e.text();
-        let caret = e.cursor().min(text.len());
-        let row = text.byte_to_line_idx(caret, ropey::LineType::LF);
-        let start = text.line_to_byte_idx(row, ropey::LineType::LF);
-        let next = if row + 1 < text.len_lines(ropey::LineType::LF) {
-            text.line_to_byte_idx(row + 1, ropey::LineType::LF) - 1
-        } else {
-            text.len()
+        let Some((range, result)) = line_to_resolve(doc, cx) else { return };
+        let indent = {
+            let text = doc.editor.read(cx).text();
+            let row = text.byte_to_line_idx(range.start, ropey::LineType::LF);
+            text.slice(text.line_to_byte_idx(row, ropey::LineType::LF)..range.start).to_string()
         };
-        // (a line can be the whole of a large file)
-        if next - start > calc::MAX_BYTES {
-            return;
-        }
-        let line = text.slice(start..next).to_string();
-        let Some(result) = calc::resolve_line(&line, caret - start) else { return };
-        let indent = &line[..line.len() - line.trim_start().len()];
         let replacement = format!("{result}\n{indent}");
-        let end = start + replacement.len();
+        let end = range.start + replacement.len();
         cx.stop_propagation();
-        doc.apply_edit(Edit { range: start..next, replacement, selection: end..end }, window, cx);
+        doc.apply_edit(Edit { range, replacement, selection: end..end }, window, cx);
         doc.keep_cursor_in_view(window, cx);
     });
 }
@@ -165,7 +195,8 @@ pub fn evaluate(doc: &Entity<Document>, window: &mut Window, cx: &mut App) {
         let d = doc.read(cx);
         (d.text(cx), d.editor.read(cx).selected_range())
     };
-    match calc::evaluate_edit(&text, sel) {
+    let powers = crate::settings::get(cx).power_rules;
+    match calc::evaluate_edit(&text, sel, powers) {
         Ok((edit, left_out)) => {
             doc.update(cx, |d, cx| d.apply_edit(edit, window, cx));
             if left_out {
@@ -195,31 +226,35 @@ fn reason(e: &Error) -> String {
     }
 }
 
-/// Where the result goes: over the start of the selection, or under its end when there is no room
-/// above. `None` while the selection is scrolled out of sight.
-fn place(doc: &Document, cx: &App) -> Option<(Point<Pixels>, Anchor)> {
+/// Where the result goes: over the start of the expression (`of`), or under its end when there is no
+/// room above. `None` while that is scrolled out of sight.
+fn place(doc: &Document, of: &Range<usize>, cx: &App) -> Option<(Point<Pixels>, Anchor)> {
     let e = doc.editor.read(cx);
-    let sel = e.selected_range();
     let seen = e.input_bounds();
     let inside = |b: &Bounds<Pixels>| b.top() >= seen.top() && b.bottom() <= seen.bottom();
     let x = |b: &Bounds<Pixels>| b.left().max(seen.left()).min(seen.right());
-    let start = e.range_to_bounds(&(sel.start..sel.start)).filter(inside);
+    let start = e.range_to_bounds(&(of.start..of.start)).filter(inside);
     if let Some(b) = start.filter(|b| b.top() - GAP - HEIGHT >= seen.top()) {
         return Some((point(x(&b), b.top() - GAP), Anchor::BottomLeft));
     }
-    let end = e.range_to_bounds(&(sel.end..sel.end)).filter(inside)?;
+    let end = e.range_to_bounds(&(of.end..of.end)).filter(inside)?;
     // (under the start when both are on one row)
     let left = start.filter(|s| s.top() == end.top()).unwrap_or(end);
     Some((point(x(&left), end.bottom() + GAP), Anchor::TopLeft))
 }
 
-/// The result over the selection, with the live region that says it to screen readers (always there,
+/// The result over its expression, with the live region that says it to screen readers (always there,
 /// so that a result is a change of its words).
 pub fn render(doc: &Entity<Document>, p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
     let shown = offered(doc.read(cx), window, cx);
-    let name = shown.as_ref().map(|r| SharedString::from(crate::i18n::tf("Replace with {result}", &[("result", r)])));
+    // (without a shortcut for the command there is the click)
+    let key = shown.as_ref().and_then(|s| match s.line {
+        true => Some(rp_core::keymap::pretty("enter").into()),
+        false => crate::ctx_menu::hint("EvaluateExpression", cx),
+    });
+    let name = shown.as_ref().map(|s| SharedString::from(crate::i18n::tf("Replace with {result}", &[("result", s.result.trim())])));
     let said = {
-        let words = name.as_ref().map(|n| SharedString::from(format!("{n} (Tab)")));
+        let words = name.as_ref().map(|n| key.as_ref().map_or_else(|| n.clone(), |k: &SharedString| format!("{n} ({k})").into()));
         div()
             .id("calc-said")
             .role(Role::Label)
@@ -229,8 +264,8 @@ pub fn render(doc: &Entity<Document>, p: &Palette, window: &mut Window, cx: &mut
             .size_0()
     };
     let region = div().absolute().size_0().child(said);
-    let (Some(result), Some(name)) = (shown, name) else { return region.into_any_element() };
-    let at = place(doc.read(cx), cx);
+    let (Some(Shown { range, result, .. }), Some(name)) = (shown, name) else { return region.into_any_element() };
+    let at = place(doc.read(cx), &range, cx);
     // The editor's layout is that of the last frame. When this frame moves the selected text
     // (scrolling, a resized window), the next one puts the result where the text is now.
     let follow = {
@@ -238,7 +273,7 @@ pub fn render(doc: &Entity<Document>, p: &Palette, window: &mut Window, cx: &mut
         canvas(
             |_, _, _| (),
             move |_, _, window, cx| {
-                if doc.upgrade().is_some_and(|d| place(d.read(cx), cx) != at) {
+                if doc.upgrade().is_some_and(|d| place(d.read(cx), &range, cx) != at) {
                     window.on_next_frame(|window, _| window.refresh());
                 }
             },
@@ -253,7 +288,7 @@ pub fn render(doc: &Entity<Document>, p: &Palette, window: &mut Window, cx: &mut
         .id("calc-result")
         .role(Role::Button)
         .aria_label(name)
-        .aria_keyshortcuts("Tab")
+        .when_some(key.clone(), |d, key| d.aria_keyshortcuts(key))
         .h(HEIGHT)
         .px_2()
         .gap_2()
@@ -272,7 +307,7 @@ pub fn render(doc: &Entity<Document>, p: &Palette, window: &mut Window, cx: &mut
         .on_any_mouse_down(|_, window, _| window.prevent_default())
         .on_click(move |_, window, cx| accept(&clicked, window, cx))
         .on_a11y_action(AccessibleAction::Click, move |_, window, cx| accept(&pressed, window, cx))
-        .child(div().text_color(p.text).child(format!("= {result}")))
-        .child(div().text_xs().text_color(p.text_tertiary).child("Tab"));
+        .child(div().text_color(p.text).child(format!("= {}", result.trim())))
+        .when_some(key, |d, key| d.child(div().text_xs().text_color(p.text_tertiary).child(key)));
     region.child(deferred(anchored().anchor(anchor).position(position).snap_to_window_with_margin(px(4.)).child(chip))).into_any_element()
 }

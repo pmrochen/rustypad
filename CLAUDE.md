@@ -176,8 +176,9 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       of submenus), shared by the editor's right-click menu and the status bar's spelling part
                       (at its far right: the dictionary's tag, "en-US", with the red wavy underline of misspelled
                       words while spell checking is on; shown once the dictionaries are read in the background, `loaded_languages`)
-  src/calc.rs         math expressions in the editor: Enter on a line with `=`, the result over a
-                      selection, the command `EvaluateExpression` (Alt+=). "Math expressions", below
+  src/calc.rs         math expressions in the editor: the result of a line that starts with `=` (Enter puts
+                      it in place) and that of a selection, shown over the text, and the command
+                      `EvaluateExpression` (Alt+=). "Math expressions", below
   src/menu_metrics.rs the menus' and the menu bar's sizes in one place: `LARGE` (rustyfiles' sizes) and
                       `COMPACT` (Appearance › Compact menus, `compact_menus`: bar 32 whatever Compact tab strip,
                       toolbar buttons 28 × 26, rows 26 with padding 8 (`row_spacing`, the gap between two rows: 4 large, 2 compact; `pair_gap`, between Undo and Redo side by side: 5 large, 4 compact), separators 6 + 1 + 6, panel padding 6,
@@ -840,13 +841,21 @@ release build and a start-up check (PORTING.md).
     app. `normalize` reads the text itself and writes exmex a plain one: functions of several arguments as nested
     operators, a space after each number, nothing implied. A new spelling or function goes there (`function`) and,
     when it is a new calculation, into `Operators`. `no_text_makes_it_panic` tries random texts.
-  - *Rules*: Excel's (`-2^2` is 4, `2^3^2` is 64, `log` is decimal, `%` after a number, the remainder with the
-    divisor's sign). `atan2(y; x)` is the programming languages', not Excel's order.
+  - *Rules*: Excel's (`log` is decimal, `%` after a number, the remainder with the divisor's sign), but
+    `atan2(y; x)` has the programming languages' order. Powers have a setting (`power_rules`, the owner's
+    wish): Excel's (the default: `-2^2` is 4, `2^3^2` is 64), which are exmex's own, or programming languages'
+    (-4 and 512), for which `normalize` writes parentheses around each power (`powers_open`).
+  - *A line that starts with `=`* (`evaluate_lines`, on by default): its result shows without a pause exactly
+    when Enter would put it in place (`line_to_resolve` decides both), so also for `=42`. Escape hides it and
+    leaves Enter to the editor until the text changes, on every line (`Offer::dismissed`). A click puts the
+    result in place without the new line that Enter starts.
   - *Not guessed*: `1,500` (1.5 or 1500) is an error, unless another number of the expression tells.
-  - *Offered over a selection* only when something is calculated, and not for what looks like a date, a post code
-    or a telephone number (`Outcome::worth_offering`).
-  - *Still to do*: a switch in Settings for Enter on a line with `=` (the owner's wish), perhaps one for the result
-    over a selection. Not checked: Windows, screen readers, right-to-left text.
+  - *Over a selection* no key is taken from the editor but Escape (Tab was, in the first prototype; the owner
+    did not want it): the result names the command's shortcut, or none when it has none. Offered only when
+    something is calculated, and not for what looks like a date, a post code or a telephone number
+    (`Outcome::worth_offering`).
+  - Not checked: Windows, screen readers (the result is a live region, so it may be read at each key while a
+    line with `=` is typed), right-to-left text, input methods.
 - **Postponed until after 1.0.0** (the owner's decision, 25 December 2026). Do not start on either
   before 1.0.0 is out, and ask the owner before starting then:
   - **Autocorrect on Linux.** Nothing technical is in the way: noticing a finished word and replacing

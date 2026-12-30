@@ -201,7 +201,7 @@ impl Document {
                 }
                 this.recount_selection(cx);
                 this.mark_inactive_selection(window, cx);
-                crate::calc::look_at_selection(this, cx);
+                crate::calc::look(this, cx);
             }),
             cx.observe_window_activation(window, |this: &mut Self, window, cx| this.mark_inactive_selection(window, cx)),
             // (the theme can change while the window is inactive)
@@ -362,6 +362,7 @@ impl Document {
         self.auto_correct(window, cx);
         self.recheck_spelling(cx);
         self.recount_words(cx);
+        crate::calc::look(self, cx);
         cx.emit(DocEvent::Changed);
     }
 

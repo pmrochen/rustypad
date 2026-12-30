@@ -24,7 +24,7 @@ pub fn render(
     let weak = doc.downgrade();
     let ws_preview = ws.clone();
     let (copied, cut) = (weak.clone(), weak.clone());
-    let (enter, tab, escape) = (weak.clone(), weak.clone(), weak.clone());
+    let (enter, escape) = (weak.clone(), weak.clone());
     let width = f32::from(window.viewport_size().width);
     // (a hidden preview lets go of what it kept)
     crate::preview::release(doc, preview, cx);
@@ -43,10 +43,9 @@ pub fn render(
                 .pl_1()
                 .capture_action(move |_: &ed::Copy, window, cx| crate::export::copy(&copied, false, window, cx))
                 .capture_action(move |_: &ed::Cut, window, cx| crate::export::copy(&cut, true, window, cx))
-                // (and before its own Enter, Tab and Escape, while there is something to calculate)
+                // (and before its own Enter and Escape, while there is something to calculate)
                 .capture_action(move |a: &ed::Enter, window, cx| crate::calc::on_enter(&enter, a, window, cx))
-                .capture_action(move |_: &ed::IndentInline, window, cx| crate::calc::on_tab(&tab, window, cx))
-                .capture_action(move |_: &ed::Escape, _, cx| crate::calc::on_escape(&escape, cx))
+                .capture_action(move |_: &ed::Escape, window, cx| crate::calc::on_escape(&escape, window, cx))
                 .child(
                     Editor::new(&editor)
                         .aria_label(crate::t!("Editor"))
