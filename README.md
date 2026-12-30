@@ -94,6 +94,9 @@ heavier: no compiler, no terminal, no debugger. It is the companion of
 **Windows:** download `rustypad-win-x64-Setup.exe` (x64) or `rustypad-win-arm64-Setup.exe` (ARM64)
 from the [releases](https://github.com/pmrochen/rustypad/releases), or the portable zip.
 
+From 0.9.0, the Windows installers and programs are signed with a code signing certificate issued
+to Paweł Mrocheń (Certum's Open Source Code Signing), so Windows shows that name as the publisher.
+
 From 0.8.0, each release's files are scanned on
 [VirusTotal](https://www.virustotal.com) (the reports are linked at the end of its notes) and carry
 GitHub's build provenance: `gh attestation verify <file> --repo pmrochen/rustypad` shows that a file

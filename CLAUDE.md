@@ -270,7 +270,9 @@ tools/make-notices  writes THIRD_PARTY_NOTICES (see "Licenses and notices"): the
                  their sources, the rest from its notices.toml and texts/
 scripts/         i18n_source.py, i18n_check.py, i18n_merge.py; smoke_linux.sh (CI's start-up check on Linux);
                  linux_packages.sh (the .deb and .rpm, for release.yml and CI); release_notes.py (puts
-                 a tag's notes on its published GitHub release, keeping the VirusTotal links)
+                 a tag's notes on its published GitHub release, keeping the VirusTotal links);
+                 check_signatures.ps1 (release.yml and sign-test.yml: every Windows program in the
+                 packages is signed and timestamped)
 .github/release-notes/  each release's notes, <tag>.md, written for it (see "Release workflow")
 LICENSE_MIT, LICENSE_APACHE, THIRD_PARTY_NOTICES  in every package, beside the program
 packaging/       copyright (the .deb's) and nfpm.yaml: the Linux .deb and .rpm (release.yml; the menu entry from
@@ -453,6 +455,19 @@ standing rule): every change to what ships comes with its notice in the same com
    report links to the end of the release notes (after `<!-- virustotal -->`: keep that part when
    editing the notes) and shows the x64 installer's report under Deployments › VirusTotal. It needs
    the `VT_API_KEY` secret (without it the job does nothing) and can be run by hand for an older tag.
+   **Code signing** (Windows, from December 2026): the owner's Certum Open Source Code Signing
+   certificate in the cloud (SimplySign, RSA 3072, issued to "Open Source Developer, Paweł Mrocheń",
+   renewed yearly). Job `build-windows` builds both programs with no secrets and read-only access; job
+   `release` (GitHub environment `code-signing`, secrets `CERTUM_USERNAME` and `CERTUM_TOTP_SECRET`, the
+   Base32 secret of the SimplySign app's QR code) logs Certum's SimplySign Desktop in on the runner
+   with `jay0lee/certum-cloud-code-sign` (its code reviewed, pinned to a commit: update it only after
+   reading the new code, as it gets the secret), and `vpk pack --signTemplate` signs every program it
+   packs and both Setup.exe files with the SDK's x64 signtool, timestamped by `time.certum.pl`;
+   `scripts/check_signatures.ps1` then stops the release if any program is unsigned. The attestations
+   come after signing. Without the secrets the release is made unsigned, with a warning. Signing
+   jobs share the concurrency group `certum-signing`, because overlapping SimplySign logins fail and
+   repeated failures can lock the account. `sign-test.yml` (run by hand) signs an x64 build the same
+   way without publishing anything and keeps the signed Setup.exe and zip as its artifact.
 5. Installed copies check 30 s after start and every 2 h, download in the background, and apply at
    the next start or via About › Restart and update. On Windows both show rustypad's own splash window
    (`update_splash.rs`) while Velopack applies the update silently, instead of Velopack's progress

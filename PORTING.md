@@ -63,7 +63,7 @@ changing platform code.
     no entry or icons of its own, Settings' "Open with" switch wrote the user's entry with the MIME
     types and removed it when switched off, and `apt remove` took the files away. The .rpm was read
     with `rpm -qip` / `--requires` / `-qlp`, not installed (no Fedora here).
-  - Job `linux-publish` runs after the Windows job, which makes the GitHub release, and merges both
+  - Job `linux-publish` runs after the Windows job `release`, which makes the GitHub release, and merges both
     channels into it (`vpk upload github --merge`, `--pre` for a beta) and uploads the tarballs and
     packages; it fails if any of the eight Linux files or the two update feeds is missing.
 - **A copy from a .deb or .rpm** (`rp_win::desktop::from_package`: the binary under `/usr`, not an
