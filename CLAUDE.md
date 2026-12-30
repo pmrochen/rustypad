@@ -97,7 +97,7 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/workspace.rs    a window: tab strip (rustyfiles' look), commands, file open/save, close logic. Files
                       opened together (`open_files`: one command line, drop or Open dialog) are read at the
                       same time and arrive in any order; `Batch` puts their tabs in the order asked for.
-                      The Preview button (`preview_button`: an open eye while the preview is on, a closed one
+                      The Preview button (`preview_button`: an open eye while the preview is on, a crossed-out one
                       while it is off) is on each tab whose document can have a preview: always seen on the
                       active tab, on the others while the pointer is on them, as rustyfiles' Open in
                       terminal; its room is kept, and a tab too narrow for it (under 140 px) leaves it out.
