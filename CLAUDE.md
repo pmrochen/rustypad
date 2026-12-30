@@ -838,7 +838,7 @@ release build and a start-up check (PORTING.md).
   - Checked on Windows 11 x64 (24 December 2026, Windows PowerShell 5.1 and cmd): output, exit codes,
     redirection, a console of its own, Polish file names, wildcards, the pages' look with emoji, the links and
     outline in the PDF. Not checked: PowerShell 7, ARM64.
-- **Math expressions** (prototype, December 2026; the owner tests it before it is merged): `rp_core::calc`
+- **Math expressions** (December 2026, PR 91): `rp_core::calc`
   on the crate exmex (its only dependencies, regex and smallvec, were in the tree; +0.15 MB in a `fast` build).
   - *Never give exmex a text that is not known to be an expression*: its parser can panic (`2+{`), which ends the
     app. `normalize` reads the text itself and writes exmex a plain one: functions of several arguments as nested
@@ -857,7 +857,7 @@ release build and a start-up check (PORTING.md).
   - *`1,500`* is 1.5 or 1500: as another number of the expression tells (`1,500+2,5`, `1,500*2.5`), else by the
     system's decimal separator (`rp_win::system::decimal_comma`; the owner's choice). On Windows that is the
     regional format, not the display language `sys_locale` gives. `1.500` is always 1.5.
-  - *Over a selection* no key is taken from the editor but Escape (Tab was, in the first prototype; the owner
+  - *Over a selection* no key is taken from the editor but Escape (Tab was, in the first version; the owner
     did not want it): the result names the command's shortcut, or none when it has none. Offered only when
     something is calculated, and not for what looks like a date, a post code or a telephone number
     (`Outcome::worth_offering`).
