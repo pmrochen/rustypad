@@ -28,6 +28,7 @@ pub mod print_dialog;
 pub mod print_pages;
 pub mod print_preview;
 pub mod question;
+pub mod scrollbar;
 pub mod settings;
 pub mod settings_view;
 pub mod single_instance;

@@ -170,7 +170,7 @@ impl Document {
     pub fn new(id: u64, untitled: u32, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let s = crate::settings::get(cx).clone();
         let editor = cx.new(|cx| {
-            EditorState::new(window, cx)
+            let mut editor = EditorState::new(window, cx)
                 .line_number(s.line_numbers)
                 // rustypad has its own find bar (regex, whole word): the editor's panel stays off
                 .searchable(false)
@@ -179,8 +179,13 @@ impl Document {
                 .indent_guides(s.indent_guides)
                 .auto_close(s.auto_close_brackets)
                 .smart_indent(s.smart_indent)
+                // since gpui-kit 1.2 the bracket at the cursor and its partner get an outline, on by
+                // default: not decided for rustypad yet
+                .match_brackets(false)
                 .show_whitespaces(s.show_whitespace)
-                .scroll_beyond_last_line(beyond_rows(s.scroll_beyond_last_line))
+                .scroll_beyond_last_line(beyond_rows(s.scroll_beyond_last_line));
+            crate::scrollbar::in_editor(&mut editor);
+            editor
         });
         let subs = vec![
             cx.subscribe_in(&editor, window, |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {

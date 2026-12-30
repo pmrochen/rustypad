@@ -155,7 +155,7 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
   staying open after rustypad quits, and the way back to the file manager. Not checked: Wayland, where
   rustyfiles 1.3.3 takes no activation token, so its running window may stay behind; the .rpm; aarch64.
 - **Keep running in the background**: a StatusNotifierItem through ksni (a Linux-only dependency,
-  accepted by the owner; async-io and blocking API) on its own thread; its picture is the app's PNG
+  accepted by the owner; its blocking API, on zbus' own runtime) on its own thread; its picture is the app's PNG
   as pixmaps. It waits for a watcher that is not there yet (`assume_sni_available`), so a panel
   starting after rustypad at sign-in still gets the icon (checked). Requests are coalesced: a window
   opening hides and shows the icon at once without restarting its service. Plain GNOME has no tray
@@ -190,7 +190,8 @@ Checked on KDE (X11), Cinnamon and the XFCE panel.
   `XDG_ACTIVATION_TOKEN` before GPUI starts and hands it to the running instance with its command
   line (`cli::Args::activation_token`, optional both ways, so copies of different versions still
   understand each other); the tray takes the token the panel sends with a click
-  (`ksni::current_xdg_activation_token`, kept for the app by `tray::take_activation_token`). The
+  (ksni waits up to 20 ms for it, as KDE's comes after the click; kept for the app by
+  `tray::take_activation_token`). The
   running instance passes it to `xdg_activation_v1` on GPUI's own connection: a guest
   `wayland-client` connection on GPUI's `wl_display` (from the window's raw handles) with its own
   event queue, made once and kept. `wayland-client` and `wayland-protocols` are direct Linux
@@ -565,7 +566,7 @@ Everything so far ran in the sandbox: virtual displays and software rendering on
   Cinnamon and the XFCE panel only).
 - AppImageLauncher, if installed, may add a second menu entry beside rustypad's own.
 - Raising the window on Wayland with real launchers and panels: KDE Plasma (KWin; its tray sends
-  the token after the click, which ksni may miss), GNOME with the AppIndicator extension, the file
+  the token after the click, for which ksni 0.4 waits up to 20 ms), GNOME with the AppIndicator extension, the file
   manager's "Open with", and GNOME versions after 46 (which may activate a window before it shows).
 - "Remove rustypad from this computer" from a real AppImage (FUSE-mounted): the running copy goes
   on from its mount until it quits.

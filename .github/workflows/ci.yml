@@ -17,7 +17,7 @@ jobs:
   test:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
@@ -32,7 +32,7 @@ jobs:
         run: python scripts/i18n_check.py
       - name: Release build (x64)
         run: cargo build --release --locked -p rp-app
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rustypad-x64
           path: |
@@ -46,14 +46,14 @@ jobs:
     # Windows on ARM, cross-compiled on the x64 runner (ring needs clang for this target; the runner image has LLVM on its PATH)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
       - name: Release build (ARM64)
         run: cargo build --release --locked --target aarch64-pc-windows-msvc -p rp-app
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rustypad-arm64
           path: |
@@ -79,7 +79,7 @@ jobs:
             runner: ubuntu-22.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: System libraries
@@ -100,7 +100,7 @@ jobs:
           dpkg -L rustypad
       - name: Start-up check
         run: scripts/smoke_linux.sh /usr/bin/rustypad smoke-linux-${{ matrix.arch }}.png
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rustypad-linux-${{ matrix.arch }}
           path: |

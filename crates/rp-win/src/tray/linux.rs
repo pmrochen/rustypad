@@ -27,14 +27,6 @@ pub fn hide() {
 /// org.freedesktop.Notifications.
 pub fn notify(_title: &str, _text: &str) {}
 
-/// Hands a request to the app, with its XDG activation token. The panel sends the token in a call
-/// of its own; ksni pairs it with the event when it comes first or while the event runs;
-/// one that arrives after the event is handled is missed: the window then only asks for
-/// attention.
-fn report(request: Request) {
-    send_request(request, ksni::current_xdg_activation_token());
-}
-
 /// Starting and stopping the icon talk to D-Bus, so they run on a thread of their own, never
 /// on the UI thread. Only the last of the waiting requests counts: a window opening hides the
 /// icon and shows it again at once, which must not restart the icon's service.
@@ -49,7 +41,7 @@ fn post(command: Command) {
                     command = later;
                 }
                 match command {
-                    Command::Show(texts) => match icon.as_ref().filter(|h| !h.is_closed()) {
+                    Command::Show(texts) => match icon.as_ref().filter(|h| !h.is_stopped()) {
                         Some(h) => {
                             h.update(|item| item.texts = texts);
                         }
@@ -82,13 +74,18 @@ struct Item {
     texts: Texts,
 }
 
+// The panel sends the XDG activation token, with which the app's window may take the keyboard, in a call
+// of its own beside the click. ksni waits a moment for it (20 ms) and hands it over with the click; without
+// one the window only asks for attention.
+
 /// The menu shows `_` as an access key marker: a label's own underscores are doubled.
 fn label(s: &str) -> String {
     s.replace('_', "__")
 }
 
 fn entry(text: &str, request: Request) -> ksni::MenuItem<Item> {
-    ksni::menu::StandardItem { label: label(text), activate: Box::new(move |_| report(request)), ..Default::default() }.into()
+    ksni::menu::StandardItem { label: label(text), activate: Box::new(move |_, token| send_request(request, token)), ..Default::default() }
+        .into()
 }
 
 impl ksni::Tray for Item {
@@ -112,8 +109,8 @@ impl ksni::Tray for Item {
         ksni::ToolTip { title: self.texts.tooltip.clone(), ..Default::default() }
     }
 
-    fn activate(&mut self, _x: i32, _y: i32) {
-        report(Request::Open);
+    fn activate(&mut self, _x: i32, _y: i32, token: Option<String>) {
+        send_request(Request::Open, token);
     }
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {

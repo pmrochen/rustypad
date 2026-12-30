@@ -87,6 +87,7 @@ pub fn release(doc: &Entity<Document>, shown: Option<PreviewKind>, cx: &mut App)
 /// state (ours, so that a link can scroll it), and what the text was made into at which edit.
 pub struct MdView {
     state: Entity<TextViewState>,
+    moves: crate::scrollbar::Moves,
     /// The document's edit serial the view shows (`None`: not prepared yet).
     serial: Option<u64>,
     prepared: Arc<Prepared>,
@@ -115,6 +116,7 @@ impl MdView {
         });
         MdView {
             state,
+            moves: Default::default(),
             serial: None,
             prepared: Arc::default(),
             extensions: ALERTS.clone(),
@@ -162,8 +164,15 @@ impl MdView {
     }
 }
 
-pub fn render(doc: &Entity<Document>, kind: PreviewKind, ws: &WeakEntity<Workspace>, p: &Palette, cx: &mut App) -> AnyElement {
-    let body: AnyElement = if kind == PreviewKind::Markdown { markdown(doc, ws, p, cx) } else { data(doc, kind, p, cx) };
+pub fn render(
+    doc: &Entity<Document>,
+    kind: PreviewKind,
+    ws: &WeakEntity<Workspace>,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let body: AnyElement = if kind == PreviewKind::Markdown { markdown(doc, ws, p, window, cx) } else { data(doc, kind, p, cx) };
     // (each view scrolls itself, drawing only the rows in sight)
     div()
         .id(("preview", doc.entity_id()))
@@ -178,8 +187,8 @@ pub fn render(doc: &Entity<Document>, kind: PreviewKind, ws: &WeakEntity<Workspa
 /// The Markdown view: prepared again only after an edit (the document's serial), then handed to the
 /// text view, which parses it in the background. A large text waits for a pause in the typing
 /// ([`refresh_delay`]), and for the view to finish parsing the text before it.
-fn markdown(doc: &Entity<Document>, ws: &WeakEntity<Workspace>, p: &Palette, cx: &mut App) -> AnyElement {
-    let (state, extensions, too_large) = doc.update(cx, |d, cx| {
+fn markdown(doc: &Entity<Document>, ws: &WeakEntity<Workspace>, p: &Palette, window: &mut Window, cx: &mut App) -> AnyElement {
+    let (state, moves, extensions, too_large) = doc.update(cx, |d, cx| {
         let serial = d.edit_serial();
         let editor = d.editor.clone();
         if !matches!(d.preview, Some(Preview::Markdown(_))) {
@@ -214,7 +223,7 @@ fn markdown(doc: &Entity<Document>, ws: &WeakEntity<Workspace>, p: &Palette, cx:
                 }));
             }
         }
-        (view.state.clone(), view.extensions.clone(), view.too_large)
+        (view.state.clone(), view.moves.clone(), view.extensions.clone(), view.too_large)
     });
     if too_large {
         return note(p, t!("The document is too large to preview."));
@@ -230,7 +239,16 @@ fn markdown(doc: &Entity<Document>, ws: &WeakEntity<Workspace>, p: &Palette, cx:
         .markdown_extensions(extensions)
         .image_source(move |uri| picture(uri, pictures.as_deref()))
         .on_link_click(move |url, _, window, cx| follow_link(url, &weak, &ws, dir.as_deref(), window, cx));
-    div().size_full().pt_4().pl_4().pr_1().text_sm().child(view).into_any_element()
+    let list = state.read(cx).list_state().clone();
+    let bar = crate::scrollbar::over_text_view(&list, &moves, window, cx);
+    div()
+        .size_full()
+        .pt_4()
+        .pl_4()
+        .pr_1()
+        .text_sm()
+        .child(div().relative().size_full().child(view).child(div().absolute().inset_0().child(bar)))
+        .into_any_element()
 }
 
 // ------------------------------------------------------------------------------------ alerts

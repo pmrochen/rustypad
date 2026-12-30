@@ -20,7 +20,7 @@ jobs:
     # no secrets here, as in release.yml's build-windows
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build (x64)
@@ -31,7 +31,7 @@ jobs:
         run: |
           New-Item -ItemType Directory publish | Out-Null
           Copy-Item target/fast/rustypad.exe, LICENSE_MIT, LICENSE_APACHE, THIRD_PARTY_NOTICES publish
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sign-test-unsigned
           path: publish
@@ -46,8 +46,8 @@ jobs:
       group: certum-signing
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: sign-test-unsigned
           path: publish
@@ -79,7 +79,7 @@ jobs:
       - name: Check signatures
         shell: pwsh
         run: scripts/check_signatures.ps1 Releases/rustypad-win-x64-Setup.exe Releases/rustypad-win-x64-Portable.zip Releases/rustypad-*-win-x64-full.nupkg
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sign-test-signed
           path: |
