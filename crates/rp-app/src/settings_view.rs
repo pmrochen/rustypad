@@ -1194,6 +1194,13 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
         ),
         card!(
             p,
+            L::Brackets,
+            t!("Outline matching brackets"),
+            Some(t!("Marks the bracket at the cursor and the one that belongs to it.")),
+            sw("match-brackets", p, s.match_brackets, |s, v| s.match_brackets = v),
+        ),
+        card!(
+            p,
             L::FoldVertical,
             t!("Folding"),
             Some(t!("Arrows next to the line numbers fold blocks of code away.")),

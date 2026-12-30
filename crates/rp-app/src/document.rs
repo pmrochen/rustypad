@@ -177,11 +177,9 @@ impl Document {
                 .soft_wrap(s.word_wrap)
                 .folding(s.folding)
                 .indent_guides(s.indent_guides)
+                .match_brackets(s.match_brackets)
                 .auto_close(s.auto_close_brackets)
                 .smart_indent(s.smart_indent)
-                // since gpui-kit 1.2 the bracket at the cursor and its partner get an outline, on by
-                // default: not decided for rustypad yet
-                .match_brackets(false)
                 .show_whitespaces(s.show_whitespace)
                 .scroll_beyond_last_line(beyond_rows(s.scroll_beyond_last_line));
             crate::scrollbar::in_editor(&mut editor);
@@ -1144,6 +1142,7 @@ impl Document {
             e.set_soft_wrap(wrap, window, cx);
             e.set_folding(s.folding, window, cx);
             e.set_indent_guides(s.indent_guides, window, cx);
+            e.set_match_brackets(s.match_brackets, window, cx);
             e.set_auto_close(s.auto_close_brackets, window, cx);
             e.set_smart_indent(s.smart_indent, window, cx);
             e.set_show_whitespaces(s.show_whitespace, window, cx);
