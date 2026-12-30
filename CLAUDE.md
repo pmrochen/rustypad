@@ -646,7 +646,10 @@ release build and a start-up check (PORTING.md).
   chosen entry is announced through a live region rather than as the focus. A question (`question.rs`)
   is a dialog named by its title and described by its message; its buttons take the keyboard one by one. The Print dialog keeps the keyboard on itself too: its
   fields are combo boxes (Expand opens their lists, which take the focus), the page shown in the
-  preview is a live region. Static text (a card's
+  preview is a live region. Tab stays in it, in the PDF export's and in the app's menus and lists, as
+  each is a focus trap (gpui-base's `focus_trap`): without one, Tab went on to the editor under the
+  dialog and the next one typed into the document. Tab goes only between a dialog's text boxes, as its
+  other controls take no focus. Static text (a card's
   words, About) is heard through the controls' names and descriptions, not as text of its own.
 - **Known issue on Linux: the editor and the print preview draw a variable font at its default
   weight** (Cascadia Mono and Ubuntu Mono with Font weight 700 look Regular), while printing uses the
