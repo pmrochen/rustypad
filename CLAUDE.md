@@ -562,6 +562,9 @@ release build and a start-up check (PORTING.md).
     gpui-component as soon as a newer one is out (the copy then goes unused, with only a warning), and ureq
     to 3.6, whose TLS comes from aws-lc-rs instead of ring: a new C build with CMake. ureq is held at 3.5.2
     in `Cargo.lock`: put it back with `cargo update ureq --precise 3.5.2`, or name the crates to update.
+  - *Held back on purpose* (December 2026), because GPUI 0.3.0 and its crates use the older one and a newer
+    one would be built beside it: windows 0.62 with windows-registry 0.6, dirs 6 (7 changes nothing rustypad
+    uses), ashpd 0.13, x11rb 0.13. They go up with GPUI.
   - `vendor/velopack` (1.2.161, the same copy as rustyfiles'): update checks trust the Windows
     certificate store (ureq's platform verifier), so they work behind proxies and company networks
     that add their own root certificate (rustyfiles issue 121). A delta's download progress is

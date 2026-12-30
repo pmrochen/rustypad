@@ -317,9 +317,9 @@ pub fn detect(bytes: &[u8]) -> TextEncoding {
     {
         return TextEncoding::Utf8;
     }
-    let mut det = chardetng::EncodingDetector::new();
+    let mut det = chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Allow);
     det.feed(bytes, true);
-    TextEncoding::from_encoding(det.guess(None, false), false)
+    TextEncoding::from_encoding(det.guess(None, chardetng::Utf8Detection::Deny), false)
 }
 
 /// Decodes `bytes`, detecting the encoding unless `forced` is given ("Reopen with encoding").
