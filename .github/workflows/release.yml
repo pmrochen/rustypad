@@ -17,6 +17,8 @@ name: Release
 # check one with `gh attestation verify <file> --repo pmrochen/rustypad`; stores such as Rustyard
 # read them to tell people the files were built by GitHub Actions here. The Velopack feeds
 # (releases.*.json) are not attested: they are lists that point at the packages, not programs.
+# The Windows programs and installers are code signed (Certum, the owner's certificate; see the release job),
+# before the attestations, so those cover the signed files.
 # After publishing, the installers and archives go to VirusTotal (virustotal.yml, as in rustyfiles).
 on:
   push:
@@ -33,9 +35,13 @@ env:
   VPK_VERSION: 1.2.161
 
 jobs:
-  release:
-    # Windows; this job makes the GitHub release
+  build-windows:
+    # Windows x64 and ARM64 programs, unsigned. This job has no secrets and may only read the
+    # repository: the build runs code from many crates (build scripts, proc macros), and none of it
+    # should be able to reach the code signing login. The release job signs and packs what it uploads.
     runs-on: windows-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - name: Release notes
@@ -51,14 +57,11 @@ jobs:
           targets: aarch64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
       - name: Version
-        id: v
         shell: pwsh
         run: |
           $v = '${{ github.ref_name }}'.TrimStart('v')
           $crate = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
           if ($crate -ne ($v -split '-')[0]) { Write-Error "tag $v does not match the workspace version $crate"; exit 1 }
-          "version=$v" | Out-File -Append $env:GITHUB_OUTPUT
-          "pre=$(if ($v.Contains('-')) { 'true' } else { 'false' })" | Out-File -Append $env:GITHUB_OUTPUT
       - name: Third-party notices
         # what ships beside the program must name what is in it (CLAUDE.md, "Licenses and notices")
         run: cargo run --locked -p make-notices -- --check
@@ -74,13 +77,85 @@ jobs:
           Copy-Item target/release/rustypad.exe, LICENSE_MIT, LICENSE_APACHE, THIRD_PARTY_NOTICES publish
           New-Item -ItemType Directory publish-arm64 | Out-Null
           Copy-Item target/aarch64-pc-windows-msvc/release/rustypad.exe, LICENSE_MIT, LICENSE_APACHE, THIRD_PARTY_NOTICES publish-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-unsigned
+          path: |
+            publish
+            publish-arm64
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    # Windows: signs, packs and attests the programs built above and makes the GitHub release.
+    #
+    # Code signing: Certum's Open Source Code Signing certificate in the cloud (SimplySign), issued to the
+    # owner. jay0lee/certum-cloud-code-sign (reviewed and pinned to a commit, December 2026) installs Certum's
+    # SimplySign Desktop on the runner and logs it in with the owner's account and a one-time code made from
+    # the secret of the SimplySign phone app's QR code; the certificate then sits in the runner's certificate
+    # store, and vpk signs every program it packs (rustypad.exe, Update.exe, the stub) and both Setup.exe
+    # files with the SDK's x64 signtool, timestamped by Certum, so the signatures outlast the certificate.
+    # The secrets are in the GitHub environment "code-signing" (CERTUM_USERNAME, CERTUM_TOTP_SECRET), which
+    # only this job and sign-test.yml use. Without them the release is made unsigned, with a warning.
+    needs: build-windows
+    runs-on: windows-latest
+    environment: code-signing
+    # one SimplySign login at a time: overlapping logins with one-time codes fail, and repeated failures can
+    # lock the account (sign-test.yml is in the same group)
+    concurrency:
+      group: certum-signing
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: v
+        shell: pwsh
+        run: |
+          $v = '${{ github.ref_name }}'.TrimStart('v')
+          "version=$v" | Out-File -Append $env:GITHUB_OUTPUT
+          "pre=$(if ($v.Contains('-')) { 'true' } else { 'false' })" | Out-File -Append $env:GITHUB_OUTPUT
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-unsigned
+      - name: Code signing secrets
+        id: sign
+        shell: pwsh
+        env:
+          HAS_SECRET: ${{ secrets.CERTUM_TOTP_SECRET != '' && secrets.CERTUM_USERNAME != '' }}
+        run: |
+          if ($env:HAS_SECRET -eq 'true') { "enabled=true" | Out-File -Append $env:GITHUB_OUTPUT }
+          else { Write-Output "::warning::CERTUM_USERNAME or CERTUM_TOTP_SECRET is not set in the code-signing environment: this release is NOT signed" }
+      - name: Log in to Certum SimplySign
+        id: certum
+        if: steps.sign.outputs.enabled == 'true'
+        uses: jay0lee/certum-cloud-code-sign@a3324503499c49090869856eeeecfe95fb613d87 # v1
+        with:
+          username: ${{ secrets.CERTUM_USERNAME }}
+          totp_secret: ${{ secrets.CERTUM_TOTP_SECRET }}
+      - name: Signing command
+        # vpk runs it once per file through cmd.exe, {{file}} replaced by the quoted path. signtool is the
+        # Windows SDK's x64 one, which the step above put first on the PATH (an ARM64 signtool cannot use
+        # SimplySign's driver).
+        id: cmd
+        if: steps.sign.outputs.enabled == 'true'
+        shell: pwsh
+        run: |
+          Write-Output "signtool: $((Get-Command signtool).Source)"
+          Write-Output "certificate: ${{ steps.certum.outputs.cert-subject }}, valid until ${{ steps.certum.outputs.cert-expiration }}"
+          "template=signtool sign /v /sha1 ${{ steps.certum.outputs.cert-thumbprint }} /fd sha256 /tr http://time.certum.pl /td sha256 /d rustypad {{file}}" | Out-File -Append $env:GITHUB_OUTPUT
       - name: Install vpk
         run: dotnet tool install -g vpk --version ${{ env.VPK_VERSION }}
       - name: Previous release (for delta updates)
         continue-on-error: true
         run: vpk download github -c win-x64 --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '' }}
       - name: Pack (x64)
-        run: vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r win-x64 -c win-x64 -p publish -e rustypad.exe --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.ico -s crates/rp-app/assets/splash.png --splashProgressColor "#ff6a1a" --releaseNotes .github/release-notes/${{ github.ref_name }}.md
+        shell: pwsh
+        env:
+          SIGN_TEMPLATE: ${{ steps.cmd.outputs.template }}
+        run: |
+          $sign = if ($env:SIGN_TEMPLATE) { @('--signTemplate', $env:SIGN_TEMPLATE) } else { @() }
+          vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r win-x64 -c win-x64 -p publish -e rustypad.exe --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.ico -s crates/rp-app/assets/splash.png --splashProgressColor "#ff6a1a" --releaseNotes .github/release-notes/${{ github.ref_name }}.md @sign
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # Each architecture is a Velopack channel of its own (win-x64, win-arm64), so the file names say which
       # it is and an installed copy only ever takes its own architecture's build. (x64 was the unnamed "win"
       # channel up to 0.3.0: copies installed from those releases do not see later ones and are reinstalled once.)
@@ -88,11 +163,29 @@ jobs:
         continue-on-error: true
         run: vpk download github -c win-arm64 -o Releases-arm64 --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '' }}
       - name: Pack (ARM64)
-        run: vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r win-arm64 -c win-arm64 -o Releases-arm64 -p publish-arm64 -e rustypad.exe --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.ico -s crates/rp-app/assets/splash.png --splashProgressColor "#ff6a1a" --releaseNotes .github/release-notes/${{ github.ref_name }}.md
+        shell: pwsh
+        env:
+          SIGN_TEMPLATE: ${{ steps.cmd.outputs.template }}
+        run: |
+          $sign = if ($env:SIGN_TEMPLATE) { @('--signTemplate', $env:SIGN_TEMPLATE) } else { @() }
+          vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r win-arm64 -c win-arm64 -o Releases-arm64 -p publish-arm64 -e rustypad.exe --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.ico -s crates/rp-app/assets/splash.png --splashProgressColor "#ff6a1a" --releaseNotes .github/release-notes/${{ github.ref_name }}.md @sign
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Log out of SimplySign
+        if: always() && steps.sign.outputs.enabled == 'true'
+        uses: jay0lee/certum-cloud-code-sign/teardown@a3324503499c49090869856eeeecfe95fb613d87 # v1
+      - name: Check signatures
+        # every program in this version's packages and portable zips, and both Setup.exe files: signed and
+        # timestamped. A release that should be signed and is not stops here, unpublished.
+        if: steps.sign.outputs.enabled == 'true'
+        shell: pwsh
+        run: >-
+          scripts/check_signatures.ps1
+          Releases/rustypad-win-x64-Setup.exe Releases/rustypad-win-x64-Portable.zip Releases/rustypad-${{ steps.v.outputs.version }}-win-x64-full.nupkg
+          Releases-arm64/rustypad-win-arm64-Setup.exe Releases-arm64/rustypad-win-arm64-Portable.zip Releases-arm64/rustypad-${{ steps.v.outputs.version }}-win-arm64-full.nupkg
       - name: Attest build provenance
-        # Before publishing, so a release never goes out without them. The paths name this version's files
-        # only: the Releases folders also hold the previous release's package, downloaded above for the deltas,
-        # which was not built by this run.
+        # Before publishing, so a release never goes out without them, and after signing, so they cover the
+        # signed files. The paths name this version's files only: the Releases folders also hold the previous
+        # release's package, downloaded above for the deltas, which was not built by this run.
         uses: actions/attest@v4
         with:
           subject-path: |

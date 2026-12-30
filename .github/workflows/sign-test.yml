@@ -1,0 +1,89 @@
+name: Sign test
+
+# Run by hand (Actions › Sign test › Run workflow) to check code signing without making a release: builds
+# rustypad for Windows x64, packs it with Velopack as release.yml does, signs it with the Certum certificate
+# (the same login, signing command and checks as release.yml's release job) and keeps the signed
+# Setup.exe and portable zip as this run's artifact for three days. Nothing is published. It needs the
+# code-signing environment's secrets, CERTUM_USERNAME and CERTUM_TOTP_SECRET (release.yml, the release job).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # keep in step with release.yml
+  VPK_VERSION: 1.2.161
+
+jobs:
+  build:
+    # no secrets here, as in release.yml's build-windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build (x64)
+        # optimized without LTO: quicker, and signing does not care
+        run: cargo build --profile fast --locked -p rp-app
+      - name: Collect files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory publish | Out-Null
+          Copy-Item target/fast/rustypad.exe, LICENSE_MIT, LICENSE_APACHE, THIRD_PARTY_NOTICES publish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sign-test-unsigned
+          path: publish
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: build
+    runs-on: windows-latest
+    environment: code-signing
+    concurrency:
+      group: certum-signing
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sign-test-unsigned
+          path: publish
+      - name: Code signing secrets
+        shell: pwsh
+        env:
+          HAS_SECRET: ${{ secrets.CERTUM_TOTP_SECRET != '' && secrets.CERTUM_USERNAME != '' }}
+        run: |
+          if ($env:HAS_SECRET -ne 'true') { Write-Output "::error::set CERTUM_USERNAME and CERTUM_TOTP_SECRET in the code-signing environment (Settings › Environments)"; exit 1 }
+      - name: Log in to Certum SimplySign
+        id: certum
+        uses: jay0lee/certum-cloud-code-sign@a3324503499c49090869856eeeecfe95fb613d87 # v1
+        with:
+          username: ${{ secrets.CERTUM_USERNAME }}
+          totp_secret: ${{ secrets.CERTUM_TOTP_SECRET }}
+      - name: Install vpk
+        run: dotnet tool install -g vpk --version ${{ env.VPK_VERSION }}
+      - name: Pack and sign
+        shell: pwsh
+        run: |
+          Write-Output "signtool: $((Get-Command signtool).Source)"
+          Write-Output "certificate: ${{ steps.certum.outputs.cert-subject }}, valid until ${{ steps.certum.outputs.cert-expiration }}"
+          $template = 'signtool sign /v /sha1 ${{ steps.certum.outputs.cert-thumbprint }} /fd sha256 /tr http://time.certum.pl /td sha256 /d rustypad {{file}}'
+          vpk pack -u rustypad -v 0.0.1-signtest -r win-x64 -c win-x64 -p publish -e rustypad.exe --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.ico -s crates/rp-app/assets/splash.png --splashProgressColor "#ff6a1a" --signTemplate $template
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Log out of SimplySign
+        if: always()
+        uses: jay0lee/certum-cloud-code-sign/teardown@a3324503499c49090869856eeeecfe95fb613d87 # v1
+      - name: Check signatures
+        shell: pwsh
+        run: scripts/check_signatures.ps1 Releases/rustypad-win-x64-Setup.exe Releases/rustypad-win-x64-Portable.zip Releases/rustypad-*-win-x64-full.nupkg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sign-test-signed
+          path: |
+            Releases/rustypad-win-x64-Setup.exe
+            Releases/rustypad-win-x64-Portable.zip
+          if-no-files-found: error
+          retention-days: 3
