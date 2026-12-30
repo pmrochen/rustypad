@@ -16,6 +16,7 @@ use gpui_kit::component::{Icon, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rp_core::autosave::AutoSaveMode;
+use rp_core::calc::PowerRules;
 use rp_core::encoding::{Eol, TextEncoding};
 use rp_core::settings::{
     AnimPref, BackdropPref, LINE_SPACING_DEFAULT, LINE_SPACING_MAX, LINE_SPACING_MIN, LINE_SPACING_NOTEPAD, LineNumberHighlight,
@@ -1249,6 +1250,27 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
         ]);
     }
     v.extend([
+        section(p, t!("Math expressions")),
+        card!(
+            p,
+            L::Calculator,
+            t!("Evaluate lines that start with ="),
+            Some(t!("The result shows as you type, and Enter puts it in place of the line, as in Excel. Esc hides it, and Enter then only starts a new line.")),
+            sw("calc-lines", p, s.evaluate_lines, |s, v| s.evaluate_lines = v),
+        ),
+        card!(
+            p,
+            L::Superscript,
+            t!("Rules for powers"),
+            Some(t!("In Excel, -2^2 is 4 and 2^3^2 is 64. In most programming languages, as in mathematics, they are -4 and 512.")),
+            dropdown(
+                "power-rules",
+                p,
+                s.power_rules,
+                vec![(PowerRules::Excel, "Excel".into()), (PowerRules::Programming, t!("Programming languages").into())],
+                |s, v| s.power_rules = v,
+            ),
+        ),
         section(p, t!("Typing")),
         card!(
             p,

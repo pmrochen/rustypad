@@ -21,6 +21,8 @@ regex = "1"
 unicode-bidi = "0.3"
 # a Markdown document as a web page (already in the tree through GPUI; the vendored copy)
 markdown = "1.0"
+# Evaluate expression (its dependencies, regex and smallvec, are in the tree already)
+exmex = { version = "0.22", default-features = false }
 
 [dev-dependencies]
 tempfile = "3"

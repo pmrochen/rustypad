@@ -595,6 +595,7 @@ fn edit_items(b: &Build, st: &DocState) -> Vec<Item> {
         b.cmd_if(t!("Select all"), L::SquareDashedMousePointer, a(ed::SelectAll), st.text && !st.all_selected),
         b.cmd_if(t!("Select line"), L::TextCursorInput, a(SelectLine), st.text),
         b.cmd_if(t!("Time/Date"), L::CalendarClock, a(InsertTimeDate), doc),
+        b.cmd_if(t!("Evaluate expression"), L::Calculator, a(EvaluateExpression), st.text),
         Item::Separator,
         sub_if(
             t!("Line operations"),

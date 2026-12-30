@@ -64,6 +64,7 @@ removing a feature, changing file formats).
 crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings, sessions and
                  recovery store, the order of overlapping saves (latest.rs), Auto Save rules, command/keymap table, language detection,
                  line operations, find/replace (regex, whole word), change-marker diff, CLI parsing, word count,
+                 math expressions (calc.rs, on exmex),
                  spelling helpers (prose ranges: each language's comments, docstrings and strings in spell/code.rs, Markdown's, LaTeX's and HTML's prose in spell/md.rs, tex.rs and html.rs; words to skip), print layout (pages in mm, shared
                  by the preview and the printer: wrapping, header/footer, pages per sheet, ranges; in
                  print/rich.rs a printed preview: Markdown blocks, a CSV table, a JSON tree, given as `Doc`),
@@ -175,6 +176,9 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       of submenus), shared by the editor's right-click menu and the status bar's spelling part
                       (at its far right: the dictionary's tag, "en-US", with the red wavy underline of misspelled
                       words while spell checking is on; shown once the dictionaries are read in the background, `loaded_languages`)
+  src/calc.rs         math expressions in the editor: the result of a line that starts with `=` (Enter puts
+                      it in place) and that of a selection, shown over the text, and the command
+                      `EvaluateExpression` (Alt+=). "Math expressions", below
   src/menu_metrics.rs the menus' and the menu bar's sizes in one place: `LARGE` (rustyfiles' sizes) and
                       `COMPACT` (Appearance › Compact menus, `compact_menus`: bar 32 whatever Compact tab strip,
                       toolbar buttons 28 × 26, rows 26 with padding 8 (`row_spacing`, the gap between two rows: 4 large, 2 compact; `pair_gap`, between Undo and Redo side by side: 5 large, 4 compact), separators 6 + 1 + 6, panel padding 6,
@@ -834,6 +838,35 @@ release build and a start-up check (PORTING.md).
   - Checked on Windows 11 x64 (24 December 2026, Windows PowerShell 5.1 and cmd): output, exit codes,
     redirection, a console of its own, Polish file names, wildcards, the pages' look with emoji, the links and
     outline in the PDF. Not checked: PowerShell 7, ARM64.
+- **Math expressions** (December 2026, PR 91): `rp_core::calc`
+  on the crate exmex (its only dependencies, regex and smallvec, were in the tree; +0.15 MB in a `fast` build).
+  - *Never give exmex a text that is not known to be an expression*: its parser can panic (`2+{`), which ends the
+    app. `normalize` reads the text itself and writes exmex a plain one: functions of several arguments as nested
+    operators, a space after each number, nothing implied. A new spelling or function goes there (`function`) and,
+    when it is a new calculation, into `Operators`. `no_text_makes_it_panic` tries random texts.
+  - *Rules*: Excel's (`log` is decimal, `%` after a number, the remainder with the divisor's sign), but
+    `atan2(y; x)` has the programming languages' order. Powers have a setting (`power_rules`, the owner's
+    wish): Excel's (the default: `-2^2` is 4, `2^3^2` is 64), which are exmex's own, or programming languages'
+    (-4 and 512), for which `normalize` writes parentheses around each power (`powers_open`).
+  - *A line that starts with `=`* (`evaluate_lines`, on by default): its result shows without a pause exactly
+    when Enter would put it in place (`line_to_resolve` decides both), so also for `=42`. Escape hides it and
+    leaves Enter to the editor until the text changes, on every line (`Offer::dismissed`). A click puts the
+    result in place without the new line that Enter starts. Undo brings such a line back with the cursor at its
+    end, not selected as the editor's undo leaves things (`undone`; the owner's choice), so that a second Enter
+    evaluates it again instead of deleting it; so it does a line evaluated by the command.
+  - *`1,500`* is 1.5 or 1500: as another number of the expression tells (`1,500+2,5`, `1,500*2.5`), else by the
+    system's decimal separator (`rp_win::system::decimal_comma`; the owner's choice). On Windows that is the
+    regional format, not the display language `sys_locale` gives. `1.500` is always 1.5.
+  - *Over a selection* no key is taken from the editor but Escape (Tab was, in the first version; the owner
+    did not want it): the result names the command's shortcut, or none when it has none. Offered only when
+    something is calculated, and not for what looks like a date, a post code or a telephone number
+    (`Outcome::worth_offering`).
+  - *Checked on Windows 11* (build 26300, x64, 150 %, Polish layout, 30 December 2026; posted messages, UI
+    Automation, and real keys for Alt+=, dead keys and the emoji panel): all of the above (`1,500` with a Polish
+    regional format and an English display language), both settings after a restart, the result's place, Light
+    and Dark. Not checked: undo after the command on a line (Linux only), a regional format with a decimal
+    point, Narrator and NVDA by ear (the result is a live region, announced again at each key that gives one,
+    which may be a lot), ARM64, right-to-left text, East Asian input methods.
 - **Postponed until after 1.0.0** (the owner's decision, 25 December 2026). Do not start on either
   before 1.0.0 is out, and ask the owner before starting then:
   - **Autocorrect on Linux.** Nothing technical is in the way: noticing a finished word and replacing

@@ -76,6 +76,8 @@ pub static COMMANDS: &[Command] = &[
     c("Paste", "Paste", Group::Edit, "secondary-v"),
     c("Delete", "Delete", Group::Edit, "delete"),
     c("InsertTimeDate", "Time/Date", Group::Edit, "f5"),
+    // (Excel's own key for its sum)
+    c("EvaluateExpression", "Evaluate expression", Group::Edit, "alt-="),
     c("DuplicateLine", "Duplicate line", Group::Edit, "secondary-shift-d|alt-shift-down"),
     c("DeleteLine", "Delete line", Group::Edit, "secondary-shift-k"),
     c("MoveLineUp", "Move line up", Group::Edit, "alt-up"),

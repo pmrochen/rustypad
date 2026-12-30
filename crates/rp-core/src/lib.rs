@@ -2,6 +2,7 @@
 //! shared by every port (Windows today, macOS and Linux later) and is covered by plain unit tests.
 
 pub mod autosave;
+pub mod calc;
 pub mod cli;
 pub mod desktop_entry;
 pub mod encoding;

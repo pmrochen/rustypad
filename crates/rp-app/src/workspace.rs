@@ -986,6 +986,9 @@ impl Workspace {
     }
 
     pub fn settings_changed(&mut self, editor_changed: bool, cx: &mut Context<Self>) {
+        for doc in self.tabs.iter().filter_map(Tab::doc) {
+            doc.update(cx, crate::calc::look_again);
+        }
         if editor_changed {
             let docs: Vec<_> = self.tabs.iter().filter_map(Tab::doc).cloned().collect();
             let handle = cx.entity().downgrade();
@@ -1809,6 +1812,11 @@ impl Render for Workspace {
                 // Notepad's F5: short time, then short date, in the user's format
                 let now = chrono::Local::now();
                 this.insert_text(now.format("%H:%M %x").to_string(), window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &EvaluateExpression, window, cx| {
+                if let Some(d) = this.active_doc().cloned() {
+                    crate::calc::evaluate(&d, window, cx);
+                }
             }))
             .on_action(
                 cx.listener(|this, _: &DuplicateLine, window, cx| {
