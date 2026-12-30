@@ -362,6 +362,7 @@ impl Document {
         self.auto_correct(window, cx);
         self.recheck_spelling(cx);
         self.recount_words(cx);
+        crate::calc::undone(self, cx);
         crate::calc::look(self, cx);
         cx.emit(DocEvent::Changed);
     }
