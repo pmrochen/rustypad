@@ -97,37 +97,41 @@ fn contexts() -> [Option<std::rc::Rc<KeyBindingContextPredicate>>; 2] {
     [None, KeyBindingContextPredicate::parse(EDITOR_CONTEXT).ok().map(std::rc::Rc::new)]
 }
 
-/// Binds every command (call again after the user changes a shortcut). Bindings are additive in
-/// GPUI, so keys a command no longer uses are bound to `NoAction`, which wins over the old binding.
+/// The bindings gpui-kit makes at start-up (the editor's, the dialogs', the lists').
+struct LibraryKeys(Vec<KeyBinding>);
+impl Global for LibraryKeys {}
+
+/// Binds every command (call again after the user changes a shortcut). GPUI can only add bindings or
+/// clear them all, so the keymap is made again each time: gpui-kit's own bindings, then the commands'.
+/// Added to the old ones, a key that the user gave a command and then took away would go on working,
+/// and switched off instead, it could not do again what it does in the editor by itself. The first
+/// call must come after `gpui_kit::init`.
 pub fn bind_keys(cx: &mut App) {
+    if !cx.has_global::<LibraryKeys>() {
+        let keys = cx.key_bindings().borrow().bindings().cloned().collect();
+        cx.set_global(LibraryKeys(keys));
+    }
     let user = crate::settings::get(cx).keybindings.clone();
-    let mut bindings = Vec::new();
-    for (cmd, keys) in rp_core::keymap::effective(&user) {
-        // keys that were the default but are no longer this command's: disable them
-        if user.contains_key(cmd.action) {
-            for old in cmd.keys.split('|').map(str::trim).filter(|k| !k.is_empty()) {
-                if !keys.iter().any(|k| k == old) {
-                    for ctx in contexts() {
-                        if let Ok(b) = KeyBinding::load(old, Box::new(NoAction), ctx, false, None, cx) {
-                            bindings.push(b);
-                        }
-                    }
+    let mut bindings = cx.global::<LibraryKeys>().0.clone();
+    for (keys, cmd) in rp_core::keymap::bindings(&user) {
+        let name = cmd.map_or("no command", |c| c.action);
+        let action: Box<dyn Action> = match cmd {
+            None => Box::new(NoAction),
+            Some(cmd) => match build(cmd.action, cx) {
+                Some(action) => action,
+                None => {
+                    log::warn!("no action for command {name}");
+                    continue;
                 }
-            }
-        }
-        let Some(action) = build(cmd.action, cx) else {
-            log::warn!("no action for command {}", cmd.action);
-            continue;
+            },
         };
-        // the first key of a command is its main one: bound last, so menus show it
-        for k in keys.iter().rev() {
-            for ctx in contexts() {
-                match KeyBinding::load(k, action.boxed_clone(), ctx, false, None, cx) {
-                    Ok(b) => bindings.push(b),
-                    Err(e) => log::warn!("bad keys {k:?} for {}: {e}", cmd.action),
-                }
+        for ctx in contexts() {
+            match KeyBinding::load(&keys, action.boxed_clone(), ctx, false, None, cx) {
+                Ok(b) => bindings.push(b),
+                Err(e) => log::warn!("bad keys {keys:?} for {name}: {e}"),
             }
         }
     }
+    cx.clear_key_bindings();
     cx.bind_keys(bindings);
 }

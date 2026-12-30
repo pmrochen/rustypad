@@ -6047,7 +6047,7 @@ dependencies = [
 
 [[package]]
 name = "rp-app"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6073,7 +6073,7 @@ dependencies = [
 
 [[package]]
 name = "rp-core"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "chardetng",
  "dirs 6.0.0",
@@ -6092,7 +6092,7 @@ dependencies = [
 
 [[package]]
 name = "rp-win"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "ashpd 0.13.13",

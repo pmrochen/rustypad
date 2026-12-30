@@ -334,6 +334,9 @@ a separate single-instance group.
   `Workspace::render`, and a menu item if it belongs in a menu. The Actions page, the command
   palette and menu shortcut hints pick it up automatically. Default keys must not conflict
   (a test checks it).
+  After a change of shortcuts the whole keymap is made again (`actions::bind_keys`): gpui-kit's
+  bindings as they were at start-up, then `rp_core::keymap::bindings`. So whatever binds keys of its
+  own must do it before the first `bind_keys`, or its keys go with the next change.
 - **Indentation** of a document: detected from the file (Detect indentation), else the Tab size /
   Insert spaces settings; the status bar shows it and can change it for one tab
   (`Document::set_indentation`). The editor's own search panel is off (`searchable(false)`): find
@@ -460,7 +463,7 @@ standing rule): every change to what ships comes with its notice in the same com
    editing the notes) and shows the x64 installer's report under Deployments › VirusTotal. It needs
    the `VT_API_KEY` secret (without it the job does nothing) and can be run by hand for an older tag.
    **Code signing** (Windows, from December 2026): the owner's Certum Open Source Code Signing
-   certificate in the cloud (SimplySign, RSA 3072, issued to "Open Source Developer, Paweł Mrocheń",
+   certificate in the cloud (SimplySign, RSA 3072, issued to "Open Source Developer Paweł Mrocheń",
    renewed yearly). Job `build-windows` builds both programs with no secrets and read-only access; job
    `release` (GitHub environment `code-signing`, secrets `CERTUM_USERNAME` and `CERTUM_TOTP_SECRET`, the
    Base32 secret of the SimplySign app's QR code) logs Certum's SimplySign Desktop in on the runner
