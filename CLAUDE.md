@@ -564,7 +564,8 @@ release build and a start-up check (PORTING.md).
     in `Cargo.lock`: put it back with `cargo update ureq --precise 3.5.2`, or name the crates to update.
   - *Held back on purpose* (December 2026), because GPUI 0.3.0 and its crates use the older one and a newer
     one would be built beside it: windows 0.62 with windows-registry 0.6, dirs 6 (7 changes nothing rustypad
-    uses), ashpd 0.13, x11rb 0.13. They go up with GPUI.
+    uses), ashpd 0.13, x11rb 0.13. They go up with GPUI. similar 2 goes up with gpui-component: 3 is up to 30
+    times faster on heavily changed files, but adds 0.8 MB to the program (`fast` build), for the change markers only.
   - `vendor/velopack` (1.2.161, the same copy as rustyfiles'): update checks trust the Windows
     certificate store (ureq's platform verifier), so they work behind proxies and company networks
     that add their own root certificate (rustyfiles issue 121). A delta's download progress is
