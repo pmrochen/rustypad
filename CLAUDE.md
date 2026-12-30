@@ -334,11 +334,13 @@ a separate single-instance group.
   group, default keys with `secondary-` for Ctrl/Cmd), the action to `actions.rs`, the handler to
   `Workspace::render`, and a menu item if it belongs in a menu. The Actions page, the command
   palette and menu shortcut hints pick it up automatically. Default keys must not conflict
-  (a test checks it). While the Print dialog, the PDF export, Settings or the command palette covers
-  the window, only the keys of `rp_core::keymap::IN_DIALOGS` work (the text boxes' own, Full screen, the
-  window menu): those pop-ups are drawn inside the workspace, whose commands would change the document
+  (a test checks it). While the Print dialog, the PDF export, Settings, the command palette or one of
+  the app's menus is open, only the keys of `rp_core::keymap::IN_DIALOGS` work (the text boxes' own, Full
+  screen, the window menu): they are drawn inside the workspace, whose commands would change the document
   under them. The workspace then has the key context `Covered` (`Workspace::covered`), which the other
-  bindings exclude (`actions::bind_keys`); a new pop-up drawn there belongs in `covered`.
+  bindings exclude (`actions::bind_keys`); a new pop-up drawn there belongs in `covered`. What a menu's row
+  or the palette runs is sent as an action, not by its keys, so it works. A menu closes when a tab is
+  activated or Settings opens from outside (`Workspace::leave_menu`), as the keyboard goes there.
   After a change of shortcuts the whole keymap is made again (`actions::bind_keys`): gpui-kit's
   bindings as they were at start-up, then `rp_core::keymap::bindings`. So whatever binds keys of its
   own must do it before the first `bind_keys`, or its keys go with the next change.

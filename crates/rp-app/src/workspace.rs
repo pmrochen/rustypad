@@ -381,6 +381,7 @@ impl Workspace {
         if ix >= self.tabs.len() {
             return;
         }
+        self.leave_menu(cx);
         let changed = ix != self.active;
         // Auto Save "on focus change": switching tabs takes the focus from the editor
         if changed && let Some(d) = self.active_doc().cloned() {
@@ -399,9 +400,9 @@ impl Workspace {
     }
 
     /// Something is open over the window that has the keyboard, so the shortcuts of the commands do
-    /// not work (`actions::bind_keys`). What the command palette runs is no shortcut and works.
+    /// not work (`actions::bind_keys`). What the command palette or a menu runs is no shortcut and works.
     fn covered(&self) -> bool {
-        self.settings_open || self.print_view.is_some() || self.palette_view.is_some()
+        self.settings_open || self.print_view.is_some() || self.palette_view.is_some() || self.context_menu.is_some()
     }
 
     pub fn focus_active(&self, window: &mut Window, cx: &mut App) {
@@ -426,6 +427,7 @@ impl Workspace {
     }
 
     pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_menu(cx);
         if crate::settings_view::AS_POPUP {
             self.settings_open = true;
             self.focus_active(window, cx);
@@ -1205,6 +1207,17 @@ impl Workspace {
     /// The open menu, if any (its focus to give back is passed on to a menu that replaces it).
     pub fn open_menu(&self) -> Option<&Entity<crate::ctx_menu::ContextMenu>> {
         self.context_menu.as_ref()
+    }
+
+    /// Closes an open menu because the keyboard goes elsewhere: a file or Settings can be asked for from
+    /// outside (another program, the tray). It must not give the focus back to where it was opened from.
+    fn leave_menu(&mut self, cx: &mut Context<Self>) {
+        if let Some(menu) = self.context_menu.take() {
+            menu.update(cx, |m, cx| m.dispose(cx));
+            self.context_menu_dismiss = None;
+            self.menu_open = None;
+            cx.notify();
+        }
     }
 
     /// Shows a menu (replacing one that is open) until it is dismissed. `bar`: the menu bar's menu

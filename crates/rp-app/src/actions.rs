@@ -97,8 +97,8 @@ const EDITOR_CONTEXT: &str = "Input";
 pub const COVERED_CONTEXT: &str = "Covered";
 
 /// Where a command's keys work: anywhere, and over the editor's own. Most only while nothing covers
-/// the window (`keymap::IN_DIALOGS`): the Print dialog, Settings and the command palette are drawn
-/// inside the workspace, so its commands would run under them.
+/// the window (`keymap::IN_DIALOGS`): the Print dialog, Settings, the command palette and the
+/// app's menus are drawn inside the workspace, so its commands would run under them.
 fn contexts(in_dialogs: bool) -> [Option<std::rc::Rc<KeyBindingContextPredicate>>; 2] {
     let parse = |s: &str| KeyBindingContextPredicate::parse(s).ok().map(std::rc::Rc::new);
     if in_dialogs {

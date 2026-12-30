@@ -149,7 +149,7 @@ pub fn available(action: &str) -> bool {
 }
 
 /// Commands whose keys also work while something covers the window (the Print dialog, Settings, the
-/// command palette): those of its text boxes, and the window's own. The others would change the
+/// command palette, an open menu): those of its text boxes, and the window's own. The others would change the
 /// document under it, which has not got the keyboard.
 pub const IN_DIALOGS: &[&str] = &["Undo", "Redo", "Cut", "Copy", "Paste", "Delete", "SelectAll", "ToggleFullScreen", "ShowWindowMenu"];
 
