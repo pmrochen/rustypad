@@ -110,6 +110,7 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       (`Geometry`), from the editor's rows, as a wrapped line is one line there. A press on
                       the marked part drags it (a click only puts the cursor there); elsewhere it jumps, as
                       in Notepad Pro. The editor's scroll position (`scroll_y_f64`) is 0 or negative
+  src/scrollbar.rs    the editor's and the Markdown preview's scrollbars, shown whenever their text moves
   src/preview.rs      Markdown (gpui-base's TextView on a TextViewState; alerts as block surfaces;
                       pictures resolved next to the file, `data:` decoded here; links: web in the
                       browser, files as tabs, `#anchors` scrolled), CSV/TSV table, JSON tree. What a
@@ -1060,8 +1061,18 @@ release build and a start-up check (PORTING.md).
   - *The preview* shows the bullet of an empty list item, as the printed preview did.
   - *Checked* there with the same keys sent to both builds, Light and Dark, 20 pictures each: the previews, moving
     lines, comments, undo and redo, the menus, find, Go to line, a question, the palette and Settings are the same to
-    the pixel but for the last two points. Not checked: Windows by hand, ARM64 but for CI's builds and tests, Wayland,
+    the pixel but for the last two points. Not checked: ARM64 but for CI's builds and tests, Wayland,
     screen readers.
+  - *Checked on Windows 11* (x64, 30 December 2026, CI's builds of 1.1 (`219b84f`) and 1.2 (`e4caa75`) side by side,
+    mostly posted messages and UI Automation on a hidden desktop): files, encodings, session and unsaved text, the
+    look and every window material, keys, menus, dialogs, previews, Settings, UIA names and focus events are the same.
+    One line typed at the top of 1 MB: 78 ms of processor time in Markdown (1.1: 1,157 ms), 125 ms in Rust (2,234 ms).
+    Start-up and memory as before. A list in Settings now opens with the current choice highlighted. Not checked:
+    Shift+Delete, Ctrl+Insert, Shift+Insert, the tray, paper, updating, ARM64, Narrator and NVDA.
+  - *Scrollbars*: gpui-base now shows them only for the wheel, touch and the bar itself (gpui-kit PR 4957), and in the
+    Markdown preview not even for the wheel. `scrollbar.rs` brings back what 1.1 did in both. gpui-kit PR 5287 (merged 29
+    December 2026, not released yet) repairs the wheel in the preview: `over_text_view` can go with it. Checked on Linux:
+    the same as 1.1 with the keys, typing, Find, the wheel and dragging, Light, Dark and Arabic. Not on Windows.
 - Checked on Windows 11 (build 26300, December 2026) with a debug build:
   - **Window material**: Mica, Mica Alt, Acrylic and Solid all show and switch at runtime, active and
     inactive, in the Light and Dark themes. GPUI sets the material's light/dark variant
