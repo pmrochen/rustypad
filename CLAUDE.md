@@ -929,8 +929,11 @@ release build and a start-up check (PORTING.md).
     Language and region). The defaults are Application (up to a day by age: "Just now", "5 min ago", "3 h ago"; then
     the system's format, `rp_win::system::short_date_time`) and Binary, IEC names. An age changes by itself, so the page
     draws itself again when the next one does (`wind_clock`), and never otherwise. Arabic and Hebrew texts with "1 KB ="
-    in them have a left-to-right mark before the 1. Checked on Linux (x86_64), Light and Dark, Polish and American
-    dates, in Arabic too.
+    in them have a left-to-right mark before the 1. Checked on Linux (x86_64; Polish and American dates) and Windows 11
+    (x64, 150 %, Polish dates, posted input and UI Automation), Light and Dark, no text cut in any of the 21 languages.
+    In Arabic and Hebrew on Windows the words of the date's description and of the size's value are out of order,
+    likely GPUI's (right-to-left texts with other letters or numbers in them; "Known issue: a long right-to-left
+    paragraph"), not traced. Not checked: a 12-hour regional format on Windows, ARM64, Narrator and NVDA.
   - *Controls* are Settings' (`stop`, `sw`, `theme_field`), which scroll the page they are on into sight: a page of its
     own wraps its making in `settings_view::in_page(scroll, …)`.
   - *Start-up* (Linux sandbox, `--profile fast`, median of 10): drawn 291 ms after the start with six recent
