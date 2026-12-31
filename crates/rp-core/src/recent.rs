@@ -55,48 +55,9 @@ impl Created {
     }
 }
 
-/// A file's size in three digits, as rustyfiles writes it: "28.1 KiB", "1.06 KiB", "257 KiB".
-pub fn size_text(bytes: u64) -> String {
-    if bytes < 1024 {
-        return format!("{bytes} B");
-    }
-    let units = ["KiB", "MiB", "GiB", "TiB"];
-    let mut value = bytes as f64 / 1024.;
-    let mut unit = 0;
-    // (what would be rounded up to 1024 is one of the next unit)
-    while value >= 1023.5 && unit + 1 < units.len() {
-        value /= 1024.;
-        unit += 1;
-    }
-    let digits = if value < 9.995 {
-        2
-    } else if value < 99.95 {
-        1
-    } else {
-        0
-    };
-    format!("{value:.digits$} {}", units[unit])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn sizes_have_three_digits() {
-        for (bytes, text) in [
-            (0, "0 B"),
-            (1023, "1023 B"),
-            (1024, "1.00 KiB"),
-            (1085, "1.06 KiB"),
-            (28_774, "28.1 KiB"),
-            (263_168, "257 KiB"),
-            (1024 * 1024 - 1, "1.00 MiB"),
-            (1_224_065_679, "1.14 GiB"),
-        ] {
-            assert_eq!(size_text(bytes), text, "{bytes}");
-        }
-    }
 
     #[test]
     fn the_filter_goes_by_age() {

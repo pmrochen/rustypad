@@ -2,9 +2,11 @@
 //! document. From the top: Quick setup (a few settings with their switches, in rustyfiles' look, until it is
 //! closed), Start (New file, Open file) and the recent files, with their sizes and when they were last opened.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::scroll::Scrollbar;
@@ -47,6 +49,8 @@ pub struct Home {
     /// What the disk says about the recent files (`None`: gone). Those not looked at yet are not in it.
     files: HashMap<String, Option<FileInfo>>,
     looking: bool,
+    /// Draws the page again when a file's "5 min ago" is over, and when that is.
+    clock: RefCell<Option<(i64, Task<()>)>>,
 }
 
 impl Home {
@@ -102,6 +106,28 @@ impl Workspace {
         .detach();
     }
 
+    /// Sets the clock for the next change of the times shown, if one of them changes by itself.
+    fn wind_clock(&self, next: Option<i64>, now: i64, cx: &mut Context<Self>) {
+        let mut clock = self.home.clock.borrow_mut();
+        if clock.as_ref().map(|(at, _)| *at) == next {
+            return;
+        }
+        *clock = next.map(|at| {
+            let wait = Duration::from_millis((at - now).max(0) as u64);
+            let task = cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |this, cx| {
+                    // (this task: it ends here)
+                    if let Some((_, task)) = this.home.clock.take() {
+                        task.detach();
+                    }
+                    cx.notify();
+                });
+            });
+            (at, task)
+        });
+    }
+
     /// Takes files off the list. The keyboard goes to the window, as the button pressed goes away.
     fn remove_recent_files(&mut self, remove: impl Fn(&str) -> bool, window: &mut Window, cx: &mut Context<Self>) {
         cfg::update_quiet(cx, |s| s.remove_recent(remove));
@@ -131,7 +157,7 @@ pub fn render(p: &Palette, ws: &Workspace, window: &mut Window, cx: &mut Context
             .gap(px(40.))
             .when(s.quick_setup, |d| d.child(quick_setup(p, &s, w, cx)))
             .child(start(p, cx))
-            .child(recent(p, &s, &ws.home, w, cx))
+            .child(recent(p, &s, ws, w, cx))
     });
     div()
         .id("home")
@@ -407,7 +433,8 @@ fn start(p: &Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
 
 // ---------------------------------------------------------------- recent files
 
-fn recent(p: &Palette, s: &Settings, home: &Home, w: f32, cx: &mut Context<Workspace>) -> AnyElement {
+fn recent(p: &Palette, s: &Settings, ws: &Workspace, w: f32, cx: &mut Context<Workspace>) -> AnyElement {
+    let home = &ws.home;
     let rtl = crate::i18n::rtl();
     let list = v_flex().w_full();
     let nothing = |words: &'static str| {
@@ -503,9 +530,13 @@ fn recent(p: &Palette, s: &Settings, home: &Home, w: f32, cx: &mut Context<Works
         return list.child(nothing(t!("No recent file was created in this time")).pt_3()).into_any_element();
     }
     let count = shown.len();
+    let opened = |path: &String| s.recent_opened.get(path).copied();
+    ws.wind_clock(shown.iter().filter_map(|f| crate::formats::changes(opened(f)?, now, s)).min(), now, cx);
     let rows = shown.into_iter().enumerate().map(|(i, path)| {
         let gone = home.files.get(path).is_some_and(Option::is_none);
-        let file = RecentFile { path, info: info(path), gone, opened: s.recent_opened.get(path).copied() };
+        let size = info(path).map(|f| crate::formats::size(f.size, s));
+        let opened = opened(path).and_then(|at| crate::formats::time(at, now, s));
+        let file = RecentFile { path, gone, size: size.unwrap_or("—".into()), opened: opened.unwrap_or("—".into()) };
         recent_row(p, file, home.ticked.contains(path), i, &columns, cx)
     });
     list.child(head.pt_3().pb_1().text_xs().text_color(p.text_secondary))
@@ -548,17 +579,16 @@ impl Columns {
 
 struct RecentFile<'a> {
     path: &'a String,
-    info: Option<FileInfo>,
     gone: bool,
-    opened: Option<i64>,
+    size: String,
+    opened: String,
 }
 
 fn recent_row(p: &Palette, file: RecentFile, ticked: bool, i: usize, columns: &Columns, cx: &mut Context<Workspace>) -> AnyElement {
     let path = PathBuf::from(file.path);
     let name = path.file_name().map_or_else(|| file.path.clone(), |n| n.to_string_lossy().to_string());
     let folder = path.parent().map(|d| d.display().to_string()).unwrap_or_default();
-    let size = file.info.map_or("—".into(), |f| rp_core::recent::size_text(f.size));
-    let opened = file.opened.and_then(opened_text).unwrap_or("—".into());
+    let RecentFile { size, opened, .. } = file;
     let icon = crate::workspace::doc_icon(&rp_core::language::detect(Some(&name), ""));
     let muted = if file.gone { p.text_tertiary } else { p.text_secondary };
 
@@ -627,13 +657,4 @@ fn recent_row(p: &Palette, file: RecentFile, ticked: bool, i: usize, columns: &C
         .child(tick)
         .child(div().flex_1().min_w_0().h_full().child(stop(("home-file", i), p, Frame::Inside(theme::RADIUS_SM), el)))
         .into_any_element()
-}
-
-/// When a file was opened, in the user's time and way of writing it.
-fn opened_text(ms: i64) -> Option<String> {
-    use chrono::{Datelike as _, Timelike as _};
-    let at = chrono::DateTime::from_timestamp_millis(ms)?.with_timezone(&chrono::Local);
-    let date = (at.year() as u16, at.month() as u16, at.day() as u16);
-    let own = rp_win::system::short_date_time(date, (at.hour() as u16, at.minute() as u16));
-    Some(own.unwrap_or_else(|| at.format("%Y-%m-%d %H:%M").to_string()))
 }

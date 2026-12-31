@@ -162,6 +162,9 @@ pub struct Settings {
     // ---------------------------------------------------------------- General
     /// "system" or a locale code ("pl-PL", "en").
     pub language: String,
+    /// How times and sizes of files are written (the Home page).
+    pub date_format: crate::formats::DateFormat,
+    pub size_format: crate::formats::SizeFormat,
     pub startup: StartupPref,
     /// Unsaved changes and untitled tabs come back after a restart, without asking at close
     /// (Notepad's "continue where you left off" behaviour). Off: closing asks to save.
@@ -307,6 +310,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             language: "system".into(),
+            date_format: Default::default(),
+            size_format: Default::default(),
             startup: StartupPref::Continue,
             recover_unsaved: true,
             open_files_in: OpenFilesIn::NewTab,

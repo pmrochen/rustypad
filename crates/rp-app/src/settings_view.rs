@@ -19,6 +19,7 @@ use gpui_kit::*;
 use rp_core::autosave::AutoSaveMode;
 use rp_core::calc::PowerRules;
 use rp_core::encoding::{Eol, TextEncoding};
+use rp_core::formats::{DateFormat, SizeFormat};
 use rp_core::settings::{
     AnimPref, BackdropPref, LINE_SPACING_DEFAULT, LINE_SPACING_MAX, LINE_SPACING_MIN, LINE_SPACING_NOTEPAD, LineNumberHighlight,
     MenuMaterial, MinimapClick, OpenFilesIn, Settings, StartupPref, ThemePref, WebSearch,
@@ -868,6 +869,49 @@ fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
     });
     vec![
         card!(p, L::Languages, t!("Language"), None, lang_field),
+        // (rustyfiles' two, there on its page Language and region)
+        card!(
+            p,
+            L::CalendarClock,
+            t!("Date format"),
+            Some(if cfg!(windows) {
+                t!(
+                    "Application: recent times as \"5 min ago\", older ones in Windows' format; System: always Windows' date and time format; Universal: 2026-11-05 13:45"
+                )
+            } else {
+                t!(
+                    "Application: recent times as \"5 min ago\", older ones in the system's format; System: always the system's date and time format; Universal: 2026-11-05 13:45"
+                )
+            }),
+            dropdown(
+                "date-format",
+                p,
+                s.date_format,
+                vec![
+                    (DateFormat::Application, t!("Application").into()),
+                    (DateFormat::System, t!("System").into()),
+                    (DateFormat::Universal, t!("Universal").into()),
+                ],
+                |s, v| s.date_format = v,
+            ),
+        ),
+        card!(
+            p,
+            L::HardDrive,
+            t!("Size format"),
+            None,
+            dropdown(
+                "size-format",
+                p,
+                s.size_format,
+                vec![
+                    (SizeFormat::Binary, t!("Binary (1 KB = 1024 bytes)").into()),
+                    (SizeFormat::Iec, t!("Binary, IEC names (1 KiB = 1024 bytes)").into()),
+                    (SizeFormat::Decimal, t!("Decimal (1 KB = 1000 bytes)").into()),
+                ],
+                |s, v| s.size_format = v,
+            ),
+        ),
         card!(
             p,
             L::Power,

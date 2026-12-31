@@ -93,6 +93,7 @@ gpui_kit::assets::icon_assets!(
         FolderOpen,
         Gauge,
         GitCompare,
+        HardDrive,
         Highlighter,
         ListIndentIncrease,
         Info,

@@ -30,7 +30,7 @@ Notepad and like rustyfiles**.
   `mods/notepad-pro.wh.cpp` in `ramensoftware/windhawk-mods` (windhawk.net is not reachable from
   the cloud sandbox; GitHub raw is).
 - UI, layout, code and workflow: rustyfiles. Options that exist in both apps must look the same
-  (icon, title, description wording, control): language, startup, theme, background material,
+  (icon, title, description wording, control): language, date format, size format, startup, theme, background material,
   accent colour, tabs as wide as their names, animations, compact tab strip
   (rustyfiles calls it Compact window), keyboard shortcuts, start with Windows, run in background,
   updates, beta versions, export/import/edit settings, About (with its link to buy the developer a coffee,
@@ -63,7 +63,7 @@ removing a feature, changing file formats).
 
 ```
 crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings, sessions and
-                 recovery store, the order of overlapping saves (latest.rs), recent files' sizes and ages (recent.rs), Auto Save rules, command/keymap table, language detection,
+                 recovery store, the order of overlapping saves (latest.rs), recent files' sizes and ages (recent.rs), how sizes and times are written (formats.rs), Auto Save rules, command/keymap table, language detection,
                  line operations, find/replace (regex, whole word), change-marker diff, CLI parsing, word count,
                  math expressions (calc.rs, on exmex),
                  spelling helpers (prose ranges: each language's comments, docstrings and strings in spell/code.rs, Markdown's, LaTeX's and HTML's prose in spell/md.rs, tex.rs and html.rs; words to skip), print layout (pages in mm, shared
@@ -122,6 +122,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       per 2 KB; Notepad Pro's is 1 ms per 500 bytes), as the word count. Each view draws
                       only the rows in sight (the text view's list, `uniform_list`)
   src/find_bar.rs     find/replace bar (match case, whole word, regex), match highlights
+  src/formats.rs      files' sizes and times as Settings › General has them written (Date format, Size format):
+                      use it wherever the app shows either
   src/print_dialog.rs the Print dialog (Ctrl+P), Firefox's layout in rustyfiles' look: preview left,
                       options right, the window dimmed (0.35, as rustyfiles' prompts); printers that save
                       a file (PDF, XPS, and Linux's "Save to PDF"; on Windows the file is first tried for writing,
@@ -922,7 +924,13 @@ release build and a start-up check (PORTING.md).
   - *Recent files*: when each was opened is in `Settings::recent_opened`, beside `recent_files`, so that older
     versions still read the list; a file opened before has "—". Sizes and creation times are read in the background,
     one file after the other, as a drive may be away. A file without a creation time is in no filter but All; one that
-    is gone is dimmed. Dates are in the regional format on Windows (`rp_win::system::short_date_time`), else ISO.
+    is gone is dimmed.
+  - *Date format and Size format* (Settings › General, the owner's request; rustyfiles' wording and choices, its page
+    Language and region). The defaults are Application (up to a day by age: "Just now", "5 min ago", "3 h ago"; then
+    the system's format, `rp_win::system::short_date_time`) and Binary, IEC names. An age changes by itself, so the page
+    draws itself again when the next one does (`wind_clock`), and never otherwise. Arabic and Hebrew texts with "1 KB ="
+    in them have a left-to-right mark before the 1. Checked on Linux (x86_64), Light and Dark, Polish and American
+    dates, in Arabic too.
   - *Controls* are Settings' (`stop`, `sw`, `theme_field`), which scroll the page they are on into sight: a page of its
     own wraps its making in `settings_view::in_page(scroll, …)`.
   - *Start-up* (Linux sandbox, `--profile fast`, median of 10): drawn 291 ms after the start with six recent

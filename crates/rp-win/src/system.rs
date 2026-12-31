@@ -250,7 +250,8 @@ pub fn decimal_comma() -> bool {
 }
 
 /// A date and time (year, month, day, hour, minute) as the user's regional settings write short ones
-/// ("23.12.2026 14:16"). `None` where the system has no such call: the caller writes its own.
+/// ("23.12.2026 14:16"), on Linux as the locale does (LC_TIME). `None` where there is no such format, also in
+/// the locale "C", whose American short year nobody has chosen: the caller writes its own.
 pub fn short_date_time(date: (u16, u16, u16), time: (u16, u16)) -> Option<String> {
     #[cfg(windows)]
     {
@@ -269,10 +270,67 @@ pub fn short_date_time(date: (u16, u16, u16), time: (u16, u16)) -> Option<String
         let text = |s: &[u16], n: i32| (n > 1).then(|| String::from_utf16_lossy(&s[..n as usize - 1]));
         Some(format!("{} {}", text(&day, n)?, text(&clock, m)?))
     }
-    #[cfg(not(windows))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        // (kept for the life of the process, as its environment does not change)
+        static FORMAT: std::sync::OnceLock<Option<TimeFormat>> = std::sync::OnceLock::new();
+        FORMAT.get_or_init(|| TimeFormat::of(c"")).as_ref()?.write(date, time)
+    }
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     {
         let _ = (date, time);
         None
+    }
+}
+
+/// A locale's short date and time without seconds.
+#[cfg(all(unix, not(target_os = "macos")))]
+struct TimeFormat {
+    locale: libc::locale_t,
+    format: &'static std::ffi::CStr,
+}
+
+// SAFETY: a locale made by `newlocale` is only read from then on, which any thread may do.
+#[cfg(all(unix, not(target_os = "macos")))]
+unsafe impl Send for TimeFormat {}
+#[cfg(all(unix, not(target_os = "macos")))]
+unsafe impl Sync for TimeFormat {}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+impl TimeFormat {
+    /// `name`: a locale, or nothing for the user's own.
+    fn of(name: &std::ffi::CStr) -> Option<Self> {
+        unsafe {
+            let locale = libc::newlocale(libc::LC_TIME_MASK, name.as_ptr(), std::ptr::null_mut());
+            if locale.is_null() {
+                return None;
+            }
+            let own = |item| std::ffi::CStr::from_ptr(libc::nl_langinfo_l(item, locale)).to_bytes();
+            if own(libc::D_FMT) == b"%m/%d/%y" {
+                libc::freelocale(locale);
+                return None;
+            }
+            // A locale has its time only with seconds. What it says is whether the hours go to 12 or 24.
+            let twelve = own(libc::T_FMT).windows(2).any(|w| matches!(w, b"%r" | b"%I" | b"%l" | b"%p"));
+            Some(Self { locale, format: if twelve { c"%x %-I:%M %p" } else { c"%x %H:%M" } })
+        }
+    }
+
+    fn write(&self, date: (u16, u16, u16), time: (u16, u16)) -> Option<String> {
+        let mut text = [0u8; 200];
+        let len = unsafe {
+            let mut at: libc::tm = std::mem::zeroed();
+            at.tm_year = i32::from(date.0) - 1900;
+            at.tm_mon = i32::from(date.1) - 1;
+            at.tm_mday = i32::from(date.2);
+            at.tm_hour = i32::from(time.0);
+            at.tm_min = i32::from(time.1);
+            // (fills in the day of the week, which some locales write)
+            libc::timegm(&mut at);
+            libc::strftime_l(text.as_mut_ptr().cast(), text.len(), self.format.as_ptr(), &at, self.locale)
+        };
+        // (one with an older encoding than UTF-8 may give what is not text here)
+        std::str::from_utf8(&text[..len]).ok().filter(|t| !t.is_empty()).map(String::from)
     }
 }
 
@@ -547,6 +605,22 @@ pub fn allow_foreground() {
     unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
         let _ = AllowSetForegroundWindow(ASFW_ANY);
+    }
+}
+
+#[cfg(all(test, unix, not(target_os = "macos")))]
+mod linux_tests {
+    use super::TimeFormat;
+
+    #[test]
+    fn dates_as_the_locale_writes_them() {
+        assert!(TimeFormat::of(c"C").is_none());
+        // (only where these are installed)
+        for (locale, text) in [(c"pl_PL.UTF-8", "23.12.2026 14:16"), (c"en_US.UTF-8", "12/23/2026 2:16 PM")] {
+            if let Some(format) = TimeFormat::of(locale) {
+                assert_eq!(format.write((2026, 12, 23), (14, 16)).as_deref(), Some(text));
+            }
+        }
     }
 }
 

@@ -18,6 +18,7 @@ pub mod editor_view;
 pub mod evaluator;
 pub mod export;
 pub mod find_bar;
+pub mod formats;
 pub mod home;
 pub mod i18n;
 pub mod installer;

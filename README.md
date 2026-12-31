@@ -26,7 +26,7 @@ heavier: no compiler, no terminal, no debugger.
 - **Home page**: what opens when there is nothing else to show, as at the first start, and any time with
   View › Home page. It has *Quick setup*, eight settings to choose at the start (the × puts it away, *Settings ›
   Help and tips* brings it back), New file and Open file, and the recent files with their size and when you
-  opened them. Show only those created in the last day, week or month, tick some to take them off the
+  opened them (written as you choose: *Settings › General › Date format* and *Size format*). Show only those created in the last day, week or month, tick some to take them off the
   list, or clear it. It stays among your tabs after a restart, until you close it.
 - **Syntax highlighting** for 150+ languages (syntect with bat's grammars), detected from the file
   name or the first line; Language menu and command palette to change it.
