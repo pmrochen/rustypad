@@ -30,7 +30,7 @@ Notepad and like rustyfiles**.
   `mods/notepad-pro.wh.cpp` in `ramensoftware/windhawk-mods` (windhawk.net is not reachable from
   the cloud sandbox; GitHub raw is).
 - How the UI looks: rustyfiles (its look, not its code). Options that exist in both apps must look the same
-  (icon, title, description wording, control): language, date format, size format, startup, theme, background material,
+  (icon, title, control; the descriptions are in rustypad's own words, the owner's choice, December 2026): language, date format, size format, startup, theme, background material,
   accent colour, tabs as wide as their names, animations, compact tab strip
   (rustyfiles calls it Compact window), keyboard shortcuts, start with Windows, run in background,
   updates, beta versions, export/import/edit settings, About (with its link to buy the developer a coffee,
@@ -343,7 +343,7 @@ a separate single-instance group.
   `crate::settings::update` (saves and applies; side effects are deferred, so it is safe inside
   handlers) or `update_quiet` (remembered state such as zoom, window place, recent files). Add its
   card to the right page in `settings_view.rs` with an icon and a one-line description. If
-  rustyfiles has the same option, copy its wording and icon.
+  rustyfiles has the same option, use its title and icon, but write the description yourself.
 - **Commands and shortcuts**: add the command to `rp_core::keymap::COMMANDS` (action name, label,
   group, default keys with `secondary-` for Ctrl/Cmd), the action to `actions.rs`, the handler to
   `Workspace::render`, and a menu item if it belongs in a menu. The Actions page, the command
@@ -934,7 +934,7 @@ release build and a start-up check (PORTING.md).
     versions still read the list; a file opened before has "—". Sizes and creation times are read in the background,
     one file after the other, as a drive may be away. A file without a creation time is in no filter but All; one that
     is gone is dimmed.
-  - *Date format and Size format* (Settings › General, the owner's request; rustyfiles' wording and choices, its page
+  - *Date format and Size format* (Settings › General, the owner's request; rustyfiles' titles and choices, its page
     Language and region). The defaults are Application (up to a day by age: "Just now", "5 min ago", "3 h ago"; then
     the system's format, `rp_win::system::short_date_time`) and Binary, IEC names. An age changes by itself, so the page
     draws itself again when the next one does (`wind_clock`), and never otherwise. Arabic and Hebrew texts with "1 KB ="

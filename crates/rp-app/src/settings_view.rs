@@ -724,11 +724,11 @@ fn general(p: &Palette, s: &Settings) -> Vec<Entry> {
             t!("Date format"),
             Some(if cfg!(windows) {
                 t!(
-                    "Application: recent times as \"5 min ago\", older ones in Windows' format; System: always Windows' date and time format; Universal: 2026-11-05 13:45"
+                    "Application shows \"5 min ago\" for what is recent and Windows' format for the rest. System uses that format throughout, and Universal looks like this: 2026-11-05 13:45."
                 )
             } else {
                 t!(
-                    "Application: recent times as \"5 min ago\", older ones in the system's format; System: always the system's date and time format; Universal: 2026-11-05 13:45"
+                    "Application shows \"5 min ago\" for what is recent and the system's format for the rest. System uses that format throughout, and Universal looks like this: 2026-11-05 13:45."
                 )
             }),
             dropdown(
@@ -841,7 +841,7 @@ fn menu_material_card(p: &Palette, s: &Settings) -> Entry {
         p,
         L::Layers,
         t!("Popup menu material"),
-        Some(t!("Sets the background of context menus and dropdown lists. Colors follow the selected theme.")),
+        Some(t!("The material behind menus and dropdown lists, light or dark like the theme.")),
         dropdown(
             "menu-material",
             p,
@@ -875,7 +875,7 @@ fn backdrop_card(p: &Palette, s: &Settings) -> Entry {
         p,
         L::Layers,
         t!("Background material"),
-        there.then(|| t!("Mica takes a tint from the desktop color; Mica Alt is more colorful.")),
+        there.then(|| t!("Mica picks up the color of your wallpaper, and Mica Alt shows more of it.")),
         dropdown("backdrop", p, shown, choices, |s, v| s.backdrop = v),
         notes,
     )
@@ -954,7 +954,7 @@ fn own_color_dialog(written: &str, window: &mut Window, cx: &mut App) {
         let words = v_flex()
             .pb(crate::workspace::DIALOG_RING_ROOM)
             .gap_2()
-            .child(div().text_sm().child(t!("Write the color as #RRGGBB, for example #F7630C.")))
+            .child(div().text_sm().child(t!("Six hexadecimal digits after a #, like #F7630C.")))
             .child(Input::new(&color));
         let color = color.clone();
         dialog
@@ -1002,14 +1002,14 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Entry> {
         p,
         L::AppWindow,
         t!("Tabs as wide as their names"),
-        Some(t!("When off, all tabs are equally wide. When on, each tab fits its name, from 72 to 220 pixels.")),
+        Some(t!("Each tab takes the room its name needs, between 72 and 220 pixels, instead of all having the same width.")),
         sw("tabs-fit", p, s.tabs_fit_names, |s, v| s.tabs_fit_names = v),
     ));
     v.push(card!(
         p,
         L::Activity,
         t!("Animations"),
-        Some(t!("Short transitions when tabs open and close. Never delays anything.")),
+        Some(t!("Tabs open and close smoothly, without keeping you waiting.")),
         dropdown(
             "anim",
             p,
@@ -1726,7 +1726,7 @@ fn actions_page(p: &Palette, s: &Settings, scroll: &ScrollHandle, window: &mut W
         icon: L::Keyboard,
         title: t!("Keyboard shortcuts"),
         desc: Some(t!(
-            "To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default."
+            "Click a command, then press the keys you want for it. Backspace removes its shortcut, Esc leaves it as it is, and ↺ brings back the original."
         )),
     };
     let taken = rp_core::keymap::conflicts(&s.keybindings);
@@ -1933,7 +1933,7 @@ fn advanced(p: &Palette, s: &Settings) -> Vec<Entry> {
             p,
             L::PanelBottom,
             t!("Keep running in the background when the window is closed"),
-            Some(t!("An icon stays in the notification area; new windows open instantly")),
+            Some(t!("rustypad waits in the notification area, ready to open a window at once")),
             sw("background", p, s.run_in_background, |s, v| s.run_in_background = v),
         ));
     }
@@ -2074,7 +2074,7 @@ fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Entry> {
             p,
             L::Download,
             t!("Download updates automatically"),
-            Some(t!("Checked and downloaded in the background; applied at the next start.")),
+            Some(t!("rustypad looks for new versions while you work. What it has downloaded is installed the next time it starts.")),
             sw("auto-upd", p, s.auto_update, |s, v| s.auto_update = v),
         ),
         card!(
@@ -2082,11 +2082,9 @@ fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Entry> {
             L::Sparkles,
             t!("Take beta versions too"),
             Some(if next_betas_too {
-                t!("This copy is a beta version: it takes the next betas with the switch off too, and moves to the release when it is out.")
+                t!("You are running a beta. Until the stable version is out you get newer betas, even with this off.")
             } else {
-                t!(
-                    "Versions that are tried before a release: new things arrive early, and so may bugs. With this off, only releases are downloaded."
-                )
+                t!("Try what is new before everyone else, at the risk of a few bugs. Otherwise you get stable versions only.")
             }),
             sw("beta-upd", p, s.beta_updates, |s, v| s.beta_updates = v),
         ),
@@ -2095,7 +2093,7 @@ fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Entry> {
         Face {
             icon: L::Coffee,
             title: t!("Buy a coffee for the developer"),
-            desc: Some(t!("I build rustypad on my own; every bit of support helps me keep going.")),
+            desc: Some(t!("rustypad is the work of one person. A coffee is a nice way to say thanks.")),
         }
         .link(p, "coffee", |_, _| rp_win::system::open_url(rp_core::DONATE_URL)),
         link("gh-issue", L::MessageSquare, t!("Report a bug or suggest something"), None, "/issues/new"),
@@ -2143,7 +2141,11 @@ fn update_card(p: &Palette) -> Entry {
         State::NotInstalled if cfg!(not(windows)) => {
             (L::RefreshCw, t!("Only the AppImage updates itself: get updates for this copy from GitHub.").to_string(), get)
         }
-        State::NotInstalled => (L::RefreshCw, t!("This copy wasn't installed with the setup: get updates from GitHub.").to_string(), get),
+        State::NotInstalled => (
+            L::RefreshCw,
+            t!("rustypad can't update itself here because the setup didn't install it. New versions are on GitHub.").to_string(),
+            get,
+        ),
         State::InOtherApp => (
             L::RefreshCw,
             t!("Another app started rustypad, so it can't update now. Exit rustypad and open it from the Start menu.").to_string(),
