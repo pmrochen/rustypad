@@ -12,9 +12,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rp_core::find::{FindOptions, Query};
 
+use crate::controls::{Act as _, Look as _, square};
 use crate::document::Document;
 use crate::t;
-use crate::theme::{self, Palette};
+use crate::theme::Palette;
 
 pub struct FindBar {
     pub open: bool,
@@ -271,53 +272,28 @@ fn icon_button(
     id: &'static str,
     p: &Palette,
     icon: L,
-    name: &str,
+    name: &'static str,
     keys: &'static str,
     kind: Kind,
     run: impl Fn(&mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    let on = matches!(kind, Kind::Toggle(true));
-    let tip = if keys.is_empty() { name.to_string() } else { format!("{name} ({keys})") };
-    let run = std::rc::Rc::new(run);
-    let a11y_run = run.clone();
-    div()
-        .id(id)
-        .role(Role::Button)
-        .aria_label(name.to_string())
+    let el = square(id, name, 24.)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .tip(if keys.is_empty() { name.to_string() } else { format!("{name} ({keys})") })
         .when(!keys.is_empty(), |d| d.aria_keyshortcuts(keys))
-        .map(|d| match kind {
-            Kind::Push => d,
-            Kind::Toggle(on) => d.aria_toggled(if on { Toggled::True } else { Toggled::False }),
-            Kind::Expand(open) => {
-                let (expand, collapse) = (run.clone(), run.clone());
-                d.aria_expanded(open)
-                    .on_a11y_action(AccessibleAction::Expand, move |_, window, cx| {
-                        if !open {
-                            expand(window, cx)
-                        }
-                    })
-                    .on_a11y_action(AccessibleAction::Collapse, move |_, window, cx| {
-                        if open {
-                            collapse(window, cx)
-                        }
-                    })
-            }
-        })
-        .on_a11y_action(AccessibleAction::Click, move |_, window, cx| a11y_run(window, cx))
-        .size(px(24.))
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .rounded(theme::RADIUS_SM)
         .cursor_pointer()
         .border_1()
-        .when(on, |d| d.bg(p.accent.opacity(0.22)).border_color(p.accent).text_color(p.text))
-        .when(!on, |d| d.border_color(transparent_black()).text_color(p.text_secondary).hover(|s| s.bg(p.hover)))
-        .child(Icon::new(icon).size(px(14.)))
-        .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(move |_, window, cx| run(window, cx))
+        .child(Icon::new(icon).size(px(14.)));
+    let el = match kind {
+        Kind::Push => el.press(run),
+        Kind::Toggle(on) => el.switched(on).press(run),
+        Kind::Expand(open) => el.opens(open, run),
+    };
+    if matches!(kind, Kind::Toggle(true)) {
+        el.text_color(p.text).border_color(p.accent).bg(p.accent.opacity(0.22))
+    } else {
+        el.text_color(p.text_secondary).border_color(transparent_black()).hover(|look| look.bg(p.hover))
+    }
 }
 
 impl Render for FindBar {
@@ -345,18 +321,8 @@ impl Render for FindBar {
             }
         };
         let field = |input: &Entity<InputState>| {
-            h_flex()
-                .flex_1()
-                .min_w_0()
-                .h(px(30.))
-                .px_2()
-                .gap_1()
-                .items_center()
-                .rounded(theme::RADIUS_SM)
-                .bg(p.hover)
-                .border_1()
-                .border_color(p.border)
-                .child(div().flex_1().min_w_0().child(Input::new(input).appearance(false)))
+            let text = div().min_w_0().flex_1().child(Input::new(input).appearance(false));
+            h_flex().framed(&p).items_center().gap_1().h(px(30.)).px_2().min_w_0().flex_1().child(text)
         };
         let error = self.error.is_some();
         let count = self.count_label();
@@ -364,13 +330,10 @@ impl Render for FindBar {
             .id("find-bar")
             .w(px(520.))
             .max_w(relative(0.95))
-            .p_2()
-            .gap_2()
+            .raised(&p)
             .bg(p.card_bg)
-            .border_1()
-            .border_color(p.border)
-            .rounded(theme::RADIUS)
-            .shadow_lg()
+            .gap_2()
+            .p_2()
             .text_sm()
             .font_family(crate::workspace::ui_font())
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
@@ -445,16 +408,12 @@ impl Render for FindBar {
                         // readers say as it changes
                         div()
                             .id("find-count")
-                            .role(Role::Label)
-                            .aria_value(count.clone())
-                            .a11y_synthetic_children(|b| b.parent_node().set_live(gpui_kit::accesskit::Live::Polite))
-                            .w(px(86.))
+                            .announced(count.clone())
+                            .one_line()
                             .flex_shrink_0()
+                            .w(px(86.))
                             .px_1()
                             .text_xs()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
                             .text_color(if error || (self.matches.is_empty() && !self.query.read(cx).value().is_empty()) {
                                 p.danger
                             } else {

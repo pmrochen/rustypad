@@ -4,7 +4,7 @@
 The release workflow does this by itself when it makes a release (vpk takes the file with
 --releaseNotes). This script is for afterwards: corrected notes, or notes written for a release
 made before they existed. The VirusTotal part at the end of a release's text (from
-`<!-- virustotal -->` on, written by virustotal.yml) is kept as it is.
+`<!-- virustotal -->` on, written by virustotal.py) is kept as it is.
 
     python3 scripts/release_notes.py [--dry-run] [--skip-unreleased] v0.8.0 [v0.8.1 …]
     python3 scripts/release_notes.py [--dry-run] --all
@@ -51,7 +51,11 @@ def virustotal_part(body: str) -> str:
             links.append(line)
         elif line.strip() and line.strip() != "**VirusTotal scans**":
             break
-    # the same layout as virustotal.yml writes
+    return scans(links)
+
+
+def scans(links: list[str]) -> str:
+    """The VirusTotal part of a release's text (virustotal.py writes it too)."""
     return f"{MARK}\n\n**VirusTotal scans**\n\n" + "\n".join(links)
 
 
@@ -67,15 +71,15 @@ def apply(tag: str, dry_run: bool, skip_unreleased: bool) -> bool:
         print(f"{tag}: no release yet", file=sys.stderr)
         return skip_unreleased
     body = (release.get("body") or "").replace("\r\n", "\n")
-    scans = virustotal_part(body)
-    new = text + "\n\n" + scans + "\n" if scans else text + "\n"
+    links = virustotal_part(body)
+    new = text + "\n\n" + links + "\n" if links else text + "\n"
     if dry_run:
         print(new, end="")
     elif new == body:
         print(f"{tag}: already up to date")
     else:
         gh("-X", "PATCH", f"repos/{REPO}/releases/{release['id']}", data={"body": new})
-        print(f"{tag}: release notes updated{', VirusTotal links kept' if scans else ''}")
+        print(f"{tag}: release notes updated{', VirusTotal links kept' if links else ''}")
     return True
 
 

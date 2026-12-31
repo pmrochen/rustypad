@@ -96,8 +96,8 @@ fn get_download_agent(options: Option<&HttpOptions>) -> Result<ureq::Agent, Erro
     // let tls_builder = native_tls::TlsConnector::builder();
     // let tls_connector = tls_builder.build()?;
     // Ok(ureq::AgentBuilder::new().tls_connector(tls_connector.into()).build())
-    // rustypad (as rustyfiles): trust what Windows trusts (its certificate store and policy) instead of only the roots built into the program, so
-    // updates work behind a proxy, a filter or a company network that adds its own root certificate (rustyfiles issue 121).
+    // rustypad: servers are verified as the system does it, on Windows with its certificate store. Upstream knows only the
+    // roots built into the program, so no update was found on networks that add a root certificate of their own.
     let mut config = ureq::Agent::config_builder()
         .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build());
     let timeout_ms = options.map(|o| o.TimeoutMilliseconds).unwrap_or(0);

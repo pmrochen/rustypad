@@ -1,6 +1,5 @@
 //! The Home page, a tab of its own: what a start with nothing to open or bring back shows in place of an empty
-//! document. From the top: Quick setup (a few settings with their switches, in rustyfiles' look, until it is
-//! closed), Start (New file, Open file) and the recent files, with their sizes and when they were last opened.
+//! document. From the top: Quick setup (a few settings with their switches, until it is closed), Start (New file, Open file) and the recent files, with their sizes and when they were last opened.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -18,6 +17,7 @@ use rp_core::recent::{Created, FileInfo};
 use rp_core::settings::{Settings, ThemePref};
 
 use crate::actions::{NewTab, Open};
+use crate::controls::{Act as _, Look as _, icon_button, tick_box};
 use crate::settings as cfg;
 use crate::settings_view::{Frame, in_page, named, stop, sw, theme_field};
 use crate::t;
@@ -194,14 +194,13 @@ fn button(id: impl Into<ElementId>, label: &'static str) -> Stateful<Div> {
         .id(id)
         .role(Role::Button)
         .aria_label(label)
+        .centred()
+        .flex_shrink_0()
         .h(px(24.))
         .px_2()
-        .flex()
-        .flex_shrink_0()
-        .items_center()
         .rounded(theme::RADIUS_SM)
-        .text_xs()
         .cursor_pointer()
+        .text_xs()
         .child(label)
 }
 
@@ -320,26 +319,13 @@ fn setups(p: &Palette, s: &Settings) -> Vec<Setup> {
 fn quick_setup(p: &Palette, s: &Settings, w: f32, cx: &mut Context<Workspace>) -> AnyElement {
     let setups = setups(p, s);
     let count = format!("{} / {}", setups.iter().filter(|s| s.on).count(), setups.len());
-    let close = div()
-        .id("setup-close")
-        .role(Role::Button)
-        .aria_label(t!("Close"))
-        .size(px(28.))
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .rounded(theme::RADIUS_SM)
-        .text_color(p.text_secondary)
-        .cursor_pointer()
-        .hover(|s| s.bg(p.hover).text_color(p.text))
-        .active(|s| s.bg(p.pressed))
-        .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Close")).build(w, cx))
-        .child(Icon::new(L::X).size(px(14.)))
-        .on_press(cx, |ws, window, cx| {
+    let close = icon_button("setup-close", p, L::X, t!("Close"), 28., 14.).active(|look| look.bg(p.pressed)).tip(t!("Close")).on_press(
+        cx,
+        |ws, window, cx| {
             cfg::update(cx, |s| s.quick_setup = false);
             ws.focus_window(window, cx);
-        });
+        },
+    );
     let header = crate::i18n::row()
         .gap_2()
         .items_center()
@@ -565,7 +551,7 @@ impl Columns {
     /// A row of the list, or the names over its columns. `lead`: what is before the name.
     fn lay_out(&self, lead: impl IntoElement, name: Div, folder: Div, size: Div, opened: Div) -> Div {
         // (Arabic and Hebrew start at the right, names and folders in other letters too)
-        let text = |d: Div| d.min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().when(self.rtl, |d| d.text_right());
+        let text = |d: Div| d.one_line().when(self.rtl, |d| d.text_right());
         crate::i18n::row()
             .w_full()
             .items_center()
@@ -598,23 +584,11 @@ fn recent_row(p: &Palette, file: RecentFile, ticked: bool, i: usize, columns: &C
             .id(("home-tick", i))
             .role(Role::CheckBox)
             .aria_label(name.clone())
-            .aria_toggled(if ticked { Toggled::True } else { Toggled::False })
+            .switched(ticked)
+            .centred()
             .size(px(28.))
-            .flex()
-            .items_center()
-            .justify_center()
             .cursor_pointer()
-            .child(
-                div()
-                    .size(px(16.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(4.))
-                    .border_1()
-                    .map(|d| if ticked { d.bg(p.accent).border_color(p.accent) } else { d.border_color(p.text_tertiary) })
-                    .when(ticked, |d| d.child(Icon::new(L::Check).size(px(12.)).text_color(p.accent_text))),
-            )
+            .child(tick_box(p, ticked, p.text_tertiary))
             .on_press(cx, move |ws, _, cx| {
                 if !ws.home.ticked.remove(&path) {
                     ws.home.ticked.insert(path.clone());
@@ -641,7 +615,7 @@ fn recent_row(p: &Palette, file: RecentFile, ticked: bool, i: usize, columns: &C
         .aria_description(heard)
         .h_full()
         .cursor_pointer()
-        .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(w, cx))
+        .tip(full)
         .on_press(cx, move |ws, window, cx| ws.open_path(path.clone(), window, cx));
     crate::i18n::row()
         .id(("home-row", i))

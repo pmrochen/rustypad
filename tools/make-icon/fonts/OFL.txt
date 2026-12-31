@@ -1,6 +1,6 @@
 The fonts in this folder are drawn as outlines by tools/make-icon, so the app never loads them:
-rustyfiles' brand font, Bricolage Grotesque at its 96pt optical size (SemiBold for rustypad's
-wordmark, Bold for the name on the installer splash, as rustyfiles' splash sets it at weight 700),
+Bricolage Grotesque at its 96pt optical size (SemiBold for rustypad's wordmark, Bold for the name
+on the installer splash),
 and Cascadia Mono, rustypad's default editor font, for the code behind the splash. They are used
 under the SIL Open Font License, Version 1.1, unchanged, from the projects' releases.
 

@@ -13,6 +13,7 @@ use rp_core::encoding::{self, Eol, TextEncoding};
 use std::rc::Rc;
 
 use crate::actions::*;
+use crate::controls::{Act as _, Look as _};
 use crate::ctx_menu::{Anchor, ContextMenu, Fit, Item, Run};
 use crate::menu_metrics::MenuMetrics;
 use crate::t;
@@ -156,11 +157,9 @@ pub fn menu_button(p: &Palette, size: f32, ws: &Workspace, tooltip: bool, cx: &m
         .on_a11y_action(AccessibleAction::Expand, expand)
         .on_a11y_action(AccessibleAction::Click, click)
         .on_a11y_action(AccessibleAction::Collapse, collapse)
-        .size(px(size))
+        .centred()
         .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
+        .size(px(size))
         .rounded(crate::theme::RADIUS_SM)
         .text_color(p.text_secondary)
         .when(open, |d| d.bg(pressed))
@@ -197,7 +196,7 @@ pub fn menu_button(p: &Palette, size: f32, ws: &Workspace, tooltip: bool, cx: &m
 /// A toolbar button: its settings key, icon, words, action, and whether it can be used now.
 type ToolButton = (&'static str, L, &'static str, Box<dyn Action>, bool);
 
-/// One button of the bar: rustyfiles' command button (see `bar_button`). It runs
+/// One button of the bar (see `bar_button`). It runs
 /// an editor action on the active document, as its menu item does.
 #[allow(clippy::too_many_arguments)]
 fn tool_button(
@@ -231,25 +230,16 @@ fn tool_button(
         .into_any_element()
 }
 
-/// rustyfiles' command button: 36 × 32 (30 × 26 with Compact menus, see `menu_metrics`), a 16 px
-/// icon, rounded 6, a hover and a pressed shade. A button for screen readers too (the caller names
-/// it); a disabled one says so.
+/// A button of the bar without what it does and is called: 36 × 32 with a 16 px icon, 28 × 26 with Compact menus
+/// (`menu_metrics`). One that cannot be used now is gray and has no look for the pointer; screen readers hear that too.
 fn bar_button(p: &Palette, m: &MenuMetrics, id: impl Into<ElementId>, icon: L, enabled: bool) -> Stateful<Div> {
-    let (hover, pressed) = (p.hover, p.pressed);
-    div()
-        .id(id)
-        .role(Role::Button)
-        .when(!enabled, |d| d.a11y_synthetic_children(|b| b.parent_node().set_disabled()))
-        .w(px(m.tool_w))
-        .h(px(m.tool_h))
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(crate::theme::RADIUS_SM)
-        .text_color(if enabled { p.text } else { p.text_tertiary })
-        .when(enabled, |d| d.hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed)))
-        .child(Icon::new(icon).size(px(m.tool_icon)))
+    let el = div().id(id).role(Role::Button).grayed(!enabled).centred().flex_shrink_0();
+    let el = el.h(px(m.tool_h)).w(px(m.tool_w)).rounded(crate::theme::RADIUS_SM).child(Icon::new(icon).size(px(m.tool_icon)));
+    if !enabled {
+        return el.text_color(p.text_tertiary);
+    }
+    let (under, down) = (p.hover, p.pressed);
+    el.text_color(p.text).hover(move |look| look.bg(under)).active(move |look| look.bg(down))
 }
 
 /// The menu button's menu, after the bar's File (0), Edit (1) and View (2), in `Workspace::menu_open`
@@ -801,7 +791,7 @@ pub fn encoding_label(enc: TextEncoding) -> String {
 }
 
 /// The right-click menu of tab `ix`, drawn like the app's other menus (`ctx_menu`).
-pub fn tab_context_menu<E: InteractiveElement + IntoElement + 'static>(el: E, ix: usize, ws: WeakEntity<Workspace>) -> AnyElement {
+pub fn tab_context_menu<E: InteractiveElement>(el: E, ix: usize, ws: WeakEntity<Workspace>) -> E {
     el.on_mouse_down(MouseButton::Right, move |_, window, cx| {
         // (else the title bar under the tab opens the window's own menu as well)
         cx.stop_propagation();
@@ -847,5 +837,4 @@ pub fn tab_context_menu<E: InteractiveElement + IntoElement + 'static>(el: E, ix
         let menu = cx.new(|cx| ContextMenu::new(Vec::new(), items, pos, None, restore, window, cx).fit_to_text(window));
         entity.update(cx, |w, cx| w.show_context_menu(menu, None, window, cx));
     })
-    .into_any_element()
 }

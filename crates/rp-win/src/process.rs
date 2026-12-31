@@ -1,81 +1,89 @@
-//! Which processes of a program show a window on the taskbar. The update splash waits with it for
-//! the updated rustypad's window (rustyfiles' `tasklist::processes_with_task_windows`).
+//! Which processes of a program have a button on the taskbar. The window shown while an update is applied stays until
+//! the updated rustypad has one.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
-/// The processes running `exe` that have a visible window of the taskbar's kind: top-level, not
-/// owned, not a tool window, not cloaked, of some size. Only the windows' styles, sizes and
-/// processes are read, never their titles: a window that does not answer its messages cannot hold
-/// the check up. Empty outside Windows.
-pub fn with_task_windows(exe: &Path) -> Vec<u32> {
+/// The processes that run `program` and have a window with a button on the taskbar. It asks the windows for nothing
+/// that they would have to answer (a title, say), so one that hangs does not hold it up. Empty outside Windows.
+pub fn with_task_windows(program: &Path) -> BTreeSet<u32> {
     #[cfg(windows)]
     {
-        use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-        use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
-        use windows::Win32::UI::WindowsAndMessaging::{
-            EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
-            IsWindowVisible, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        };
-        use windows::core::BOOL;
-
-        unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
-            let out = unsafe { &mut *(l.0 as *mut Vec<u32>) };
-            unsafe {
-                if !IsWindowVisible(h).as_bool() {
-                    return BOOL(1);
-                }
-                let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
-                let owned = GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid());
-                let task = ex & WS_EX_APPWINDOW.0 != 0 || !owned && ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) == 0;
-                let mut cloaked: u32 = 0;
-                let is_cloaked = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4).is_ok() && cloaked != 0;
-                if !task || is_cloaked {
-                    return BOOL(1);
-                }
-                let mut r = RECT::default();
-                let _ = GetWindowRect(h, &mut r);
-                if !IsIconic(h).as_bool() && (r.right - r.left <= 0 || r.bottom - r.top <= 0) {
-                    return BOOL(1);
-                }
-                let mut pid = 0u32;
-                GetWindowThreadProcessId(h, Some(&mut pid));
-                if pid != 0 && !out.contains(&pid) {
-                    out.push(pid);
-                }
-            }
-            BOOL(1)
-        }
-
-        let mut pids: Vec<u32> = Vec::new();
-        unsafe {
-            let _ = EnumWindows(Some(each), LPARAM(&mut pids as *mut Vec<u32> as isize));
-        }
-        let want = exe.to_string_lossy().to_lowercase();
-        pids.into_iter().filter(|&pid| exe_of(pid).is_some_and(|e| e.to_lowercase() == want)).collect()
+        let mut processes: BTreeSet<u32> =
+            taskbar::top_level_windows().filter(|w| taskbar::has_button(*w)).filter_map(taskbar::process).collect();
+        // (paths differ in case only by who wrote them)
+        let wanted = program.to_string_lossy().to_lowercase();
+        processes.retain(|id| taskbar::program(*id).is_some_and(|path| path.to_lowercase() == wanted));
+        processes
     }
     #[cfg(not(windows))]
     {
-        let _ = exe;
-        Vec::new()
+        let _ = program;
+        BTreeSet::new()
     }
 }
 
-/// The full path of the program a process runs; `None` when it cannot be opened with the limited
-/// query right, or has ended.
 #[cfg(windows)]
-fn exe_of(pid: u32) -> Option<String> {
-    use windows::Win32::Foundation::CloseHandle;
+mod taskbar {
+    use windows::Win32::Foundation::{HANDLE, HWND};
+    use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
     use windows::Win32::System::Threading::{
         OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     };
-    use windows::core::PWSTR;
-    unsafe {
-        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buf = [0u16; 1024];
-        let mut len = buf.len() as u32;
-        let r = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
-        let _ = CloseHandle(p);
-        r.ok()?;
-        Some(String::from_utf16_lossy(&buf[..len as usize]))
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowExW, GW_OWNER, GetWindow, GetWindowInfo, GetWindowThreadProcessId, WINDOWINFO, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_MINIMIZE, WS_VISIBLE,
+    };
+    use windows::core::{Owned, PCWSTR, PWSTR};
+
+    /// The windows on the desktop, from the front to the back. It ends early when the window it is at closes
+    /// meanwhile: whoever waits for a window asks again anyway.
+    pub fn top_level_windows() -> impl Iterator<Item = HWND> {
+        let after = |window: Option<HWND>| unsafe { FindWindowExW(None, window, PCWSTR::null(), PCWSTR::null()).ok() };
+        std::iter::successors(after(None), move |window| after(Some(*window)))
+    }
+
+    /// Whether the taskbar has a button for a window. It has one for a window that asks for it, and for one that
+    /// belongs to no other and is neither a tool window nor one that never takes the keyboard. Seen it must be:
+    /// not hidden, not cloaked (a store app that is suspended, a window on another desktop), not empty.
+    pub fn has_button(window: HWND) -> bool {
+        let mut info = WINDOWINFO { cbSize: size_of::<WINDOWINFO>() as u32, ..Default::default() };
+        if unsafe { GetWindowInfo(window, &mut info) }.is_err() || !info.dwStyle.contains(WS_VISIBLE) {
+            return false;
+        }
+        let place = info.rcWindow;
+        let empty = place.left >= place.right || place.top >= place.bottom;
+        if empty && !info.dwStyle.contains(WS_MINIMIZE) {
+            return false;
+        }
+        let kind = info.dwExStyle;
+        let listed = kind.contains(WS_EX_APPWINDOW)
+            || !(kind.contains(WS_EX_TOOLWINDOW) || kind.contains(WS_EX_NOACTIVATE) || unsafe { GetWindow(window, GW_OWNER) }.is_ok());
+        listed && !cloaked(window)
+    }
+
+    fn cloaked(window: HWND) -> bool {
+        let mut why = 0_u32;
+        let answer = unsafe { DwmGetWindowAttribute(window, DWMWA_CLOAKED, (&raw mut why).cast(), size_of_val(&why) as u32) };
+        answer.is_ok() && why != 0
+    }
+
+    pub fn process(window: HWND) -> Option<u32> {
+        let mut id = 0;
+        let thread = unsafe { GetWindowThreadProcessId(window, Some(&mut id)) };
+        (thread != 0).then_some(id)
+    }
+
+    /// The path of the program that a process runs. `None` for one that has ended, or may not be asked.
+    pub fn program(process: u32) -> Option<String> {
+        // (the longest path Windows has)
+        let mut path = vec![0_u16; 0x8000];
+        let mut letters = path.len() as u32;
+        unsafe {
+            let handle: Owned<HANDLE> = Owned::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process).ok()?);
+            QueryFullProcessImageNameW(*handle, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut letters).ok()?;
+        }
+        path.truncate(letters as usize);
+        Some(String::from_utf16_lossy(&path))
     }
 }

@@ -9,16 +9,6 @@ allowed = [
 ]
 
 [[part]]
-name = "rustyfiles"
-license = "MIT"
-url = "https://github.com/gelenmedya/rustyfiles"
-about = """
-Parts of rustypad are adapted from rustyfiles.
-They stay under the MIT License alone."""
-copyright = ["Copyright (c) 2026 Özer Güzel (gelenmedya)"]
-texts = ["MIT"]
-
-[[part]]
 name = "FreeType (Linux)"
 license = "FreeType License"
 url = "https://freetype.org"

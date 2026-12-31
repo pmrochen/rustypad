@@ -25,7 +25,7 @@ dirs = "6"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [profile.dev]
-# keep debug builds snappy: optimize dependencies, keep our code debuggable
+# (the dependencies are optimized below, or the editor would be too slow to try things out in)
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
@@ -40,7 +40,7 @@ panic = "abort"
 strip = true
 debug = false
 
-# iterating on optimized builds without the LTO link: cargo build --profile fast -p rp-app
+# nearly as fast a program, linked much sooner: for measuring and for sign-test.yml
 [profile.fast]
 inherits = "release"
 lto = false
@@ -50,8 +50,8 @@ incremental = true
 # Temporary patched copies, each until its fix is released upstream; what changed and when to drop it
 # is in the folder's VENDORED.md.
 [patch.crates-io]
-# Velopack 1.2.161 with rustyfiles' two changes: updates trust the Windows certificate store, and a
-# delta's download progress is shown
+# velopack 1.2.161: updates trust the certificates that the system trusts, the progress of a delta's
+# download is passed on, and on Linux the updater runs from outside the AppImage
 velopack = { path = "vendor/velopack" }
 # accesskit_windows 0.34.0 (through GPUI): no panic when a UI Automation client asks for a position
 # while a window is being destroyed

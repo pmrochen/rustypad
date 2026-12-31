@@ -1,15 +1,12 @@
 name: Release
 
-# Push a tag like v0.1.0: builds Windows x64 and ARM64, packs them with Velopack (Setup.exe, a
-# portable zip and the update packages) and publishes the GitHub release that installed copies
-# update from. Linux x64 and ARM64 are built at the same time on Ubuntu 22.04 (the oldest base: its
-# glibc 2.35 runs on Ubuntu 22.04+, Debian 12+, Fedora 36+), packed as AppImages by Velopack (they
-# update themselves, channels linux-x86_64 and linux-aarch64) and as tar.gz archives, and added to the
-# release once the Windows job has made it.
+# A pushed version tag becomes a GitHub release with everything built here: for Windows (x64, ARM64) Velopack's
+# Setup.exe, portable zip and update packages; for Linux (x86_64, aarch64) an AppImage with its update packages, a
+# tar.gz archive, a .deb and an .rpm. The Linux programs are built on Ubuntu 22.04, whose old glibc (2.35) lets them
+# run on Debian 12, Fedora 36 and later as well.
 #
-# A BETA is a tag whose version has a hyphen (v0.2.0-beta.1). It is published as a GitHub
-# PRE-RELEASE: installed copies leave pre-releases out when they look for updates (unless their
-# beta switch is on, or they are a beta themselves), as in rustyfiles.
+# v0.9.0 makes an ordinary release, v0.9.0-beta.1 (any version with a hyphen) a pre-release, which only those are
+# offered who switched on beta versions in Settings › About, or who already run a beta.
 #
 # Every file of a release that is built here (Setup.exe, the portable zip, the update packages, the
 # AppImages and the tar.gz archives) gets a build provenance attestation: a statement signed through
@@ -19,7 +16,7 @@ name: Release
 # (releases.*.json) are not attested: they are lists that point at the packages, not programs.
 # The Windows programs and installers are code signed (Certum, the owner's certificate; see the release job),
 # before the attestations, so those cover the signed files.
-# After publishing, the installers and archives go to VirusTotal (virustotal.yml, as in rustyfiles).
+# At the end VirusTotal is asked about the files (virustotal.yml).
 on:
   push:
     tags: ["v*"]
@@ -31,58 +28,59 @@ permissions:
   attestations: write
 
 env:
-  # keep in step with the velopack crate in crates/rp-app/Cargo.toml
+  # Velopack's packing tool, of the same version as the crate in crates/rp-app/Cargo.toml
   VPK_VERSION: 1.2.161
+  REPO_URL: https://github.com/${{ github.repository }}
+  NOTES: .github/release-notes/${{ github.ref_name }}.md
 
 jobs:
+  tag:
+    # What the tag says, for the other jobs: the version, and whether it is a beta. A tag that does not go with
+    # Cargo.toml's version, or that has no release notes, ends the run here, before anything is built. The notes
+    # are written for each release (CLAUDE.md, "Release workflow") and committed with the version bump. vpk puts
+    # them into the packages and on the release.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      beta: ${{ steps.read.outputs.beta }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: read
+        run: scripts/read_tag.sh "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+
   build-windows:
     # Windows x64 and ARM64 programs, unsigned. This job has no secrets and may only read the
     # repository: the build runs code from many crates (build scripts, proc macros), and none of it
     # should be able to reach the code signing login. The release job signs and packs what it uploads.
+    needs: tag
     runs-on: windows-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - name: Release notes
-        # Written by hand for each tag, as rustyfiles' (.github/release-notes/<tag>.md, committed with the version
-        # bump). A tag without them stops here, before the build. vpk puts them in the packages and makes them the
-        # release's text; virustotal.yml adds its links after them.
-        shell: bash
-        run: |
-          f=".github/release-notes/${{ github.ref_name }}.md"
-          [ -s "$f" ] || { echo "::error::$f is missing: write the release notes, commit them and tag again"; exit 1; }
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
-      - name: Version
-        shell: pwsh
-        run: |
-          $v = '${{ github.ref_name }}'.TrimStart('v')
-          $crate = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
-          if ($crate -ne ($v -split '-')[0]) { Write-Error "tag $v does not match the workspace version $crate"; exit 1 }
       - name: Third-party notices
         # what ships beside the program must name what is in it (CLAUDE.md, "Licenses and notices")
         run: cargo run --locked -p make-notices -- --check
-      - name: Build (x64)
-        run: cargo build --release --locked -p rp-app
-      - name: Build (ARM64)
-        # cross-compiled on this x64 runner (ring needs clang for it; the runner image has LLVM on its PATH)
-        run: cargo build --release --locked --target aarch64-pc-windows-msvc -p rp-app
-      - name: Collect files
-        shell: pwsh
+      - name: Build for both architectures
+        # (ARM64 cross-compiled: its C code, ring's, is compiled by the runner image's own LLVM)
+        run: cargo build --release --locked -p rp-app --target x86_64-pc-windows-msvc --target aarch64-pc-windows-msvc
+      - name: One folder for each
+        shell: bash
         run: |
-          New-Item -ItemType Directory publish | Out-Null
-          Copy-Item target/release/rustypad.exe, LICENSE_MIT, LICENSE_APACHE, THIRD_PARTY_NOTICES publish
-          New-Item -ItemType Directory publish-arm64 | Out-Null
-          Copy-Item target/aarch64-pc-windows-msvc/release/rustypad.exe, LICENSE_MIT, LICENSE_APACHE, THIRD_PARTY_NOTICES publish-arm64
+          for arch in x64:x86_64 arm64:aarch64; do
+            mkdir -p "windows/${arch%:*}"
+            cp "target/${arch#*:}-pc-windows-msvc/release/rustypad.exe" LICENSE_MIT LICENSE_APACHE THIRD_PARTY_NOTICES "windows/${arch%:*}"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: windows-unsigned
-          path: |
-            publish
-            publish-arm64
+          path: windows
           if-no-files-found: error
           retention-days: 3
 
@@ -97,9 +95,11 @@ jobs:
     # files with the SDK's x64 signtool, timestamped by Certum, so the signatures outlast the certificate.
     # The secrets are in the GitHub environment "code-signing" (CERTUM_USERNAME, CERTUM_TOTP_SECRET), which
     # only this job and sign-test.yml use. Without them the release is made unsigned, with a warning.
-    needs: build-windows
+    needs: [tag, build-windows]
     runs-on: windows-latest
     environment: code-signing
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
     # one SimplySign login at a time: overlapping logins with one-time codes fail, and repeated failures can
     # lock the account (sign-test.yml is in the same group)
     concurrency:
@@ -107,16 +107,10 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
-      - name: Version
-        id: v
-        shell: pwsh
-        run: |
-          $v = '${{ github.ref_name }}'.TrimStart('v')
-          "version=$v" | Out-File -Append $env:GITHUB_OUTPUT
-          "pre=$(if ($v.Contains('-')) { 'true' } else { 'false' })" | Out-File -Append $env:GITHUB_OUTPUT
       - uses: actions/download-artifact@v8
         with:
           name: windows-unsigned
+          path: windows
       - name: Code signing secrets
         id: sign
         shell: pwsh
@@ -145,31 +139,34 @@ jobs:
           "template=signtool sign /v /sha1 ${{ steps.certum.outputs.cert-thumbprint }} /fd sha256 /tr http://time.certum.pl /td sha256 /d rustypad {{file}}" | Out-File -Append $env:GITHUB_OUTPUT
       - name: Install vpk
         run: dotnet tool install -g vpk --version ${{ env.VPK_VERSION }}
-      - name: Previous release (for delta updates)
+      # Velopack calls a line of updates a channel. Each architecture has its own, win-x64 and win-arm64, and an
+      # installed copy asks only for the one that it came from. The channel is in the files' names too. (Up to
+      # 0.3.0 x64 had Velopack's own channel "win": those copies are offered nothing newer.)
+      - name: Fetch the release before this one
+        # vpk works out from it the small packages that hold only what changed; without one the release has none
         continue-on-error: true
-        run: vpk download github -c win-x64 --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '' }}
-      - name: Pack (x64)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          foreach ($channel in 'win-x64', 'win-arm64') {
+            vpk download github -c $channel -o "packed/$channel" --repoUrl $env:REPO_URL --token $env:GH_TOKEN ${{ needs.tag.outputs.beta == 'true' && '--pre' || '' }}
+          }
+      - name: Pack and sign
         shell: pwsh
         env:
           SIGN_TEMPLATE: ${{ steps.cmd.outputs.template }}
         run: |
-          $sign = if ($env:SIGN_TEMPLATE) { @('--signTemplate', $env:SIGN_TEMPLATE) } else { @() }
-          vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r win-x64 -c win-x64 -p publish -e rustypad.exe --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.ico -s crates/rp-app/assets/splash.png --splashProgressColor "#ff6a1a" --releaseNotes .github/release-notes/${{ github.ref_name }}.md @sign
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      # Each architecture is a Velopack channel of its own (win-x64, win-arm64), so the file names say which
-      # it is and an installed copy only ever takes its own architecture's build. (x64 was the unnamed "win"
-      # channel up to 0.3.0: copies installed from those releases do not see later ones and are reinstalled once.)
-      - name: Previous release (ARM64, for delta updates)
-        continue-on-error: true
-        run: vpk download github -c win-arm64 -o Releases-arm64 --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '' }}
-      - name: Pack (ARM64)
-        shell: pwsh
-        env:
-          SIGN_TEMPLATE: ${{ steps.cmd.outputs.template }}
-        run: |
-          $sign = if ($env:SIGN_TEMPLATE) { @('--signTemplate', $env:SIGN_TEMPLATE) } else { @() }
-          vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r win-arm64 -c win-arm64 -o Releases-arm64 -p publish-arm64 -e rustypad.exe --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.ico -s crates/rp-app/assets/splash.png --splashProgressColor "#ff6a1a" --releaseNotes .github/release-notes/${{ github.ref_name }}.md @sign
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $common = @(
+            '--packId', 'rustypad', '--packVersion', $env:VERSION, '--packTitle', 'rustypad', '--packAuthors', 'Paweł Mrocheń'
+            '--mainExe', 'rustypad.exe', '--icon', 'crates/rp-app/assets/rustypad.ico', '--releaseNotes', $env:NOTES
+            '--splashImage', 'crates/rp-app/assets/splash.png', '--splashProgressColor', '#ff6a1a'
+          )
+          if ($env:SIGN_TEMPLATE) { $common += '--signTemplate', $env:SIGN_TEMPLATE }
+          foreach ($arch in 'x64', 'arm64') {
+            vpk pack @common --runtime "win-$arch" --channel "win-$arch" --packDir "windows/$arch" --outputDir "packed/win-$arch"
+            if ($LASTEXITCODE -ne 0) { throw "vpk could not pack win-$arch" }
+          }
       - name: Log out of SimplySign
         if: always() && steps.sign.outputs.enabled == 'true'
         uses: jay0lee/certum-cloud-code-sign/teardown@a3324503499c49090869856eeeecfe95fb613d87 # v1
@@ -180,39 +177,38 @@ jobs:
         shell: pwsh
         run: >-
           scripts/check_signatures.ps1
-          Releases/rustypad-win-x64-Setup.exe Releases/rustypad-win-x64-Portable.zip Releases/rustypad-${{ steps.v.outputs.version }}-win-x64-full.nupkg
-          Releases-arm64/rustypad-win-arm64-Setup.exe Releases-arm64/rustypad-win-arm64-Portable.zip Releases-arm64/rustypad-${{ steps.v.outputs.version }}-win-arm64-full.nupkg
+          packed/win-*/rustypad-win-*-Setup.exe packed/win-*/rustypad-win-*-Portable.zip "packed/win-*/rustypad-$env:VERSION-win-*-full.nupkg"
       - name: Attest build provenance
         # Before publishing, so a release never goes out without them, and after signing, so they cover the
-        # signed files. The paths name this version's files only: the Releases folders also hold the previous
+        # signed files. The paths name this version's files only: the folders also hold the previous
         # release's package, downloaded above for the deltas, which was not built by this run.
         uses: actions/attest@v4
         with:
           subject-path: |
-            Releases/rustypad-${{ steps.v.outputs.version }}-win-x64-*.nupkg
-            Releases/rustypad-win-x64-Setup.exe
-            Releases/rustypad-win-x64-Portable.zip
-            Releases-arm64/rustypad-${{ steps.v.outputs.version }}-win-arm64-*.nupkg
-            Releases-arm64/rustypad-win-arm64-Setup.exe
-            Releases-arm64/rustypad-win-arm64-Portable.zip
+            packed/win-*/rustypad-${{ needs.tag.outputs.version }}-win-*.nupkg
+            packed/win-*/rustypad-win-*-Setup.exe
+            packed/win-*/rustypad-win-*-Portable.zip
       - name: Publish
-        if: steps.v.outputs.pre != 'true'
-        run: vpk upload github -c win-x64 --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} --publish --releaseName "rustypad ${{ steps.v.outputs.version }}" --tag ${{ github.ref_name }}
-      - name: Publish (beta)
-        if: steps.v.outputs.pre == 'true'
-        shell: pwsh
+        # x64 makes the release and ARM64 joins it. vpk would leave a beta as a draft, so it is opened here, and
+        # marked as a pre-release by the same call: nobody is offered it as an ordinary release in between.
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        # uploaded as a draft, then made public and marked pre-release in one call: a beta is never an ordinary release
         run: |
-          vpk upload github -c win-x64 --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} --pre --releaseName "rustypad ${{ steps.v.outputs.version }}" --tag ${{ github.ref_name }}
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          gh release edit ${{ github.ref_name }} --repo ${{ github.repository }} --draft=false --prerelease
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Publish (ARM64)
-        run: vpk upload github -c win-arm64 -o Releases-arm64 --merge --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '--publish' }} --releaseName "rustypad ${{ steps.v.outputs.version }}" --tag ${{ github.ref_name }}
+          publish() { vpk upload github -c "$1" -o "packed/$1" --repoUrl "$REPO_URL" --token "$GH_TOKEN" --tag "$GITHUB_REF_NAME" --releaseName "rustypad $VERSION" "${@:2}"; }
+          if ${{ needs.tag.outputs.beta }}; then
+            publish win-x64 --pre
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease --draft=false
+            publish win-arm64 --pre --merge
+          else
+            publish win-x64 --publish
+            publish win-arm64 --publish --merge
+          fi
 
   linux:
+    needs: tag
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
     strategy:
       matrix:
         include:
@@ -230,14 +226,6 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Version
-        id: v
-        run: |
-          v='${{ github.ref_name }}'; v="${v#v}"
-          crate=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          if [ "$crate" != "${v%%-*}" ]; then echo "::error::tag $v does not match the workspace version $crate"; exit 1; fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-          if [[ "$v" == *-* ]]; then echo "pre=true" >> "$GITHUB_OUTPUT"; else echo "pre=false" >> "$GITHUB_OUTPUT"; fi
       - name: System libraries
         # (squashfs-tools: vpk makes the AppImage with mksquashfs)
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig1-dev libfreetype-dev libxcb1-dev pkg-config squashfs-tools
@@ -252,15 +240,18 @@ jobs:
           dotnet-version: 8.0.x
       - name: Install vpk
         run: dotnet tool install -g vpk --version ${{ env.VPK_VERSION }}
-      - name: Previous release (for delta updates)
+      - name: Fetch the release before this one
+        # (for the update packages with only what changed, as for Windows)
         continue-on-error: true
-        run: vpk download github -c linux-${{ matrix.name }} --repoUrl https://github.com/${{ github.repository }} --token ${{ github.token }} ${{ steps.v.outputs.pre == 'true' && '--pre' || '' }}
+        run: vpk download github -c linux-${{ matrix.name }} --repoUrl "$REPO_URL" --token ${{ github.token }} ${{ needs.tag.outputs.beta == 'true' && '--pre' || '' }}
       - name: Pack (AppImage)
         # rustypad writes its own menu entry and icons at start (rp_win::desktop), pointing at $APPIMAGE.
         # vpk names the AppImage, the update packages and the feed after the channel
         # (rustypad-linux-x86_64.AppImage, rustypad-<version>-linux-x86_64-full.nupkg, releases.linux-x86_64.json)
         run: |
-          vpk pack -u rustypad -v ${{ steps.v.outputs.version }} -r linux-${{ matrix.arch }} -c linux-${{ matrix.name }} -p publish -e rustypad --packTitle rustypad --packAuthors "Paweł Mrocheń" -i crates/rp-app/assets/rustypad.png --categories "Utility;TextEditor" --releaseNotes .github/release-notes/${{ github.ref_name }}.md
+          vpk pack --runtime linux-${{ matrix.arch }} --channel linux-${{ matrix.name }} --packDir publish --mainExe rustypad \
+            --packId rustypad --packVersion "$VERSION" --packTitle rustypad --packAuthors "Paweł Mrocheń" \
+            --icon crates/rp-app/assets/rustypad.png --categories "Utility;TextEditor" --releaseNotes "$NOTES"
           test -f Releases/rustypad-linux-${{ matrix.name }}.AppImage
       - name: Archive (tar.gz)
         # for those who would rather not run an AppImage: the program, its icon, the licenses and notices; it adds
@@ -272,13 +263,13 @@ jobs:
       - name: Packages (.deb, .rpm)
         # the binary in /usr/bin with the menu entry (printed by rp-app's desktop_entry example, in every UI
         # language) and the icons in /usr/share; updated and removed by the package manager
-        run: scripts/linux_packages.sh ${{ steps.v.outputs.version }} ${{ matrix.name }}
+        run: scripts/linux_packages.sh "$VERSION" ${{ matrix.name }}
       - name: Attest build provenance
         # this version's files only, as in the Windows job (Releases also holds the previous package)
         uses: actions/attest@v4
         with:
           subject-path: |
-            Releases/rustypad-${{ steps.v.outputs.version }}-linux-${{ matrix.name }}-*.nupkg
+            Releases/rustypad-${{ needs.tag.outputs.version }}-linux-${{ matrix.name }}-*.nupkg
             Releases/rustypad-linux-${{ matrix.name }}.AppImage
             rustypad-linux-${{ matrix.name }}.tar.gz
             rustypad-linux-${{ matrix.name }}.deb
@@ -295,7 +286,7 @@ jobs:
 
   linux-publish:
     # after the Windows job: it makes the release, the Linux packages are merged into it
-    needs: [release, linux]
+    needs: [tag, release, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
@@ -315,12 +306,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          v='${{ github.ref_name }}'; v="${v#v}"
-          if [[ "$v" == *-* ]]; then mode=--pre; else mode=--publish; fi
-          repo=${{ github.repository }}; tag=${{ github.ref_name }}
+          v=${{ needs.tag.outputs.version }}; tag=${{ github.ref_name }}; repo=${{ github.repository }}
+          if ${{ needs.tag.outputs.beta }}; then mode=--pre; else mode=--publish; fi
           # each channel's AppImage, update packages and feed, all named after the channel (linux-x86_64, linux-aarch64)
           for name in x86_64 aarch64; do
-            vpk upload github -c linux-$name -o linux-$name/Releases --merge --repoUrl https://github.com/$repo --token ${{ github.token }} $mode --releaseName "rustypad $v" --tag $tag
+            vpk upload github -c linux-$name -o linux-$name/Releases --merge --repoUrl "$REPO_URL" --token ${{ github.token }} $mode --releaseName "rustypad $v" --tag $tag
           done
           gh release upload $tag linux-x86_64/rustypad-linux-x86_64.{tar.gz,deb,rpm} linux-aarch64/rustypad-linux-aarch64.{tar.gz,deb,rpm} --repo $repo --clobber
           # every Linux file there, the update feeds too, or the job fails
@@ -328,8 +318,7 @@ jobs:
           for f in rustypad-linux-{x86_64,aarch64}.{AppImage,tar.gz,deb,rpm} releases.linux-{x86_64,aarch64}.json; do [ -n "$(asset $f)" ] || { echo "::error::$f is missing from the release"; exit 1; }; done
 
   virustotal:
-    # once every file is in the release: the installers, portable zips, AppImages and archives go to
-    # VirusTotal and the report links into the release notes; see virustotal.yml (needs VT_API_KEY)
+    # when every file is in the release
     needs: linux-publish
     uses: ./.github/workflows/virustotal.yml
     with:

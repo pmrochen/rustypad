@@ -4,7 +4,7 @@
 //!
 //! The crates come from Cargo.lock (what `cargo tree` gives for the four targets released), their
 //! notices from their own sources in cargo's registry. What no crate says of itself (FreeType inside
-//! freetype-sys, code adapted from rustyfiles, Velopack's updater…) is in `notices.toml`, with the
+//! freetype-sys, the fonts in the pictures, Velopack's updater…) is in `notices.toml`, with the
 //! texts in `texts/`. The licenses allowed are listed there too: a crate under any other ends the run
 //! with an error, so that a new dependency's license is looked at before it ships.
 //!

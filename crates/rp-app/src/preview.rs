@@ -22,6 +22,7 @@ use gpui_kit::*;
 use rp_core::language::PreviewKind;
 use rp_core::markdown::{AlertTitle, Prepared};
 
+use crate::controls::Look as _;
 use crate::document::Document;
 use crate::t;
 use crate::theme::{self, Palette};
@@ -261,9 +262,7 @@ fn markdown(doc: &Entity<Document>, ws: &WeakEntity<Workspace>, p: &Palette, win
 /// quote's blocks stay the document's text (selection and copy go through them); the kind's title
 /// is the app's, so it follows the UI language.
 ///
-/// rustyfiles rewrites the marker into a bold title in a plain quote (its viewer's toolkit has no
-/// such hook); gpui-base 0.11 draws such quotes in a container of our own (`block_surface`). Built
-/// once: equal registrations keep the parsed document between frames.
+/// gpui-base draws such quotes in a container of our own (`block_surface`). Built once: equal registrations keep the parsed document between frames.
 pub(crate) static ALERTS: LazyLock<MarkdownExtensions> = LazyLock::new(|| {
     ALERT_KINDS
         .iter()
@@ -772,7 +771,7 @@ fn tree_row(doc_id: u64, row: &JsonRow, p: &Palette) -> AnyElement {
         return base
             .child(div().w(px(14.)).flex_shrink_0())
             .child(div().flex_shrink_0().text_color(p.text_secondary).child(row.label.clone()))
-            .child(div().min_w_0().text_color(color).overflow_hidden().whitespace_nowrap().text_ellipsis().child(row.text.clone()))
+            .child(div().one_line().text_color(color).child(row.text.clone()))
             .into_any_element();
     };
     let (click, a11y) = (row.path.clone(), row.path.clone());

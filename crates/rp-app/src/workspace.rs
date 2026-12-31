@@ -1,4 +1,4 @@
-//! A rustypad window: tabs in the title bar (rustyfiles' tab look), Notepad's menu under them,
+//! A rustypad window: tabs in the title bar, Notepad's menu under them,
 //! the editor (with minimap and preview beside it) and the status bar. Every command of the app
 //! is handled here for the active tab.
 
@@ -22,6 +22,7 @@ use rp_core::session::{Backups, TabSession, WindowSession};
 use rp_core::text_ops;
 
 use crate::actions::*;
+use crate::controls::{Act as _, Look as _, square};
 use crate::document::{self, DocEvent, Document};
 use crate::question::Answer;
 use crate::t;
@@ -69,27 +70,102 @@ pub enum WindowInit {
     Settings,
 }
 
-/// Dragging a tab (to reorder it).
+/// A tab on its way to another place, as it is drawn beside the pointer.
 #[derive(Clone)]
 struct TabDrag {
     ix: usize,
-    title: SharedString,
+    name: SharedString,
 }
 
 impl Render for TabDrag {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = crate::app::palette(cx);
-        div()
-            .px_3()
-            .py_1()
-            .rounded(theme::RADIUS_SM)
-            .bg(p.card_bg)
-            .border_1()
-            .border_color(p.border)
-            .text_sm()
-            .text_color(p.text)
-            .child(self.title.clone())
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = Palette::for_window(window, cx);
+        div().framed(&p).bg(p.card_bg).py_1().px_3().text_color(p.text).text_sm().child(self.name.clone())
     }
+}
+
+/// What a tab shows of its document or page.
+struct TabFace {
+    name: SharedString,
+    icon: L,
+    unsaved: bool,
+    path: Option<PathBuf>,
+    /// Whether its preview is on, when it can have one.
+    preview: Option<bool>,
+}
+
+impl Tab {
+    fn face(&self, cx: &App) -> TabFace {
+        let page = |name: &'static str, icon| TabFace { name: name.into(), icon, unsaved: false, path: None, preview: None };
+        match &self.kind {
+            TabKind::Home => page(t!("Home"), L::House),
+            TabKind::Settings => page(t!("Settings"), L::Settings),
+            TabKind::Doc(doc) => {
+                let doc = doc.read(cx);
+                TabFace {
+                    name: doc.title().into(),
+                    icon: doc_icon(&doc.language),
+                    unsaved: doc.dirty,
+                    path: doc.path.clone(),
+                    preview: doc.preview_kind().map(|_| doc.preview_on),
+                }
+            }
+        }
+    }
+}
+
+/// How the tabs of a window are shown, which depends on their number and its width.
+struct TabsShown {
+    /// What each is wide, or none when they are as wide as their names.
+    width: Option<f32>,
+    /// The close button is always there, not only under the pointer and on the active tab.
+    always_close: bool,
+    /// There is room for the Preview button.
+    preview: bool,
+    tips: bool,
+}
+
+/// The group of a tab's elements, which look different while the pointer is on the tab.
+const TAB: &str = "tab";
+
+/// A tab's close button. While there are unsaved changes a dot is in the place of its × (as in Notepad) until
+/// the pointer comes to the tab.
+fn close_button(
+    ix: usize,
+    active: bool,
+    unsaved: bool,
+    always: bool,
+    p: &Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    let sign = |d: Div| d.absolute().inset_0().centred();
+    let cross = Icon::new(L::X).size(px(12.));
+    let signs = if unsaved {
+        let dot = div().rounded_full().size(px(8.)).bg(p.text_secondary);
+        vec![
+            sign(div()).group_hover(TAB, |look| look.invisible()).child(dot),
+            sign(div()).invisible().group_hover(TAB, |look| look.visible()).child(cross),
+        ]
+    } else {
+        vec![sign(div()).child(cross)]
+    };
+    tab_button(("tab-close", ix), t!("Close tab"), p)
+        .when_some(crate::ctx_menu::hint("CloseTab", cx).filter(|_| active), |d, keys| d.aria_keyshortcuts(keys))
+        .when(!(always || active || unsaved), |d| d.invisible())
+        .child(div().relative().size(px(12.)).children(signs))
+        .on_press(cx, move |this, window, cx| {
+            cx.stop_propagation();
+            this.close_tab(ix, window, cx);
+        })
+}
+
+/// One of the small buttons on a tab, which keeps its press from the tab. It is seen whenever the pointer is on the
+/// tab.
+fn tab_button(id: impl Into<ElementId>, name: &'static str, p: &Palette) -> Stateful<Div> {
+    square(id, name, 22.)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .hover(|look| look.bg(p.pressed))
+        .group_hover(TAB, |look| look.visible())
 }
 
 const TAB_MIN_W: f32 = 72.;
@@ -116,6 +192,8 @@ const APP_ICON_SIZE: f32 = 18.;
 const LEAD_GAP: f32 = 9.;
 const TITLEBAR_LEAD: f32 = TAB_H + 2. * LEAD_GAP - TABS_PAD;
 const TABS_PAD: f32 = 4.;
+/// Between two tabs.
+const TABS_SPACE: f32 = 4.;
 /// How far right of its picture's middle the logo's sheet has to go to be in the middle itself: in
 /// the 1024 px file it spans 72 to 864.
 const APP_ICON_SHIFT: f32 = (512. - (72. + 864.) / 2.) / 1024.;
@@ -477,32 +555,34 @@ impl Workspace {
 
     /// Closes a tab, asking about unsaved changes first.
     pub fn close_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.tabs.get(ix) else { return };
-        if let Some(doc) = tab.doc().cloned()
-            && doc.read(cx).dirty
-        {
-            if crate::question::is_open(window, cx) {
-                return;
+        let doc = self.tabs.get(ix).and_then(Tab::doc).cloned();
+        if let Some(doc) = doc.filter(|doc| doc.read(cx).dirty) {
+            // (one question at a time)
+            if !crate::question::is_open(window, cx) {
+                self.ask_then_close(doc, window, cx);
             }
-            let title = doc.read(cx).title();
-            let answer = ask_save(crate::i18n::tf("Do you want to save changes to {name}?", &[("name", &title)]), window, cx);
-            cx.spawn_in(window, async move |this, cx| {
-                let Ok(choice) = answer.await else { return };
-                let _ = this.update_in(cx, |this, window, cx| {
-                    let Some(ix) = this.tabs.iter().position(|t| t.doc() == Some(&doc)) else {
-                        return;
-                    };
-                    match choice {
-                        0 => this.save_doc(&doc, false, Some(ix), window, cx),
-                        1 => this.remove_tab(ix, window, cx),
-                        _ => {}
-                    }
-                });
-            })
-            .detach();
             return;
         }
         self.remove_tab(ix, window, cx);
+    }
+
+    /// Asks about a document's unsaved changes, and closes its tab unless the answer is Cancel.
+    fn ask_then_close(&mut self, doc: Entity<Document>, window: &mut Window, cx: &mut Context<Self>) {
+        let question = crate::i18n::tf("Do you want to save changes to {name}?", &[("name", &doc.read(cx).title())]);
+        let answer = ask_save(question, window, cx);
+        let closing = cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await.unwrap_or(CANCEL);
+            let _ = this.update_in(cx, |this, window, cx| {
+                // (its tab may have another place by now)
+                let ix = this.tabs.iter().position(|tab| tab.doc() == Some(&doc));
+                match (answer, ix) {
+                    (SAVE, Some(ix)) => this.save_doc(&doc, false, Some(ix), window, cx),
+                    (DROP, Some(ix)) => this.remove_tab(ix, window, cx),
+                    _ => {}
+                }
+            });
+        });
+        closing.detach();
     }
 
     /// Removes a tab without asking (its unsaved text is dropped).
@@ -555,11 +635,16 @@ impl Workspace {
     }
 
     fn move_tab(&mut self, from: usize, to: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if from == to || from >= self.tabs.len() || to >= self.tabs.len() {
+        // (its tab, or that place, may be gone since the drag began)
+        if from == to || from.max(to) >= self.tabs.len() {
             return;
         }
-        let tab = self.tabs.remove(from);
-        self.tabs.insert(to, tab);
+        // those between the two places each go one place towards the one it came from
+        if from < to {
+            self.tabs[from..=to].rotate_left(1);
+        } else {
+            self.tabs[to..=from].rotate_right(1);
+        }
         self.activate(to, window, cx);
     }
 
@@ -968,9 +1053,9 @@ impl Workspace {
         };
         let answer = ask_save(msg, window, cx);
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(choice) = answer.await else { return };
-            let _ = this.update_in(cx, |this, window, cx| match choice {
-                0 => {
+            let answer = answer.await.unwrap_or(CANCEL);
+            let _ = this.update_in(cx, |this, window, cx| match answer {
+                SAVE => {
                     let untitled = dirty.iter().any(|d| d.read(cx).path.is_none());
                     for d in &dirty {
                         if d.read(cx).path.is_some() {
@@ -987,7 +1072,7 @@ impl Workspace {
                         this.discard_and_close(window, cx);
                     }
                 }
-                1 => this.discard_and_close(window, cx),
+                DROP => this.discard_and_close(window, cx),
                 _ => {}
             });
         })
@@ -1386,179 +1471,125 @@ impl Workspace {
 
     // ------------------------------------------------------------ rendering
 
+    /// The tabs side by side, scrolled so far that the active one is seen, `gap` under them.
+    fn tabs(&mut self, p: &Palette, gap: f32, tips: bool, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        if self.tab_scrolled_to.replace(self.active) != Some(self.active) {
+            self.tab_scroll.scroll_to_item(self.active);
+        }
+        let fit_names = crate::settings::get(cx).tabs_fit_names;
+        // what every tab gets when all are equally wide, the strip less the room of the "+" button
+        let strip = (self.title_w - TITLEBAR_LEAD - 40.).max(120.) - TABS_PAD;
+        let each = (strip / self.tabs.len().max(1) as f32 - TABS_SPACE).clamp(TAB_MIN_W, TAB_MAX_W);
+        let from = |needed: f32| fit_names || each >= needed;
+        let shown = TabsShown {
+            width: (!fit_names).then_some(each),
+            always_close: from(TAB_ROOMY_W),
+            // (a narrower tab keeps its name instead: View › Preview and the shortcut are still there)
+            preview: from(TAB_ROOMY_W + TAB_PREVIEW_W),
+            tips,
+        };
+        let tabs: Vec<_> = (0..self.tabs.len()).map(|ix| self.tab(ix, &shown, p, window, cx).mb(px(gap))).collect();
+        h_flex()
+            .id("tabs")
+            .role(Role::TabList)
+            .aria_label(t!("Tabs"))
+            .track_scroll(&self.tab_scroll)
+            .overflow_x_scroll()
+            .min_w_0()
+            .flex_shrink(1.)
+            .h_full()
+            .items_end()
+            .gap(px(TABS_SPACE))
+            .pl(px(TABS_PAD))
+            .children(tabs)
+    }
+
+    /// One tab: its icon and name, the Preview button where there can be a preview, and the close button. A press
+    /// shows it (at once, not at the release, so that it can be dragged from there), the middle button closes it.
+    fn tab(&self, ix: usize, shown: &TabsShown, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let active = ix == self.active;
+        let face = self.tabs[ix].face(cx);
+        let preview = face.preview.filter(|_| shown.preview);
+        let width = shown.width.unwrap_or_else(|| {
+            let size = rems(0.875).to_pixels(window.rem_size());
+            let run = window.text_style().to_run(face.name.len());
+            let name = window.text_system().layout_line(&face.name, size, &[run], None).width;
+            let buttons = if preview.is_some() { TAB_PREVIEW_W } else { 0. };
+            (TAB_CHROME_W + buttons + f32::from(name)).clamp(TAB_MIN_W, TAB_MAX_W)
+        });
+        let ink = if active { p.accent } else { p.text_secondary };
+        // (the path's tooltip is on the icon and the name: on the whole tab it would hide the Preview button's)
+        let path = face.path.filter(|_| shown.tips).map(|path| path.display().to_string());
+        let name = h_flex()
+            .id(("tab-name", ix))
+            .items_center()
+            .gap_2()
+            .h_full()
+            .min_w_0()
+            .flex_1()
+            .when_some(path, |d, path| d.tip(path))
+            .child(Icon::new(face.icon).flex_shrink_0().text_color(ink).size(px(14.)))
+            .child(div().flex_1().one_line().child(face.name.clone()));
+        let (marker, dragged) = (p.accent, TabDrag { ix, name: face.name.clone() });
+        let el = h_flex()
+            .id(("tab", ix))
+            .group(TAB)
+            .role(Role::Tab)
+            .aria_label(face.name)
+            .aria_selected(active)
+            .aria_position_in_set(ix + 1)
+            .aria_size_of_set(self.tabs.len())
+            .when(face.unsaved, |d| d.aria_description(t!("Unsaved changes")))
+            .on_a11y_action(AccessibleAction::Click, a11y_listener(cx, move |this, window, cx| this.activate(ix, window, cx)))
+            .items_center()
+            .gap_2()
+            .flex_shrink_0()
+            .w(px(width))
+            .h(px(TAB_H))
+            .pl_3()
+            .pr_1()
+            .rounded(theme::RADIUS)
+            .text_sm()
+            .child(name)
+            .children(preview.map(|on| self.preview_button(ix, on, active, shown.tips, p, cx)))
+            .child(close_button(ix, active, face.unsaved, shown.always_close, p, cx));
+        let el = if active { el.bg(p.tab_active) } else { el.text_color(p.text_secondary).hover(|look| look.bg(p.hover)) };
+        let el = el
+            .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.close_tab(ix, window, cx)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    this.activate(ix, window, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            // a line on the left of the tab whose place the dragged one would take
+            .drag_over::<TabDrag>(move |look, _, _, _| look.border_color(marker).border_l_2())
+            .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+            .on_drop(cx.listener(move |this, dragged: &TabDrag, window, cx| this.move_tab(dragged.ix, ix, window, cx)));
+        crate::menus::tab_context_menu(el, ix, cx.entity().downgrade())
+    }
+
+    fn new_tab_button(&self, p: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let name = t!("New tab");
+        square("new-tab", name, TAB_H)
+            .when_some(crate::ctx_menu::hint("NewTab", cx), |d, keys| d.aria_keyshortcuts(keys))
+            .tip(format!("{name}  (Ctrl+N)"))
+            .ml_1()
+            .text_color(p.text_secondary)
+            .hover(|look| look.bg(p.hover))
+            .child(Icon::new(L::Plus).size(px(14.)))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_press(cx, |this, window, cx| this.new_tab(window, cx))
+    }
+
     fn render_titlebar(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = crate::settings::get(cx).clone();
         let (h, tab_gap) = tab_strip(s.compact_window, s.menu_bar, window.scale_factor());
         // (no tab tooltips over an open menu or question)
         let menu_closed = self.context_menu.is_none() && !crate::question::is_open(window, cx);
-        let mut tabs = h_flex()
-            .id("tabs")
-            .role(Role::TabList)
-            .aria_label(t!("Tabs"))
-            .flex_shrink(1.)
-            .min_w_0()
-            .h_full()
-            .items_end()
-            .gap_1()
-            .pl(px(TABS_PAD))
-            .overflow_x_scroll()
-            .track_scroll(&self.tab_scroll);
-        if self.tab_scrolled_to != Some(self.active) {
-            self.tab_scrolled_to = Some(self.active);
-            self.tab_scroll.scroll_to_item(self.active);
-        }
-        let strip = (self.title_w - TITLEBAR_LEAD - 40.).max(120.);
-        let n = self.tabs.len().max(1) as f32;
-        let equal_w = ((strip - 4.) / n - 4.).clamp(TAB_MIN_W, TAB_MAX_W);
-        let (name_px, name_style) = (rems(0.875).to_pixels(window.rem_size()), window.text_style());
-        let roomy = s.tabs_fit_names || equal_w >= TAB_ROOMY_W;
-        // (a narrower tab keeps its name instead: View › Preview and the shortcut are still there)
-        let preview_fits = s.tabs_fit_names || equal_w >= TAB_ROOMY_W + TAB_PREVIEW_W;
-        for (i, tab) in self.tabs.iter().enumerate() {
-            let (title, icon, dirty, path, preview) = match &tab.kind {
-                TabKind::Doc(d) => {
-                    let d = d.read(cx);
-                    let preview = d.preview_kind().filter(|_| preview_fits).map(|_| d.preview_on);
-                    (d.title(), doc_icon(&d.language), d.dirty, d.path.clone(), preview)
-                }
-                TabKind::Home => (t!("Home").to_string(), L::House, false, None, None),
-                TabKind::Settings => (t!("Settings").to_string(), L::Settings, false, None, None),
-            };
-            let tab_w = if s.tabs_fit_names {
-                let w = window.text_system().layout_line(title.as_str(), name_px, &[name_style.to_run(title.len())], None).width;
-                (f32::from(w) + TAB_CHROME_W + if preview.is_some() { TAB_PREVIEW_W } else { 0. }).clamp(TAB_MIN_W, TAB_MAX_W)
-            } else {
-                equal_w
-            };
-            let active = i == self.active;
-            let accent = p.accent;
-            let drag = TabDrag { ix: i, title: title.clone().into() };
-            let count = self.tabs.len();
-            let el = h_flex()
-                .id(("tab", i))
-                // a tab for screen readers: its name, whether it is the one shown, unsaved changes
-                .role(Role::Tab)
-                .aria_label(title.clone())
-                .aria_selected(active)
-                .aria_position_in_set(i + 1)
-                .aria_size_of_set(count)
-                .when(dirty, |d| d.aria_description(t!("Unsaved changes")))
-                .on_a11y_action(AccessibleAction::Click, a11y_listener(cx, move |this, window, cx| this.activate(i, window, cx)))
-                .group("tab")
-                .flex_shrink_0()
-                .h(px(TAB_H))
-                .w(px(tab_w))
-                .pl_3()
-                .pr_1()
-                .gap_2()
-                .items_center()
-                .rounded(theme::RADIUS)
-                .mb(px(tab_gap))
-                .text_sm()
-                .when(active, |d| d.bg(p.tab_active))
-                .when(!active, |d| d.text_color(p.text_secondary).hover(|st| st.bg(p.hover)))
-                .child(
-                    // (the path's tooltip is on the icon and the name: on the whole tab it would hide the Preview button's)
-                    h_flex()
-                        .id(("tab-name", i))
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .gap_2()
-                        .items_center()
-                        .child(Icon::new(icon).size(px(14.)).flex_shrink_0().text_color(if active { p.accent } else { p.text_secondary }))
-                        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title.clone()))
-                        // (no tooltip over an open menu, as in rustyfiles)
-                        .when_some(path.filter(|_| menu_closed).map(|p| p.display().to_string()), |d, path| {
-                            d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(path.clone()).build(w, cx))
-                        }),
-                )
-                .when_some(preview, |d, on| d.child(self.preview_button(i, on, active, menu_closed, p, cx)))
-                .child(
-                    // the close button; a dot while there are unsaved changes (Notepad), the x on hover
-                    div()
-                        .id(("tab-close", i))
-                        .role(Role::Button)
-                        .aria_label(t!("Close tab"))
-                        .when_some(crate::ctx_menu::hint("CloseTab", cx).filter(|_| active), |d, keys| d.aria_keyshortcuts(keys))
-                        .on_a11y_action(AccessibleAction::Click, a11y_listener(cx, move |this, window, cx| this.close_tab(i, window, cx)))
-                        .size(px(22.))
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(theme::RADIUS_SM)
-                        .when(!roomy && !active && !dirty, |d| d.invisible())
-                        .group_hover("tab", |st| st.visible())
-                        .hover(|st| st.bg(p.pressed))
-                        .child(
-                            div()
-                                .relative()
-                                .size(px(12.))
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .inset_0()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .when(dirty, |d| d.group_hover("tab", |st| st.invisible()))
-                                        .child(if dirty {
-                                            div().size(px(8.)).rounded_full().bg(p.text_secondary).into_any_element()
-                                        } else {
-                                            Icon::new(L::X).size(px(12.)).into_any_element()
-                                        }),
-                                )
-                                .when(dirty, |d| {
-                                    d.child(
-                                        div()
-                                            .absolute()
-                                            .inset_0()
-                                            .invisible()
-                                            .group_hover("tab", |st| st.visible())
-                                            .child(Icon::new(L::X).size(px(12.))),
-                                    )
-                                }),
-                        )
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.close_tab(i, window, cx);
-                        })),
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.activate(i, window, cx)
-                    }),
-                )
-                .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _: &MouseDownEvent, window, cx| this.close_tab(i, window, cx)))
-                .on_drag(drag, |d: &TabDrag, _, _, cx| cx.new(|_| d.clone()))
-                .drag_over::<TabDrag>(move |st, _, _, _| st.border_l_2().border_color(accent))
-                .on_drop(cx.listener(move |this, d: &TabDrag, window, cx| this.move_tab(d.ix, i, window, cx)));
-            let el = crate::menus::tab_context_menu(el, i, cx.entity().downgrade());
-            tabs = tabs.child(el);
-        }
-        let new_tab = div()
-            .id("new-tab")
-            .role(Role::Button)
-            .aria_label(t!("New tab"))
-            .when_some(crate::ctx_menu::hint("NewTab", cx), |d, keys| d.aria_keyshortcuts(keys))
-            .flex_shrink_0()
-            .ml_1()
-            .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(format!("{}  (Ctrl+N)", t!("New tab"))).build(w, cx))
-            .size(px(TAB_H))
-            .mb(px(tab_gap))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(theme::RADIUS_SM)
-            .text_color(p.text_secondary)
-            .hover(|st| st.bg(p.hover))
-            .child(Icon::new(L::Plus).size(px(14.)))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(|this, _, window, cx| this.new_tab(window, cx)));
+        let tabs = self.tabs(p, tab_gap, menu_closed, window, cx);
+        let new_tab = self.new_tab_button(p, cx).mb(px(tab_gap));
         let corner = self.corner.clone();
         // (no padding of the bar's own before the icon's place; macOS has its window buttons there)
         TitleBar::new()
@@ -1615,7 +1646,7 @@ impl Workspace {
         let icon_px = app_icon_pixels(scale);
         let icon_w = icon_px as f32 / scale;
         let icon = img(crate::assets::app_icon_path(icon_px)).relative().left(px(icon_w * APP_ICON_SHIFT)).size(px(icon_w));
-        let place = div().id("app-icon").size(px(TAB_H)).flex().items_center().justify_center().child(icon);
+        let place = div().id("app-icon").centred().size(px(TAB_H)).child(icon);
         // (macOS windows have no such menu, and a Wayland compositor may offer none)
         if cfg!(target_os = "macos") || !window.window_controls().window_menu {
             return place;
@@ -1641,27 +1672,16 @@ impl Workspace {
 
     /// The eye on a tab whose document can have a preview: shows or hides it for that tab. Always
     /// seen on the active tab, on the others while the pointer is on them (their room for it is kept, so
-    /// the name does not move), as rustyfiles' Open in terminal. It shows the
+    /// the name does not move). It shows the
     /// state: an open eye in the accent colour while the preview is on, a crossed-out one while it is off.
     /// Pressing it brings its tab to the front, where the preview is.
     fn preview_button(&self, ix: usize, on: bool, active: bool, tooltip: bool, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .id(("tab-preview", ix))
-            .role(Role::Button)
-            .aria_label(t!("Preview"))
-            .aria_toggled(if on { Toggled::True } else { Toggled::False })
-            // (the keys are for the tab shown)
+        // (the keys are for the tab shown)
+        tab_button(("tab-preview", ix), t!("Preview"), p)
+            .switched(on)
             .when_some(crate::ctx_menu::hint("TogglePreview", cx).filter(|_| active), |d, keys| d.aria_keyshortcuts(keys))
-            .size(px(22.))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(theme::RADIUS_SM)
             .text_color(if on { p.accent } else { p.text_secondary })
             .when(!active, |d| d.invisible())
-            .group_hover("tab", |st| st.visible())
-            .hover(|st| st.bg(p.pressed))
             .when(tooltip, |d| {
                 d.tooltip(move |window, cx| {
                     let tip = gpui_kit::component::tooltip::Tooltip::new(t!("Preview"));
@@ -1669,7 +1689,6 @@ impl Workspace {
                 })
             })
             .child(Icon::new(if on { L::Eye } else { L::EyeOff }).size(px(14.)))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_press(cx, move |this, window, cx| {
                 cx.stop_propagation();
                 this.activate(ix, window, cx);
@@ -2053,7 +2072,12 @@ impl Render for Workspace {
     }
 }
 
-/// The question about unsaved changes: Save (0), Don't save (1), Cancel (2, also Escape).
+/// The answers to the question about unsaved changes. Escape is `CANCEL` too.
+const SAVE: usize = 0;
+const DROP: usize = 1;
+const CANCEL: usize = 2;
+
+/// The question about unsaved changes, with its answers in this order.
 fn ask_save(question: String, window: &mut Window, cx: &mut App) -> futures::channel::oneshot::Receiver<usize> {
     crate::question::ask(
         question,
