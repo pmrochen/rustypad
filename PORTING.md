@@ -542,6 +542,8 @@ ServerRoot, spool, cache, state and log folders), started with `cupsd -c … -s 
   portal GlobalShortcuts (ashpd has it; GNOME 48, KDE and Hyprland offer it): the desktop asks the user in a
   window of its own and may choose other keys, so Settings would have to show the desktop's. The window
   could not choose its place either. On macOS it is hidden too (`RegisterEventHotKey` would do it).
+- **Dates in the region's way of writing** on the Home page (when a recent file was opened, December 2026):
+  `rp_win::system::short_date_time` answers on Windows only, so Linux and macOS show 2026-12-31 14:16.
 - **Autocorrect on Linux**: postponed until after 1.0.0 (the owner's decision, December 2026). Hidden
   until then, as Linux has no system list of corrections (see "Spell checking"). The suggestion, a
   small list of unmistakable typos and the user's own entries, is in CLAUDE.md, "Postponed until

@@ -59,6 +59,7 @@ gpui_kit::actions!(
         ShowWindowMenu,
         FoldAll,
         UnfoldAll,
+        OpenHome,
         OpenSettings,
         NextTab,
         PrevTab,

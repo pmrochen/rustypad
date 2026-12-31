@@ -18,6 +18,7 @@ pub mod editor_view;
 pub mod evaluator;
 pub mod export;
 pub mod find_bar;
+pub mod home;
 pub mod i18n;
 pub mod installer;
 pub mod menu_metrics;
@@ -54,6 +55,11 @@ use crate::workspace::{OpenFile, WindowInit, Workspace};
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = rustypad, no_json)]
 pub struct OpenPath(pub String);
+
+/// Shows Quick setup at the top of the Home page again (Settings › Help and tips).
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = rustypad, no_json)]
+pub struct ShowQuickSetup;
 
 pub fn main() {
     init_logging();
@@ -228,7 +234,7 @@ fn open_start_windows(args: Args, cx: &mut App) -> Option<Target> {
         } else if args.settings {
             WindowInit::Settings
         } else {
-            WindowInit::Empty
+            WindowInit::Home
         };
         return Some(Target::Opening(open_window(init, cx)));
     }
@@ -320,8 +326,10 @@ fn open_args(args: Args, cx: &mut App) -> Option<Target> {
                 None => Target::Opening(open_window(WindowInit::Settings, cx)),
             });
         }
-        // Notepad: starting it again opens another window
-        return Some(Target::Opening(open_window(WindowInit::Empty, cx)));
+        // Notepad: starting it again opens another window. (With `--new-window`, as the desktop entry's New window,
+        // it is that command.)
+        let init = if args.new_window { WindowInit::Empty } else { WindowInit::Home };
+        return Some(Target::Opening(open_window(init, cx)));
     }
     let new_window = args.new_window || settings::get(cx).open_files_in == OpenFilesIn::NewWindow;
     Some(match target.filter(|_| !new_window) {
@@ -378,7 +386,7 @@ pub fn open_or_focus(cx: &mut App) -> Option<Target> {
         OpenOrFocus::Wait(id) => return Some(Target::Opening(id)),
         OpenOrFocus::Restore => {}
     }
-    let id = restore_session(cx).unwrap_or_else(|| open_window(WindowInit::Empty, cx));
+    let id = restore_session(cx).unwrap_or_else(|| open_window(WindowInit::Home, cx));
     Some(Target::Opening(id))
 }
 

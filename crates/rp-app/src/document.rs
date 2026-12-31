@@ -814,7 +814,7 @@ impl Document {
             self.detect_language(cx);
         }
         self.clear_markers(cx);
-        crate::settings::update_quiet(cx, |s| s.note_recent(&target.display().to_string()));
+        crate::settings::update_quiet(cx, |s| s.note_recent(&target.display().to_string(), rp_core::recent::now()));
         cx.emit(DocEvent::Meta);
         Ok(())
     }
@@ -1016,6 +1016,7 @@ impl Document {
             file_mtime_ms: self.file_stamp.0,
             file_len: self.file_stamp.1,
             pinned: false,
+            home: false,
         }
     }
 

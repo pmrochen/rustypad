@@ -186,7 +186,10 @@ gpui_kit::assets::icon_assets!(
         Lightbulb,
         MessageSquareWarning,
         TriangleAlert,
-        OctagonAlert
+        OctagonAlert,
+        // the Home page
+        House,
+        FilePlus
     ]
 );
 

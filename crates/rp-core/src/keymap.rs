@@ -121,6 +121,7 @@ pub static COMMANDS: &[Command] = &[
     c("ShowWindowMenu", "Show window menu", Group::View, "alt-space"),
     c("FoldAll", "Fold all", Group::View, "secondary-k secondary-0"),
     c("UnfoldAll", "Unfold all", Group::View, "secondary-k secondary-j"),
+    c("OpenHome", "Home page", Group::View, ""),
     c("OpenSettings", "Settings", Group::View, "secondary-,"),
     // Tabs
     c("NextTab", "Next tab", Group::Tabs, "secondary-tab|secondary-pagedown"),

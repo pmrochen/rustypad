@@ -249,6 +249,33 @@ pub fn decimal_comma() -> bool {
     false
 }
 
+/// A date and time (year, month, day, hour, minute) as the user's regional settings write short ones
+/// ("23.12.2026 14:16"). `None` where the system has no such call: the caller writes its own.
+pub fn short_date_time(date: (u16, u16, u16), time: (u16, u16)) -> Option<String> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::SYSTEMTIME;
+        use windows::Win32::Globalization::{DATE_SHORTDATE, GetDateFormatEx, GetTimeFormatEx, TIME_NOSECONDS};
+        use windows::core::PCWSTR;
+        let at = SYSTEMTIME { wYear: date.0, wMonth: date.1, wDay: date.2, wHour: time.0, wMinute: time.1, ..Default::default() };
+        let (mut day, mut clock) = ([0u16; 80], [0u16; 80]);
+        // (no name: the user's own settings; the length counts the zero at the end)
+        let (n, m) = unsafe {
+            (
+                GetDateFormatEx(PCWSTR::null(), DATE_SHORTDATE, Some(&at), PCWSTR::null(), Some(&mut day), PCWSTR::null()),
+                GetTimeFormatEx(PCWSTR::null(), TIME_NOSECONDS, Some(&at), PCWSTR::null(), Some(&mut clock)),
+            )
+        };
+        let text = |s: &[u16], n: i32| (n > 1).then(|| String::from_utf16_lossy(&s[..n as usize - 1]));
+        Some(format!("{} {}", text(&day, n)?, text(&clock, m)?))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (date, time);
+        None
+    }
+}
+
 /// Whether the system wants animations: Windows' "Animation effects" switch (Accessibility > Visual
 /// effects), or on Linux the desktop's reduced-motion setting.
 pub fn animations_enabled() -> bool {
@@ -520,5 +547,16 @@ pub fn allow_foreground() {
     unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
         let _ = AllowSetForegroundWindow(ASFW_ANY);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    /// Whatever the regional format is, the year and the minutes are in it.
+    #[test]
+    fn dates_in_the_regional_format() {
+        let text = super::short_date_time((2026, 12, 23), (14, 16)).unwrap();
+        assert!(text.contains("26") && text.contains("23") && text.contains("16"), "{text}");
+        assert!(!text.contains('\0'), "{text:?}");
     }
 }

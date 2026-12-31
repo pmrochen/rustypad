@@ -16,6 +16,7 @@ pub mod markdown;
 pub mod markers;
 pub mod paths;
 pub mod print;
+pub mod recent;
 pub mod session;
 pub mod settings;
 pub mod spell;

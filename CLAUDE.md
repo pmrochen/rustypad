@@ -50,6 +50,7 @@ Notepad and like rustyfiles**.
 | App icon | a notepad sheet with `</>` brackets. Since December 2026 in rustyfiles lite's colours: an ember sheet (`#ffa060→#c2410c`, `#ff7a2a→#b8380a`) with a cream `</>` (`#ffffff→#ffe7d1`), in the app's icon and the About page's wordmark. The original graphite one (rustyfiles' palette, `#4a4a4f→#1c1c1f`, `#ffd2a6→#ff6a1a`) is the source; to go back, `ICON_COLOURS = Colours::Graphite` in tools/make-icon |
 | Wordmark | the icon beside the name, made like rustyfiles' (`tools/make_wordmark.py` there): its font (Bricolage Grotesque 96pt SemiBold), sizes and colours, "rusty" in ink and "pad" in ember. At the top of About, on the installer splash (placed as rustyfiles' splash; in the logo's place our own 3-D scene, the notepad as sheets of glass, or the flat graphite logo with `--splash-2d`). The README opens with a banner made the same way as the splash, the full width of the page |
 | Defaults | system theme and language; the editor font is the first installed of `ui-monospace, Menlo, Monaco, 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', 'Oxygen Mono', 'Ubuntu Mono', 'Source Code Pro', 'Fira Mono', 'Droid Sans Mono', Consolas, 'Courier New', monospace` (the universal list, as a reference across systems); word wrap on; line numbers on; minimap off; preview of newly opened documents off (each tab then has its own switch); Auto Save off; recovery of unsaved text on; word count off (status bar, plain text and Markdown only); large icon buttons in the context menu off (small icon-only buttons); menu bar off (since December 2026: a menu button in the title bar, in the place of the app's icon, opens a short menu of File, Edit, View and Settings); Compact menus off on Windows, on elsewhere; highlight the current line on; matching brackets outlined |
+| Home page | since December 2026 (the owner's request, after rustyfiles' Home and VS Code's Welcome): a tab shown instead of an empty untitled document at a start with nothing to open (first start, no saved tabs, no files given), and with View › Home page. Quick setup (a setting may be added there only when asked for), Start, Recent files. "Home page", below |
 | Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; the underlines from `Check`, Autocorrect from `ComprehensiveCheck` as Notepad's (the user's `default.acl`, the dictionary's built-in fixes and the corrections Windows is sure of: "recieve" → "receive", not "teh", which has several suggestions; a capital at the start is kept); prose and document formats (plain text, Markdown, LaTeX, HTML, reStructuredText, AsciiDoc, Org…) are checked throughout but for the code and markup in them (a Markdown code block is checked as code; LaTeX's commands and math and HTML's tags are not checked, HTML's text attributes such as `alt` and `title` are), programs, scripts and data files in their comments and documentation strings (Python's and Julia's docstrings, GraphQL's descriptions, Elixir's `@doc`, Clojure's and Lisp's), string literals only with Check strings in code (`spell_check_strings`, off by default; strings of two words or more, without escapes and placeholders) (`rp_core::spell`). Linux: the system's Hunspell dictionaries through `spellbook` (pure Rust, `rp_win::spell`'s `hunspell.rs`), added words in Enchant's personal list (`~/.config/enchant/<lang>.dic`, shared with GNOME's apps), no Autocorrect (no system list of corrections; PORTING.md). macOS: NSSpellChecker (planned) |
 | Versions | below 1.0.0 until the owner decides otherwise (start: 0.1.0) |
 | License | MIT OR Apache-2.0, at the user's option (since December 2026; MIT alone up to 0.8.1). What is adapted from rustyfiles stays MIT, © Özer Güzel. The notices of all that ships are kept up to date: "Licenses and notices" |
@@ -62,7 +63,7 @@ removing a feature, changing file formats).
 
 ```
 crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings, sessions and
-                 recovery store, the order of overlapping saves (latest.rs), Auto Save rules, command/keymap table, language detection,
+                 recovery store, the order of overlapping saves (latest.rs), recent files' sizes and ages (recent.rs), Auto Save rules, command/keymap table, language detection,
                  line operations, find/replace (regex, whole word), change-marker diff, CLI parsing, word count,
                  math expressions (calc.rs, on exmex),
                  spelling helpers (prose ranges: each language's comments, docstrings and strings in spell/code.rs, Markdown's, LaTeX's and HTML's prose in spell/md.rs, tex.rs and html.rs; words to skip), print layout (pages in mm, shared
@@ -182,6 +183,7 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/calc.rs         math expressions in the editor: the result of a line that starts with `=` (Enter puts
                       it in place) and that of a selection, shown over the text, and the command
                       `EvaluateExpression` (Alt+=). "Math expressions", below
+  src/home.rs         the Home page: Quick setup, Start, Recent files. "Home page", below
   src/evaluator.rs    the expression evaluator: a small window over any app (Ctrl+Alt+=). "Expression evaluator", below
   src/menu_metrics.rs the menus' and the menu bar's sizes in one place: `LARGE` (rustyfiles' sizes) and
                       `COMPACT` (Appearance › Compact menus, `compact_menus`: bar 32 whatever Compact tab strip,
@@ -905,6 +907,29 @@ release build and a start-up check (PORTING.md).
     20 ms after the key and drawn after 40 to 60 ms (debug build); once its first frame had only the frame and the
     shadow. Not checked: a second monitor, other scalings, ARM64, other
     keyboard layouts, Narrator and NVDA, real Linux desktops.
+- **Home page** (December 2026): a tab (`TabKind::Home`, one a window) drawn by `home.rs` from `Workspace::home`,
+  a plain struct, as an entity would be read inside the workspace's own update.
+  - *When* (`lib.rs`, `WindowInit::Home`): a start, a later launch or the tray's Open without files and without saved
+    tabs, and always with Startup settings on "Open the Home page" (`newtab` in the settings file, as when it opened an
+    empty document). `--new-window`, File › New window and the tray's New window still open an empty document,
+    and a file given opens without Home. The session keeps Home with its place among the tabs (`TabSession::home`).
+    rustypad up to 0.9 leaves such a tab out.
+  - *Quick setup* (`setups`): the switches change the same settings as Settings does. Two stand for more than one:
+    Auto Save (on: after a delay) and Start with Windows (`Settings::set_always_running`: also Keep running in the
+    background, the owner's meaning). "3 / 8" counts those switched on, and the theme when it is not the system's. The
+    × is `Settings::quick_setup`; Settings › Help and tips shows it again (`crate::ShowQuickSetup`).
+  - *Recent files*: when each was opened is in `Settings::recent_opened`, beside `recent_files`, so that older
+    versions still read the list; a file opened before has "—". Sizes and creation times are read in the background,
+    one file after the other, as a drive may be away. A file without a creation time is in no filter but All; one that
+    is gone is dimmed. Dates are in the regional format on Windows (`rp_win::system::short_date_time`), else ISO.
+  - *Controls* are Settings' (`stop`, `sw`, `theme_field`), which scroll the page they are on into sight: a page of its
+    own wraps its making in `settings_view::in_page(scroll, …)`.
+  - *Start-up* (Linux sandbox, `--profile fast`, median of 10): drawn 291 ms after the start with six recent
+    files, an empty document after 280 ms, the difference within the runs' spread.
+  - An element takes `hover` and `active` only once: GPUI's debug assertion ends the app at the second one.
+  - *Checked* on Linux (x86_64, X11 in the sandbox, debug build, 31 December 2026): each switch, the recent files' ticks,
+    filter and removal, all ways to start above but the tray, the session, the keyboard alone, Light and Dark, 480 px wide,
+    Arabic. For Windows it was only compiled (`cargo check`). Not checked: screen readers, a real Linux desktop.
 - **Postponed until after 1.0.0** (the owner's decision, 25 December 2026). Do not start on either
   before 1.0.0 is out, and ask the owner before starting then:
   - **Autocorrect on Linux.** Nothing technical is in the way: noticing a finished word and replacing

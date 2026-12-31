@@ -45,6 +45,16 @@ pub struct TabSession {
     pub file_mtime_ms: i64,
     pub file_len: u64,
     pub pinned: bool,
+    /// The Home page, not a document (versions before it skip such a tab, as one without a file or text).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub home: bool,
+}
+
+impl TabSession {
+    /// The Home page's entry.
+    pub fn home() -> Self {
+        Self { home: true, ..Self::default() }
+    }
 }
 
 /// The place in the text where the editor's first visible row starts. The scroll position in pixels
@@ -262,6 +272,17 @@ mod tests {
         assert_eq!(store.read(1), None);
         store.write(1, "edited again", Turn::next()).unwrap();
         assert_eq!(store.read(1).as_deref(), Some("edited again"));
+    }
+
+    #[test]
+    fn the_home_page_is_a_tab_of_the_session() {
+        let window = |tabs| Session { windows: vec![WindowSession { tabs, active: 0 }], next_id: 1 };
+        let s = window(vec![TabSession::home()]);
+        assert!(!s.is_empty());
+        let json = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<Session>(&json).unwrap(), s);
+        // (only its own entry says so)
+        assert!(!serde_json::to_string(&window(vec![TabSession::default()])).unwrap().contains("home"));
     }
 
     #[test]
