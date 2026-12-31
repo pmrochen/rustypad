@@ -895,6 +895,7 @@ release build and a start-up check (PORTING.md).
     when a desktop only borrows the keyboard. Enter, Esc and the × give the keyboard back to the app before.
   - *Text from the clipboard* (`calc::only_line`) is any one line with a result, a plain number too, and is
     selected, so that typing takes its place. Enter without a result does nothing.
+  - *Look*: the result is in the accent colour, and Copy is an icon in one column with the × (the owner's choices).
   - *Screen readers on Windows*: `quick_window::tell_active` says once more that the window is in front, without which UI
     Automation named the window as focused, not the box. Then Grammarly sees the box as well and puts its button
     beside its right end, for which there is room (`CLOSE_ROOM`), as it covered the ×.
