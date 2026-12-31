@@ -66,6 +66,20 @@ pub fn has_keyboard(window: u64) -> Option<bool> {
     }
 }
 
+/// Tells a window that has the keyboard so once more, for screen readers. GPUI asks Windows whether its new window
+/// is in front too early when another app was, hears no more of it, and then tells them of no element with the
+/// keyboard.
+pub fn tell_active(window: u64) {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WA_ACTIVE, WM_ACTIVATE};
+        let _ = PostMessageW(Some(HWND(window as usize as *mut core::ffi::c_void)), WM_ACTIVATE, WPARAM(WA_ACTIVE as usize), LPARAM(0));
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
 /// The window that has the keyboard, of whatever app (0: none).
 pub fn front() -> u64 {
     #[cfg(windows)]

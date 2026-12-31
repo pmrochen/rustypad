@@ -175,11 +175,21 @@ fn open(cx: &mut App) {
     cx.spawn(async move |cx| match opening.await {
         Ok(window) => {
             // Windows keeps the keyboard where it is when something was typed meanwhile, if only a key let go
-            let _ = window.update(cx, |_, window, _| {
-                if quick_window::id(window).and_then(quick_window::has_keyboard) != Some(true) {
+            let id = window.update(cx, |_, window, _| {
+                let id = quick_window::id(window);
+                if id.and_then(quick_window::has_keyboard) != Some(true) {
                     window.activate_window();
                 }
+                id
             });
+            // (Windows may take a moment)
+            let Ok(Some(id)) = id else { return };
+            for _ in 0..if cfg!(windows) { 25 } else { 0 } {
+                if quick_window::has_keyboard(id) == Some(true) {
+                    return quick_window::tell_active(id);
+                }
+                cx.background_executor().timer(Duration::from_millis(20)).await;
+            }
         }
         Err(error) => {
             log::error!("opening the expression evaluator: {error:#}");
