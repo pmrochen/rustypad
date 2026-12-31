@@ -182,9 +182,9 @@ fn open(cx: &mut App) {
                 }
                 id
             });
+            let Some(id) = id.ok().flatten().filter(|_| cfg!(windows)) else { return };
             // (Windows may take a moment)
-            let Ok(Some(id)) = id else { return };
-            for _ in 0..if cfg!(windows) { 25 } else { 0 } {
+            for _ in 0..25 {
                 if quick_window::has_keyboard(id) == Some(true) {
                     return quick_window::tell_active(id);
                 }
