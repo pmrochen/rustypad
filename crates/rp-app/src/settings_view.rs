@@ -109,6 +109,7 @@ pub enum Page {
     Appearance,
     Editor,
     Files,
+    Evaluator,
     Actions,
     Advanced,
     About,
@@ -119,10 +120,19 @@ const PAGES: &[(Page, L, &str, &str)] = &[
     (Page::Appearance, L::Palette, "Appearance", "appearance"),
     (Page::Editor, L::SquarePen, "Editor", "editor"),
     (Page::Files, L::Save, "Files and saving", "files"),
+    (Page::Evaluator, L::Calculator, "Expression evaluator", "evaluator"),
     (Page::Actions, L::Keyboard, "Actions", "actions"),
     (Page::Advanced, L::Wrench, "Advanced", "advanced"),
     (Page::About, L::Info, "About", "about"),
 ];
+
+/// The pages there are here: the expression evaluator needs a shortcut that works in every app.
+fn pages() -> impl Iterator<Item = &'static (Page, L, &'static str, &'static str)> {
+    PAGES.iter().filter(|p| p.0 != Page::Evaluator || rp_win::hotkey::available())
+}
+
+/// The expression evaluator's shortcut, while it waits for its new keys as a command does (`Ui::capturing`).
+const EVALUATOR_KEYS: &str = "evaluator-shortcut";
 
 /// Settings opens in a pop-up over the dimmed window, with a close button in its corner. `false`
 /// brings back the earlier look: Settings as a tab beside the documents, as in rustyfiles.
@@ -179,7 +189,7 @@ fn ui(cx: &mut App) -> &mut Ui {
 
 fn current_page(cx: &App) -> Page {
     let key = cfg::get(cx).settings_page.clone();
-    PAGES.iter().find(|p| p.3 == key).map_or(Page::General, |p| p.0)
+    pages().find(|p| p.3 == key).map_or(Page::General, |p| p.0)
 }
 
 fn open_page(page: Page, cx: &mut App) {
@@ -685,7 +695,7 @@ fn press(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position, modifiers, click_count: 1 }), cx);
 }
 
-fn button(id: &'static str, p: &Palette, label: impl Into<SharedString>, run: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+pub fn button(id: &'static str, p: &Palette, label: impl Into<SharedString>, run: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
     stop(id, p, Frame::Inside(theme::RADIUS_SM), button_drawn(id, p, label, run))
 }
 
@@ -1426,19 +1436,7 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
             Some(t!("The result shows as you type, and Enter puts it in place of the line, as in Excel. Esc hides it, and Enter then only starts a new line.")),
             sw("calc-lines", p, s.evaluate_lines, |s, v| s.evaluate_lines = v),
         ),
-        card!(
-            p,
-            L::Superscript,
-            t!("Rules for powers"),
-            Some(t!("In Excel, -2^2 is 4 and 2^3^2 is 64. In most programming languages, as in mathematics, they are -4 and 512.")),
-            dropdown(
-                "power-rules",
-                p,
-                s.power_rules,
-                vec![(PowerRules::Excel, "Excel".into()), (PowerRules::Programming, t!("Programming languages").into())],
-                |s, v| s.power_rules = v,
-            ),
-        ),
+        power_rules_card("power-rules", p, s),
         section(p, t!("Typing")),
         card!(
             p,
@@ -1748,6 +1746,77 @@ fn confirm_remove_appimage(image: std::path::PathBuf, window: &mut Window, cx: &
         .detach();
 }
 
+/// The expression evaluator's page (`crate::evaluator`).
+fn evaluator(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
+    let waiting = ui(cx).capturing == Some(EVALUATOR_KEYS);
+    let shown = if waiting { t!("Press keys…").to_string() } else { rp_core::keymap::pretty(&s.evaluator_shortcut) };
+    let title = t!("Evaluator shortcut");
+    let mut notes = vec![];
+    if crate::evaluator::refused(cx) {
+        notes.push(t!("Another app already uses this shortcut, or your keyboard has no such key. Choose another one.").to_string());
+    }
+    // (the evaluator takes the keys before rustypad sees them)
+    let keys = rp_core::keymap::global_keys(&s.evaluator_shortcut);
+    let same = rp_core::keymap::effective(&s.keybindings)
+        .into_iter()
+        .find(|(_, all)| s.evaluator && keys.is_some() && all.iter().any(|k| rp_core::keymap::global_keys(k) == keys));
+    if let Some((command, _)) = same {
+        notes.push(format!("{} {}", t!("Same shortcut:"), crate::actions::label(command, cx)));
+    }
+    let pick = |window: &mut Window, cx: &mut App| {
+        let had_keyboard = window.focused(cx);
+        let u = ui(cx);
+        u.capturing = Some(EVALUATOR_KEYS);
+        u.before_keys = had_keyboard.filter(|f| u.keys_focus.as_ref() != Some(f));
+        if let Some(f) = u.keys_focus.clone() {
+            window.focus(&f, cx);
+        }
+        window.refresh();
+    };
+    vec![
+        card!(
+            p,
+            L::Calculator,
+            t!("Expression evaluator: calculate anywhere with one shortcut"),
+            Some(t!(
+                "Opens a small window over any app, or the desktop, while rustypad is open or runs in the background. Enter copies the result and closes it, Esc only closes it."
+            )),
+            sw("evaluator", p, s.evaluator, |s, v| s.evaluator = v),
+        ),
+        card_with_notes!(
+            p,
+            L::Keyboard,
+            title,
+            Some(t!("Click and press the new keys to change it.")),
+            {
+                let button = button_drawn("evaluator-keys", p, shown.clone(), pick)
+                    .aria_label(format!("{title}: {shown}"))
+                    .when(waiting, |d| d.bg(p.selection).text_color(p.accent));
+                stop("evaluator-keys", p, Frame::Inside(theme::RADIUS_SM), button)
+            },
+            notes,
+        ),
+        power_rules_card("evaluator-power-rules", p, s),
+    ]
+}
+
+/// The rules for powers, one setting for the editor's expressions and the evaluator's: on both pages.
+fn power_rules_card(id: &'static str, p: &Palette, s: &Settings) -> Row {
+    card!(
+        p,
+        L::Superscript,
+        t!("Rules for powers"),
+        Some(t!("In Excel, -2^2 is 4 and 2^3^2 is 64. In most programming languages, as in mathematics, they are -4 and 512.")),
+        dropdown(
+            id,
+            p,
+            s.power_rules,
+            vec![(PowerRules::Excel, "Excel".into()), (PowerRules::Programming, t!("Programming languages").into())],
+            |s, v| s.power_rules = v,
+        ),
+    )
+}
+
 /// The extensions "Open with rustypad" registers: every language's, plus a few common text ones.
 fn association_extensions() -> Vec<&'static str> {
     let mut v: Vec<&'static str> = rp_core::language::LANGUAGES.iter().flat_map(|l| l.extensions.iter().copied()).collect();
@@ -1934,6 +2003,10 @@ fn capture_key(k: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
     if !focus.is_focused(window) || matches!(k.key.as_str(), "control" | "shift" | "alt" | "platform" | "function" | "") {
         return false;
     }
+    if action == EVALUATOR_KEYS && k.modifiers.modified() | (k.key != "escape") && rp_core::keymap::global_keys(&keys_of(k)).is_none() {
+        // (every app would lose a key of its own: still waiting)
+        return true;
+    }
     ui(cx).capturing = None;
     // back to the command, for Tab to go on from there
     if let Some(before) = ui(cx).before_keys.take() {
@@ -1941,31 +2014,49 @@ fn capture_key(k: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
     }
     match k.key.as_str() {
         "escape" if !k.modifiers.modified() => {}
+        _ if action == EVALUATOR_KEYS => cfg::update(cx, |s| s.evaluator_shortcut = keys_of(k)),
         "backspace" if !k.modifiers.modified() => cfg::update(cx, |s| {
             s.keybindings.insert(action.to_string(), String::new());
         }),
-        _ => {
-            let mut keys = String::new();
-            if k.modifiers.control {
-                keys.push_str("ctrl-");
-            }
-            if k.modifiers.alt {
-                keys.push_str("alt-");
-            }
-            if k.modifiers.shift {
-                keys.push_str("shift-");
-            }
-            if k.modifiers.platform {
-                keys.push_str("cmd-");
-            }
-            keys.push_str(&k.key);
-            cfg::update(cx, |s| {
-                s.keybindings.insert(action.to_string(), keys);
-            });
-        }
+        _ => cfg::update(cx, |s| {
+            s.keybindings.insert(action.to_string(), keys_of(k));
+        }),
     }
     window.refresh();
     true
+}
+
+/// A keystroke as the settings keep it.
+fn keys_of(k: &Keystroke) -> String {
+    let m = &k.modifiers;
+    let held = [(m.control, "ctrl-"), (m.alt, "alt-"), (m.shift, "shift-"), (m.platform, "cmd-")];
+    held.into_iter().filter(|(held, _)| *held).map(|(_, name)| name).chain([k.key.as_str()]).collect()
+}
+
+/// The expression evaluator's shortcut was pressed: whether that was in Settings, as its own new keys. The
+/// system keeps those keys from every window, this one too, so `capture_key` does not see them.
+pub fn evaluator_keys_kept(cx: &mut App) -> bool {
+    if ui(cx).capturing != Some(EVALUATOR_KEYS) {
+        return false;
+    }
+    let front = rp_win::quick_window::front();
+    for window in cx.windows() {
+        let kept = window.update(cx, |_, window, cx| {
+            let here = rp_win::quick_window::id(window) == Some(front);
+            if here {
+                ui(cx).capturing = None;
+                if let Some(before) = ui(cx).before_keys.take() {
+                    window.focus(&before, cx);
+                }
+                window.refresh();
+            }
+            here
+        });
+        if kept.unwrap_or(false) {
+            return true;
+        }
+    }
+    false
 }
 
 fn advanced(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
@@ -2246,6 +2337,7 @@ fn build_page(page: Page, p: &Palette, s: &Settings, scroll: &ScrollHandle, wind
         Page::Appearance => appearance(p, s, cx),
         Page::Editor => editor(p, s, window, cx),
         Page::Files => files(p, s, cx),
+        Page::Evaluator => evaluator(p, s, cx),
         Page::Actions => actions_page(p, s, scroll, window, cx),
         Page::Advanced => advanced(p, s, cx),
         Page::About => about(p, s, cx),
@@ -2332,7 +2424,7 @@ fn render_page(p: &Palette, scroll: &ScrollHandle, in_popup: bool, window: &mut 
                 .child(Input::new(&search).appearance(false).cleanable(true)),
         );
     }
-    for (i, (pg, icon, label, _)) in PAGES.iter().copied().enumerate() {
+    for (i, (pg, icon, label, _)) in pages().copied().enumerate() {
         let on = pg == page && query.is_empty();
         let label_t = crate::i18n::t(label);
         let go = {
@@ -2353,7 +2445,7 @@ fn render_page(p: &Palette, scroll: &ScrollHandle, in_popup: bool, window: &mut 
             .aria_label(label_t)
             .aria_selected(on)
             .aria_position_in_set(i + 1)
-            .aria_size_of_set(PAGES.len())
+            .aria_size_of_set(pages().count())
             .on_a11y_action(AccessibleAction::Click, move |_, window, cx| a11y_go(window, cx))
             .h(px(36.))
             .when(!strip, |d| d.px_3())
@@ -2380,9 +2472,15 @@ fn render_page(p: &Palette, scroll: &ScrollHandle, in_popup: bool, window: &mut 
             build_page(page, p, &s, scroll, window, cx),
         )
     } else {
-        let mut found = Vec::new();
-        for (pg, _, _, _) in PAGES {
-            found.extend(build_page(*pg, p, &s, scroll, window, cx).into_iter().filter(|r| !r.section && matches(r, &query)));
+        let mut found: Vec<Row> = Vec::new();
+        for (pg, _, _, _) in pages() {
+            for row in build_page(*pg, p, &s, scroll, window, cx) {
+                // (a setting that is on two pages shows once)
+                let shown = found.iter().any(|f| f.title == row.title && f.desc == row.desc);
+                if !row.section && !shown && matches(&row, &query) {
+                    found.push(row);
+                }
+            }
         }
         if found.is_empty() {
             found.push(Row {
@@ -2475,22 +2573,13 @@ pub fn popup(
         .child(Icon::new(L::X).size(px(16.)))
         .on_press(cx, |ws, window, cx| ws.close_settings(window, cx));
     let close = if crate::i18n::rtl() { close.left_2() } else { close.right_2() };
-    // The window's colour is see-through over a material (Mica); over the veil the pop-up takes the
-    // colour of a window without one (Windows 11's plain window colour), so its page looks as in a tab.
-    let bg: Hsla = if p.window_bg.a >= 1. {
-        p.window_bg
-    } else if p.dark {
-        rgb(0x202020).into()
-    } else {
-        rgb(0xF3F3F3).into()
-    };
     let card = div()
         .id("settings-card")
         .relative()
         .w(px(w))
         .h(px(h))
         .rounded(theme::RADIUS)
-        .bg(bg)
+        .bg(theme::popup_bg(p))
         .border_1()
         .border_color(p.border)
         .shadow_lg()

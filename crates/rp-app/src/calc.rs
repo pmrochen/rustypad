@@ -62,7 +62,7 @@ struct Shown {
 }
 
 /// How expressions are read: the setting for powers and the system's decimal separator.
-fn rules(cx: &App) -> Rules {
+pub fn rules(cx: &App) -> Rules {
     Rules { powers: crate::settings::get(cx).power_rules, decimal_comma: rp_win::system::decimal_comma() }
 }
 
@@ -258,7 +258,7 @@ pub fn evaluate(doc: &Entity<Document>, window: &mut Window, cx: &mut App) {
     }
 }
 
-fn reason(e: &Error) -> String {
+pub fn reason(e: &Error) -> String {
     match e {
         Error::NotAnExpression => t!("This is not a math expression.").to_string(),
         Error::UnknownName(name) => crate::i18n::tf("“{name}” is not a known function or constant.", &[("name", name)]),

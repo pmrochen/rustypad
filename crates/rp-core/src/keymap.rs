@@ -205,20 +205,57 @@ fn normalize(keys: &str) -> String {
     keys.to_ascii_lowercase().replace("secondary", ctrl)
 }
 
+/// Keys that work in every app (the expression evaluator's): one keystroke, taken apart for the system.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GlobalKeys {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    /// The Windows key.
+    pub win: bool,
+    /// GPUI's name of the key ("=", "k", "f9", "space").
+    pub key: String,
+}
+
+/// Reads `keys` ("ctrl-alt-=") as a shortcut for every app. `None` for what cannot be one: more than one
+/// keystroke, and a key without Ctrl, Alt or the Windows key, which no app could be typed in any more (but
+/// for the function keys).
+pub fn global_keys(keys: &str) -> Option<GlobalKeys> {
+    let keys = keys.trim().to_ascii_lowercase();
+    if keys.contains(char::is_whitespace) {
+        return None;
+    }
+    let (held, key) = split_stroke(&keys);
+    let mut read = GlobalKeys { ctrl: false, alt: false, shift: false, win: false, key: key.to_string() };
+    for m in held.split('-').filter(|m| !m.is_empty()) {
+        match m {
+            "ctrl" | "control" | "secondary" => read.ctrl = true,
+            "alt" => read.alt = true,
+            "shift" => read.shift = true,
+            "cmd" | "platform" | "win" | "super" => read.win = true,
+            _ => return None,
+        }
+    }
+    let function = key.strip_prefix('f').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=24).contains(&n));
+    (!key.is_empty() && (read.ctrl || read.alt || read.win || function)).then_some(read)
+}
+
+/// The modifiers of a keystroke, joined by hyphens, and its key.
+fn split_stroke(stroke: &str) -> (&str, &str) {
+    // "ctrl--" means Ctrl + minus: keep the trailing '-' as the key
+    match stroke.strip_suffix("--") {
+        Some(held) => (held, "-"),
+        None => stroke.rsplit_once('-').filter(|(_, key)| !key.is_empty()).unwrap_or(("", stroke)),
+    }
+}
+
 /// "secondary-shift-k" → "Ctrl+Shift+K" (as shown in menus and on the Actions page).
 pub fn pretty(keys: &str) -> String {
     keys.split(' ').map(pretty_one).collect::<Vec<_>>().join(", ")
 }
 
 fn pretty_one(stroke: &str) -> String {
-    // "ctrl--" means Ctrl + minus: keep the trailing '-' as the key
-    let (mods, key) = match stroke.strip_suffix("--") {
-        Some(m) => (m, "-"),
-        None => match stroke.rsplit_once('-') {
-            Some((m, k)) => (m, k),
-            None => ("", stroke),
-        },
-    };
+    let (mods, key) = split_stroke(stroke);
     let mut parts: Vec<String> = mods
         .split('-')
         .filter(|m| !m.is_empty())
@@ -318,6 +355,18 @@ mod tests {
         let all = bindings(&BTreeMap::new());
         let keys: Vec<_> = all.iter().filter(|(_, c)| c.is_some_and(|c| c.action == "NewTab")).map(|(k, _)| k.as_str()).collect();
         assert_eq!(keys, ["secondary-t", "secondary-n"]);
+    }
+
+    #[test]
+    fn a_shortcut_for_every_app_needs_a_modifier_or_a_function_key() {
+        let keys = global_keys("ctrl-alt-=").unwrap();
+        assert_eq!(keys, GlobalKeys { ctrl: true, alt: true, shift: false, win: false, key: "=".into() });
+        assert_eq!(global_keys("ctrl--").unwrap().key, "-");
+        assert!(global_keys("cmd-shift-space").is_some_and(|k| k.win && k.shift && k.key == "space"));
+        assert!(global_keys("f9").is_some());
+        for bad in ["", "a", "-", "shift-a", "f", "f25", "enter", "ctrl-k ctrl-e", "ctrl-", "hyper-a"] {
+            assert_eq!(global_keys(bad), None, "{bad:?}");
+        }
     }
 
     #[test]

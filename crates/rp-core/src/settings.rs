@@ -255,6 +255,12 @@ pub struct Settings {
     /// only. Off by default: counting a large text costs time, even off the UI thread.
     pub word_count: bool,
 
+    // ---------------------------------------------------------------- Expression evaluator
+    /// A shortcut opens the expression evaluator over any app, while rustypad runs.
+    pub evaluator: bool,
+    /// Its keys ([`crate::keymap::global_keys`]).
+    pub evaluator_shortcut: String,
+
     // ---------------------------------------------------------------- Files
     pub default_encoding: TextEncoding,
     pub default_eol: Eol,
@@ -351,6 +357,9 @@ impl Default for Settings {
             spell_check_strings: false,
             spell_language: String::new(),
 
+            evaluator: true,
+            evaluator_shortcut: EVALUATOR_SHORTCUT.into(),
+
             default_encoding: TextEncoding::Utf8,
             default_eol: Eol::platform(),
             autosave: AutoSaveMode::Off,
@@ -378,6 +387,9 @@ impl Default for Settings {
         }
     }
 }
+
+/// The default shortcut of the expression evaluator.
+pub const EVALUATOR_SHORTCUT: &str = "ctrl-alt-=";
 
 /// The default editor font: a font stack, as in CSS, of which the first installed font is used. It
 /// is the common cross-system list (the system's UI monospace where there is one, then the fonts
@@ -465,6 +477,9 @@ impl Settings {
         if self.font_family.trim().is_empty() || self.font_family == "Cascadia Mono" {
             self.font_family = DEFAULT_FONT.into();
         }
+        if crate::keymap::global_keys(&self.evaluator_shortcut).is_none() {
+            self.evaluator_shortcut = EVALUATOR_SHORTCUT.into();
+        }
         // the betas' compact toolbar switched off is the large buttons switched on
         if self.compact_context_menu.take() == Some(false) {
             self.large_context_menu_buttons = true;
@@ -500,6 +515,15 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shortcut_that_cannot_be_one_gives_the_default() {
+        let read = |keys: &str| Settings::parse_lenient(&format!("evaluator_shortcut = {keys:?}")).evaluator_shortcut;
+        assert_eq!(read("ctrl-alt-c"), "ctrl-alt-c");
+        assert_eq!(read("a"), EVALUATOR_SHORTCUT);
+        assert_eq!(read(""), EVALUATOR_SHORTCUT);
+        assert!(crate::keymap::global_keys(EVALUATOR_SHORTCUT).is_some());
+    }
 
     #[test]
     fn font_stacks() {

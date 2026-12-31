@@ -94,6 +94,21 @@ pub fn prepare(hwnd: isize, backdrop: Backdrop, dark: bool, frame: Option<[u8; 3
     let _ = (hwnd, backdrop, dark, frame, corners);
 }
 
+/// Rounded corners with Windows' own thin frame along them for a popup window that takes the keyboard, dark or
+/// light as the app's theme.
+#[cfg(windows)]
+pub(crate) fn round(hwnd: isize, dark: bool) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+    };
+    for (attribute, value) in [(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0), (DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT as i32)] {
+        let window = HWND(hwnd as *mut core::ffi::c_void);
+        let _ = unsafe { DwmSetWindowAttribute(window, attribute, (&raw const value).cast(), size_of::<i32>() as u32) };
+    }
+    crate::system::set_window_dark(hwnd, dark);
+}
+
 #[cfg(windows)]
 mod imp {
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
