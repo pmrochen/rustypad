@@ -409,6 +409,8 @@ a separate single-instance group.
   (`assets::app_icon_path` for the title bar's icon, in screen pixels; `assets::sized`). That icon stands
   where the menu button is while the menu bar is off, level with the tabs and in the middle between the
   window's edge and the first tab; the menu button (28 px) has 9 px free on its left and right.
+  Centre a part by the layout (`items_center`), not by a distance from the edge: that is a pixel off at 150 %
+  (try on Linux with `GPUI_X11_SCALE_FACTOR=1.5`).
   The minimise, maximise and close buttons are 45 px wide (`workspace::WINDOW_BUTTON_W`, with an option
   added to `vendor/gpui-component`; its own are 34).
   The gap above the tabs is 10 px, 3 px in the compact tab strip. While the menu bar is off, the one under

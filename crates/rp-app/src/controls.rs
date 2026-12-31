@@ -145,12 +145,13 @@ pub fn switch_track(p: &Palette, on: bool, enabled: bool) -> Div {
         (true, false) => p.text_secondary,
         (true, true) => p.accent,
     };
-    let knob = div().absolute().top(px(3.)).size(px(12.)).rounded_full();
+    // Put in the middle by the layout, not by a distance from the top, which is a pixel off at 150 %.
+    let knob = |colour| div().absolute().top_0().bottom_0().flex().items_center().child(div().size(px(12.)).rounded_full().bg(colour));
     let track = div().relative().flex_shrink_0().w(px(40.)).h(px(20.)).rounded_full().border_1().border_color(line);
     if on {
-        track.bg(line).child(knob.right(px(3.)).bg(p.accent_text))
+        track.bg(line).child(knob(p.accent_text).right(px(3.)))
     } else {
-        track.when(enabled, |d| d.hover(|look| look.bg(p.hover))).child(knob.left(px(3.)).bg(line))
+        track.when(enabled, |d| d.hover(|look| look.bg(p.hover))).child(knob(line).left(px(3.)))
     }
 }
 
