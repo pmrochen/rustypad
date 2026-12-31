@@ -353,8 +353,10 @@ a separate single-instance group.
   scroll the page. When a press takes the control away, the keyboard must go somewhere: Restore all gives it to the
   first command, and the update card's button and what stands in for it share one key (`Frame::Hidden`). A list's field
   is the focused element for screen readers, its button having no node. The close button is no stop (Escape closes).
-  Checked on Linux (x86_64) in English and Arabic, Light and Dark; the Actions page and the list of pages on Windows 11
-  (x64, posted input) too. Not checked: Narrator and NVDA by ear, a real keyboard on Windows, ARM64.
+  Checked on Linux (x86_64) in English and Arabic, and on Windows 11 (x64, 150 %, posted input and UI Automation, beside
+  main), Light and Dark on both. Not checked: Narrator and NVDA by ear, a real keyboard on Windows, other scalings, ARM64.
+  Gaps, older than this: a screen reader's Expand does nothing on a list scrolled out of sight (`press` clicks where it
+  is drawn), and the box of My own color… is named by its example, "#F7630C".
 - **Indentation** of a document: detected from the file (Detect indentation), else the Tab size /
   Insert spaces settings; the status bar shows it and can change it for one tab
   (`Document::set_indentation`). The editor's own search panel is off (`searchable(false)`): find

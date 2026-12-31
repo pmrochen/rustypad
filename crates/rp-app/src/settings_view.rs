@@ -2336,9 +2336,11 @@ fn render_page(p: &Palette, scroll: &ScrollHandle, in_popup: bool, window: &mut 
         let on = pg == page && query.is_empty();
         let label_t = crate::i18n::t(label);
         let go = {
-            let search = search.clone();
+            let (search, scroll) = (search.clone(), scroll.clone());
             std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
                 open_page(pg, cx);
+                // (the pages share one scroll position: a new one starts at its top)
+                scroll.set_offset(Point::default());
                 search.update(cx, |s, cx| s.set_value("", window, cx));
                 window.refresh();
             })
