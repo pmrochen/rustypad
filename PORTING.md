@@ -536,6 +536,12 @@ ServerRoot, spool, cache, state and log folders), started with `cupsd -c … -s 
 
 ### Yet to be built
 
+- **The expression evaluator on Wayland** (`rp_win::hotkey`, December 2026). A shortcut that works in every app
+  is a key grab on X11. A Wayland compositor lets no app have one, so there the page in Settings and the
+  shortcut are hidden (`hotkey::available`: `WAYLAND_DISPLAY` or `XDG_SESSION_TYPE`). The way there is the XDG
+  portal GlobalShortcuts (ashpd has it; GNOME 48, KDE and Hyprland offer it): the desktop asks the user in a
+  window of its own and may choose other keys, so Settings would have to show the desktop's. The window
+  could not choose its place either. On macOS it is hidden too (`RegisterEventHotKey` would do it).
 - **Autocorrect on Linux**: postponed until after 1.0.0 (the owner's decision, December 2026). Hidden
   until then, as Linux has no system list of corrections (see "Spell checking"). The suggestion, a
   small list of unmistakable typos and the user's own entries, is in CLAUDE.md, "Postponed until

@@ -184,13 +184,21 @@ pub fn window_count(cx: &mut App) -> usize {
     workspaces(cx).len() + state(cx).opening.len()
 }
 
+/// Whether every window is closed, not counting the expression evaluator's: it is no reason to stay.
+pub fn no_windows(cx: &App) -> bool {
+    cx.windows().iter().all(|w| crate::evaluator::owns(w.window_id(), cx))
+}
+
 /// Writes the session and every pending recovery copy now (quit, Windows shutting down).
 pub fn save_session_now(cx: &mut App) {
     for w in workspaces(cx) {
         w.update(cx, |w, cx| w.flush_backups(cx));
     }
-    let session = collect_session(cx);
-    if let Err(e) = session.save(Turn::next()) {
+    // (without a window, as when started at sign-in to wait in the background, the session is the saved one: one
+    // without windows in its place would delete the unsaved text)
+    if window_count(cx) > 0
+        && let Err(e) = collect_session(cx).save(Turn::next())
+    {
         log::error!("saving the session: {e}");
     }
     crate::settings::save_now(cx);
@@ -263,6 +271,9 @@ fn apply_settings_change(before: &rp_core::settings::Settings, cx: &mut App) {
     // (the tray icon's menu keeps the words it was given, so a new language is passed on too)
     if before.run_in_background != after.run_in_background || before.language != after.language {
         crate::background::sync(cx);
+    }
+    if before.evaluator != after.evaluator || before.evaluator_shortcut != after.evaluator_shortcut {
+        crate::evaluator::sync(cx);
     }
     cx.refresh_windows();
 }

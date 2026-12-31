@@ -28,9 +28,10 @@ ksni = { version = "0.4", default-features = false, features = ["zruntime", "blo
 wayland-client = { version = "0.31", features = ["system", "dlopen"] }
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 # HTML on the clipboard, which GPUI does not put there (clipboard.rs): the protocol of clipboard
-# managers on wlroots' and older KDE desktops, and X11 (both in the build through GPUI)
+# managers on wlroots' and older KDE desktops, and X11, also for the shortcut that works in every app
+# (hotkey.rs) and its window (quick_window.rs, with the monitors' places) (both in the build through GPUI)
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
-x11rb = "0.13"
+x11rb = { version = "0.13", features = ["randr", "shape"] }
 # inherited descriptors (an AppImage's mount and its keepalive pipe) made close-on-exec (desktop.rs;
 # already in the build)
 libc = "0.2"

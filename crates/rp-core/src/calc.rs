@@ -89,6 +89,13 @@ pub fn evaluate(text: &str, rules: Rules) -> Result<Outcome, Error> {
     Ok(Outcome { worth_offering: n.calculates && !looks_like_a_code(text) && result != text, text: result })
 }
 
+/// The expression that `text` (the clipboard's) consists of: one line that can be evaluated, without the
+/// spaces and line ends around it.
+pub fn only_line(text: &str, rules: Rules) -> Option<&str> {
+    let line = text.trim();
+    (!line.contains(['\n', '\r']) && evaluate(line, rules).is_ok()).then_some(line)
+}
+
 /// What Enter puts in the place of `line`, which has the cursor at byte `caret`, after its indentation:
 /// the result, when the line starts with `=` and can be evaluated. `None` leaves Enter as it is.
 pub fn resolve_line(line: &str, caret: usize, rules: Rules) -> Option<String> {
@@ -980,6 +987,16 @@ mod tests {
     }
 
     const NOT: &str = "NotAnExpression";
+
+    #[test]
+    fn the_clipboard_is_taken_when_it_is_one_expression() {
+        assert_eq!(only_line(" 2+2\r\n", EXCEL), Some("2+2"));
+        assert_eq!(only_line("=sum(1; 2)", EXCEL), Some("=sum(1; 2)"));
+        assert_eq!(only_line("42", EXCEL), Some("42"));
+        for text in ["", "  \n", "2+2\n3+3", "2+2\r3", "hello", "2+", "1/0"] {
+            assert_eq!(only_line(text, EXCEL), None, "{text:?}");
+        }
+    }
 
     #[test]
     fn arithmetic_in_excels_order() {

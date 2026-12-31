@@ -83,6 +83,8 @@ crates/rp-win    Windows integration with the same API everywhere (stubs where n
                  package (package.rs), which processes of a program show a taskbar window (process.rs),
                  a window's own (system) menu (window_menu.rs), the menus' popup windows (no activation on click, rounded
                  corners, Mica / Mica Alt / Acrylic backdrop),
+                 a shortcut that works in every app (hotkey.rs: RegisterHotKey, on X11 a key grab), a small window
+                 over the other apps (quick_window.rs: its place, no taskbar, who has the keyboard),
                  printing (printers and their papers via winspool, GDI output, the system print dialog;
                  on Linux the pages as a PDF, sent to CUPS through its tools, print/cups.rs), PDF files
                  on both ("PDF files", below: print/pdf.rs, nav.rs, save.rs).
@@ -180,6 +182,7 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/calc.rs         math expressions in the editor: the result of a line that starts with `=` (Enter puts
                       it in place) and that of a selection, shown over the text, and the command
                       `EvaluateExpression` (Alt+=). "Math expressions", below
+  src/evaluator.rs    the expression evaluator: a small window over any app (Ctrl+Alt+=). "Expression evaluator", below
   src/menu_metrics.rs the menus' and the menu bar's sizes in one place: `LARGE` (rustyfiles' sizes) and
                       `COMPACT` (Appearance › Compact menus, `compact_menus`: bar 32 whatever Compact tab strip,
                       toolbar buttons 28 × 26, rows 26 with padding 8 (`row_spacing`, the gap between two rows: 4 large, 2 compact; `pair_gap`, between Undo and Redo side by side: 5 large, 4 compact), separators 6 + 1 + 6, panel padding 6,
@@ -876,6 +879,32 @@ release build and a start-up check (PORTING.md).
     and Dark. Not checked: undo after the command on a line (Linux only), a regional format with a decimal
     point, Narrator and NVDA by ear (the result is a live region, announced again at each key that gives one,
     which may be a lot), ARM64, right-to-left text, East Asian input methods.
+- **Expression evaluator** (December 2026): `evaluator.rs` on `rp_core::calc`, `rp_win::hotkey` and
+  `rp_win::quick_window`. Its page in Settings has a switch (`evaluator`, on by default), the shortcut
+  (`evaluator_shortcut`) and Rules for powers, the editor's own setting shown a second time (`power_rules_card`).
+  - *Its window is not one of rustypad's*: it is no reason for the process to stay or to save a session. Ask
+    `app::no_windows`, never `cx.windows().is_empty()`.
+  - *The shortcut* (`rp_core::keymap::global_keys`) needs Ctrl, Alt or the Windows key, or is an F key. When
+    another app has it, a note under its card says so (`hotkey::Event::Works`). While Settings waits for new
+    keys the system still keeps the present ones from every window, so `evaluator_keys_kept` takes them.
+    A refused shortcut is tried again every 10 s, as the other app may have ended. AltGr counts as Ctrl+Alt
+    on Windows, so AltGr+= opens it too.
+  - *It closes when it loses the keyboard*, asked of the system (`quick_window::has_keyboard`), as GPUI is also told so
+    when a desktop only borrows the keyboard. Enter, Esc and the × give the keyboard back to the app before.
+  - *Text from the clipboard* (`calc::only_line`) is any one line with a result, a plain number too, and is
+    selected, so that typing takes its place. Enter without a result does nothing.
+  - *Screen readers on Windows*: `quick_window::tell_active` says once more that the window is in front, without which UI
+    Automation named the window as focused, not the box. Then Grammarly sees the box as well and puts its button
+    beside its right end, for which there is room (`CLOSE_ROOM`), as it covered the ×.
+  - *Where*: the lower middle of the screen that has the pointer. On Windows a second monitor of another DPI is
+    likely wrong (as the menus' windows). With X11 and a compositor that knows `_GTK_FRAME_EXTENTS` (xfwm4, Mutter,
+    KWin) it has round corners and a shadow of its own, otherwise square ones. Wayland and macOS: hidden (PORTING.md).
+  - *Checked* on Linux (x86_64, X11 in the sandbox, with xfwm4 and openbox) and Windows 11 (build 26300, x64, 150 %,
+    one monitor, Polish layout, real keys and UI Automation, 31 December 2026): all of this, Light and Dark, in the
+    background with unsaved text, a shortcut another app has; Arabic on Linux only. On Windows the window is there
+    20 ms after the key and drawn after 40 to 60 ms (debug build); once its first frame had only the frame and the
+    shadow. Not checked: a second monitor, other scalings, ARM64, other
+    keyboard layouts, Narrator and NVDA, real Linux desktops.
 - **Postponed until after 1.0.0** (the owner's decision, 25 December 2026). Do not start on either
   before 1.0.0 is out, and ask the owner before starting then:
   - **Autocorrect on Linux.** Nothing technical is in the way: noticing a finished word and replacing

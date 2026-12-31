@@ -46,6 +46,12 @@ heavier: no compiler, no terminal, no debugger.
     rounded to 15.
   - *Settings › Editor › Math expressions* has the switch for lines that start with `=` and the rules for
     powers.
+- **Expression evaluator**: press Ctrl+Alt+= in any app, or on the desktop, while rustypad is open or runs
+  in the background, and a small window opens to calculate in. What it knows and its rules are those above.
+  An expression on the clipboard is in its box already. The result shows as you type: Enter copies it and
+  closes the window, Copy only copies it; Esc, the × and a click elsewhere close the window without copying.
+  Settings › Expression evaluator switches it off and changes the shortcut. On Linux it needs an X11
+  session: Wayland does not let apps have such a shortcut.
 - **Markdown preview**: GitHub-flavoured Markdown with highlighted code blocks, tables and task lists;
   GitHub alerts (`[!NOTE]`, `[!INFO]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`) with
   Obsidian-style custom titles (`> [!tip] My title`); footnotes with back links; YAML or TOML front

@@ -295,8 +295,29 @@ pub fn animate(cx: &App) -> bool {
     }
 }
 
-/// Puts the palette, font and zoom into gpui-component's theme (menus, inputs, the editor).
+/// The colour of a pop-up that stands over the window, or on its own. The window's colour is see-through over a
+/// material (Mica); the pop-up takes the colour of a window without one (Windows 11's plain window colour).
+pub fn popup_bg(p: &Palette) -> Hsla {
+    if p.window_bg.a >= 1. { p.window_bg } else { hex(if p.dark { 0x202020 } else { 0xF3F3F3 }) }
+}
+
+/// Puts the palette, font and zoom into gpui-component's theme, and the material behind the window.
 pub fn apply(window: &mut Window, cx: &mut App) {
+    let p = apply_colors(window, cx);
+    window.set_background_appearance(background_appearance(cx));
+    // The material's light/dark variant follows the app's theme, not Windows' setting. GPUI sets it
+    // from Windows' setting when the window opens and when that setting changes, the second time
+    // after the appearance observers have run, so it is set here once now and once more on the next
+    // frame (after GPUI's own).
+    if let Some(hwnd) = native_hwnd(window) {
+        let dark = p.dark;
+        rp_win::system::set_window_dark(hwnd, dark);
+        window.on_next_frame(move |_, _| rp_win::system::set_window_dark(hwnd, dark));
+    }
+}
+
+/// Puts the palette, font and zoom into gpui-component's theme (menus, inputs, the editor).
+pub fn apply_colors(window: &mut Window, cx: &mut App) -> Palette {
     let p = Palette::for_window(window, cx);
     let s = crate::settings::get(cx).clone();
     let mode = if p.dark { ThemeMode::Dark } else { ThemeMode::Light };
@@ -360,16 +381,7 @@ pub fn apply(window: &mut Window, cx: &mut App) {
             t.highlight_theme = std::sync::Arc::new(highlight);
         }
     });
-    window.set_background_appearance(background_appearance(cx));
-    // The material's light/dark variant follows the app's theme, not Windows' setting. GPUI sets it
-    // from Windows' setting when the window opens and when that setting changes, the second time
-    // after the appearance observers have run, so it is set here once now and once more on the next
-    // frame (after GPUI's own).
-    if let Some(hwnd) = native_hwnd(window) {
-        let dark = p.dark;
-        rp_win::system::set_window_dark(hwnd, dark);
-        window.on_next_frame(move |_, _| rp_win::system::set_window_dark(hwnd, dark));
-    }
+    p
 }
 
 /// The window's Win32 handle (Windows only).

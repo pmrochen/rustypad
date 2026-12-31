@@ -15,6 +15,7 @@ pub mod cli_export;
 pub mod ctx_menu;
 pub mod document;
 pub mod editor_view;
+pub mod evaluator;
 pub mod export;
 pub mod find_bar;
 pub mod i18n;
@@ -145,9 +146,11 @@ pub fn main() {
         // Linux: the applications menu entry, written by the app itself (no setup there)
         rp_win::desktop::init(desktop_info());
         background::init(cx);
+        evaluator::init(cx);
         installer::spawn_checks(cx);
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
+        cx.on_window_closed(|cx, id| {
+            // (the expression evaluator comes and goes without a word to the session)
+            if !evaluator::closed(id, cx) && app::no_windows(cx) {
                 app::last_window_closed(cx);
             }
         })
@@ -634,7 +637,7 @@ pub fn quit_all(cx: &mut App) {
             }
         });
     }
-    if cx.windows().is_empty() {
+    if app::no_windows(cx) {
         if opening {
             app::save_session_now(cx);
         }
