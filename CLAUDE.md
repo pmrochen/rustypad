@@ -344,6 +344,11 @@ a separate single-instance group.
   After a change of shortcuts the whole keymap is made again (`actions::bind_keys`): gpui-kit's
   bindings as they were at start-up, then `rp_core::keymap::bindings`. So whatever binds keys of its
   own must do it before the first `bind_keys`, or its keys go with the next change.
+- **Settings with the keyboard** (December 2026): the list of pages and the Actions page's commands, their ↺ and
+  Restore all are stops for Tab (`settings_view::stop_focus`, `tab_stop`: Enter and Space press them, a frame in the
+  accent colour, scrolled into sight; gpui-kit's own scrolling to the focus knows only its own controls). After the new
+  keys are typed the keyboard is back on the command. Not done: the switches and other buttons take Tab without
+  showing it, and the rows that open something, the − and + of numbers, the cards that open and the accent colours do not take it.
 - **Indentation** of a document: detected from the file (Detect indentation), else the Tab size /
   Insert spaces settings; the status bar shows it and can change it for one tab
   (`Document::set_indentation`). The editor's own search panel is off (`searchable(false)`): find
