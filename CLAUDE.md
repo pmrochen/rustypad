@@ -344,11 +344,19 @@ a separate single-instance group.
   After a change of shortcuts the whole keymap is made again (`actions::bind_keys`): gpui-kit's
   bindings as they were at start-up, then `rp_core::keymap::bindings`. So whatever binds keys of its
   own must do it before the first `bind_keys`, or its keys go with the next change.
-- **Settings with the keyboard** (December 2026): the list of pages and the Actions page's commands, their ↺ and
-  Restore all are stops for Tab (`settings_view::stop_focus`, `tab_stop`: Enter and Space press them, a frame in the
-  accent colour, scrolled into sight; gpui-kit's own scrolling to the focus knows only its own controls). After the new
-  keys are typed the keyboard is back on the command. Not done: the switches and other buttons take Tab without
-  showing it, and the rows that open something, the − and + of numbers, the cards that open and the accent colours do not take it.
+- **Settings with the keyboard** (December 2026): every control is a stop for Tab that Enter and Space press, with a
+  frame in the accent colour, and scrolled into sight (gpui-kit's own scrolling to the focus does not know the page).
+  A new control drawn here goes through `settings_view::stop`, which makes its keyboard handle itself, or, where a
+  `Window` is at hand, `stop_focus` and `tab_stop` (the list of pages, the Actions page); the cards' builders
+  (`switch`, `button`, `number`, `link_row`, `expander`, `select_field`) do it already. `Frame::Around` is for what
+  has the accent colour itself (a switch that is on). A number is one stop: the arrows, + and - change it. Page Up and Page Down
+  scroll the page. When a press takes the control away, the keyboard must go somewhere: Restore all gives it to the
+  first command, and the update card's button and what stands in for it share one key (`Frame::Hidden`). A list's field
+  is the focused element for screen readers, its button having no node. The close button is no stop (Escape closes).
+  Checked on Linux (x86_64) in English and Arabic, and on Windows 11 (x64, 150 %, posted input and UI Automation, beside
+  main), Light and Dark on both. Not checked: Narrator and NVDA by ear, a real keyboard on Windows, other scalings, ARM64.
+  Gaps, older than this: a screen reader's Expand does nothing on a list scrolled out of sight (`press` clicks where it
+  is drawn), and the box of My own color… is named by its example, "#F7630C".
 - **Indentation** of a document: detected from the file (Detect indentation), else the Tab size /
   Insert spaces settings; the status bar shows it and can change it for one tab
   (`Document::set_indentation`). The editor's own search panel is off (`searchable(false)`): find
