@@ -325,6 +325,8 @@ impl Evaluator {
             .overflow_hidden()
             .whitespace_nowrap()
             .text_ellipsis()
+            // (told apart from what was typed)
+            .text_color(p.accent)
             .when(failed, |d| d.text_base().text_color(p.danger))
             .child(words);
         let copy = matches!(self.outcome, Some(Ok(_))).then(|| {
