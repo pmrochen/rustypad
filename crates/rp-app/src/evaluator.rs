@@ -249,8 +249,9 @@ impl Evaluator {
         }
     }
 
-    /// The Copy button.
-    fn copy_and_stay(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    /// The Copy button. The keyboard goes back to the box, for the next expression, or Enter to close.
+    fn copy_and_stay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.input.read(cx).focus_handle(cx).focus(window, cx);
         if self.copy(cx) {
             self.copied = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(COPIED).await;

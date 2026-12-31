@@ -38,6 +38,10 @@ pub enum Event {
     Works(bool),
 }
 
+/// How long until a shortcut that another app has is tried again: that app may have ended.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+const AGAIN: std::time::Duration = std::time::Duration::from_secs(10);
+
 type Listener = Box<dyn Fn(Event) + Send>;
 
 static LISTENER: Mutex<Option<Listener>> = Mutex::new(None);

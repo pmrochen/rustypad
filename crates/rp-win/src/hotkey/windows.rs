@@ -9,10 +9,11 @@ use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, WM_APP, WM_HOTKEY,
+    GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, KillTimer, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer,
+    WM_APP, WM_HOTKEY, WM_TIMER,
 };
 
-use super::{Event, lock, tell, wanted};
+use super::{AGAIN, Event, lock, tell, wanted};
 
 /// Another shortcut is wanted.
 const CHANGED: u32 = WM_APP;
@@ -52,18 +53,31 @@ fn work() {
         let _ = PeekMessageW(&mut message, None, WM_APP, WM_APP, PM_NOREMOVE);
         *lock(&WORKER) = Worker::Running(GetCurrentThreadId());
         let mut registered = false;
-        register(&mut registered);
-        while GetMessageW(&mut message, None, 0, 0).0 > 0 {
+        register(&mut registered, true);
+        // (0: none; a thread's timer sends it a message)
+        let mut timer = 0;
+        loop {
+            let again = !registered && wanted().is_some();
+            if again && timer == 0 {
+                timer = SetTimer(None, 0, AGAIN.as_millis() as u32, None);
+            } else if !again && timer != 0 {
+                let _ = KillTimer(None, std::mem::take(&mut timer));
+            }
+            if GetMessageW(&mut message, None, 0, 0).0 <= 0 {
+                break;
+            }
             match message.message {
                 WM_HOTKEY if registered => tell(Event::Pressed),
-                CHANGED => register(&mut registered),
+                CHANGED => register(&mut registered, true),
+                WM_TIMER if !registered => register(&mut registered, false),
                 _ => {}
             }
         }
     }
 }
 
-fn register(registered: &mut bool) {
+/// `first`: not one more try of the same shortcut, which would fill the log.
+fn register(registered: &mut bool, first: bool) {
     if std::mem::take(registered) {
         let _ = unsafe { UnregisterHotKey(None, ID) };
     }
@@ -72,7 +86,9 @@ fn register(registered: &mut bool) {
         Some((modifiers, key)) => unsafe { RegisterHotKey(None, ID, modifiers | MOD_NOREPEAT, key) }.map_err(|e| e.to_string()),
         None => Err("the keyboard has no such key".into()),
     };
-    if let Err(error) = &result {
+    if let Err(error) = &result
+        && first
+    {
         log::warn!("the shortcut {keys:?} does not work: {error}");
     }
     *registered = result.is_ok();

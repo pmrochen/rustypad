@@ -2,16 +2,17 @@
 //! whichever window has the keyboard. One thread grabs, another waits for the presses on the same
 //! connection.
 
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use rp_core::keymap::GlobalKeys;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{ConnectionExt as _, GrabMode, ModMask};
 use x11rb::rust_connection::RustConnection;
 
-use super::{Event, lock, tell, wanted};
+use super::{AGAIN, Event, lock, tell, wanted};
 
 /// Tells the thread to grab what is wanted now.
 static WORKER: Mutex<Option<Sender<()>>> = Mutex::new(None);
@@ -58,16 +59,36 @@ fn work(woken: &Receiver<()>, wake: Sender<()>) {
         return tell(Event::Works(false));
     }
     let mut grabbed = None;
-    while woken.recv().is_ok() {
+    let mut refused = false;
+    loop {
+        let first = match woken.recv_timeout(if refused { AGAIN } else { Duration::MAX }) {
+            Ok(()) => true,
+            Err(RecvTimeoutError::Timeout) => false,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        let keys = wanted();
+        let place = keys.as_ref().map(|keys| place(&conn, keys));
+        // (a new key table comes with each change of the layout, mostly with the key where it was: letting go of
+        // it then would give another app the chance to take it)
+        if let (Some(have), Some(Ok(place))) = (grabbed, &place)
+            && have == *place
+        {
+            continue;
+        }
         if let Some((key, held)) = grabbed.take() {
             let _ = ungrab(&conn, root, key, held);
         }
-        let Some(keys) = wanted() else { continue };
-        match grab(&conn, root, &keys) {
+        let (Some(keys), Some(place)) = (keys, place) else {
+            refused = false;
+            continue;
+        };
+        match place.and_then(|place| grab(&conn, root, place)) {
             Ok(place) => grabbed = Some(place),
-            Err(error) => log::warn!("the shortcut {keys:?} does not work: {error}"),
+            Err(error) if first => log::warn!("the shortcut {keys:?} does not work: {error}"),
+            Err(_) => {}
         }
-        tell(Event::Works(grabbed.is_some()));
+        refused = grabbed.is_none();
+        tell(Event::Works(!refused));
     }
 }
 
@@ -100,8 +121,8 @@ fn ungrab(conn: &RustConnection, root: u32, key: u8, held: u16) -> anyhow::Resul
     Ok(())
 }
 
-/// Grabs the key: its number and the held keys it was grabbed with. Fails when another app has it.
-fn grab(conn: &RustConnection, root: u32, keys: &GlobalKeys) -> anyhow::Result<(u8, u16)> {
+/// The key's number and the keys held with it.
+fn place(conn: &RustConnection, keys: &GlobalKeys) -> anyhow::Result<(u8, u16)> {
     let (first, last) = (conn.setup().min_keycode, conn.setup().max_keycode);
     let map = conn.get_keyboard_mapping(first, last - first + 1)?.reply()?;
     let sign = keysym(&keys.key).and_then(|wanted| find(&map.keysyms, usize::from(map.keysyms_per_keycode), wanted));
@@ -111,6 +132,11 @@ fn grab(conn: &RustConnection, root: u32, keys: &GlobalKeys) -> anyhow::Result<(
         .into_iter()
         .filter(|(on, _)| *on)
         .fold(0, |held, (_, bit)| held | 1 << bit);
+    Ok((key, held))
+}
+
+/// Grabs the key. Fails when another app has it.
+fn grab(conn: &RustConnection, root: u32, (key, held): (u8, u16)) -> anyhow::Result<(u8, u16)> {
     let asked: Vec<_> = LOCKS
         .into_iter()
         .map(|locks| conn.grab_key(false, root, ModMask::from(held | locks), key, GrabMode::ASYNC, GrabMode::ASYNC))
