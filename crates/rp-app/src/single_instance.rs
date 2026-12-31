@@ -38,19 +38,21 @@ const FREE_WITHIN: Duration = Duration::from_millis(200);
 /// Set by `quitting`: the app's instance stops handling launches and answers `retry`.
 static APP_QUITTING: AtomicBool = AtomicBool::new(false);
 
+/// The name the running copy listens under: one for each user of the computer, and for each settings folder of its own
+/// (`RUSTYPAD_CONFIG_DIR`: tests, copies side by side).
 fn name() -> String {
-    let user = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_else(|_| "user".into());
-    // a separate settings folder (tests, side-by-side copies) is a separate instance
-    let suffix = match std::env::var_os(rp_core::paths::ENV_CONFIG_DIR) {
-        Some(dir) => {
-            use std::hash::{Hash, Hasher};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            dir.to_string_lossy().to_lowercase().hash(&mut h);
-            format!("-{:08x}", h.finish() as u32)
-        }
-        None => String::new(),
-    };
-    format!("rustypad-{user}{suffix}.sock")
+    let variable = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
+    let user = variable("USERNAME").or_else(|| variable("USER")).unwrap_or_else(|| "user".to_owned());
+    let folder = std::env::var_os(rp_core::paths::ENV_CONFIG_DIR).map(|folder| short_hash(&folder.to_string_lossy()));
+    let own = folder.map(|hash| format!("-{hash:08x}")).unwrap_or_default();
+    format!("rustypad-{user}{own}.sock")
+}
+
+/// 32 bits that tell folders apart, however their letters' case is written.
+fn short_hash(folder: &str) -> u32 {
+    use std::hash::BuildHasher as _;
+    // (its keys are always the same: two processes must come to the same name)
+    std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default().hash_one(folder.to_lowercase()) as u32
 }
 
 pub enum Role {

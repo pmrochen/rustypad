@@ -2,9 +2,8 @@
 //! the left with buttons to page through them, the choices on the right (printer, copies,
 //! orientation, pages, colour; "More settings": paper, scale, pages per sheet, margins, two-sided
 //! printing, header and footer, line numbers, the selection only), Windows' own print dialog a
-//! link away (on Windows). It is drawn in the window over the dimmed editor, in rustyfiles' dialog
-//! look (its veil, card, footer and buttons). On Linux the destinations are the CUPS printers and
-//! "Save to PDF" (as Firefox's), which asks for the file with the app's own save prompt.
+//! link away (on Windows). It is drawn in the window over the dimmed editor (`controls::modal`). On Linux
+//! the destinations are the CUPS printers and "Save to PDF" (as Firefox's), which asks for the file with the app's own save prompt.
 //!
 //! A document that has a preview (Markdown, CSV, TSV, JSON) has a switch more, "Print the preview":
 //! the pages then show what the preview shows (`print_preview`, `rp_core::print::rich`) instead of
@@ -29,11 +28,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
 
 use futures::channel::oneshot;
 use gpui_kit::assets::IconName as L;
-use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::{Icon, h_flex, v_flex};
@@ -42,6 +39,7 @@ use gpui_kit::*;
 use rp_core::print::{self as layout, Duplex, Margins, Measure, PageSet, Paper, PrintPrefs, Setup, Source};
 use rp_win::print::{Capabilities, Job, Printer};
 
+use crate::controls::{Act as _, Look as _, around, dialog_card, dialog_size, modal, switch_track, tick_box};
 use crate::ctx_menu::{self, ContextMenu, Item};
 use crate::document::Document;
 use crate::print_pages::{self, Names, Type, measure, page_label};
@@ -51,15 +49,9 @@ use crate::tasks::{self, Progress};
 use crate::theme::{self, Palette};
 use crate::workspace::{OnPress as _, Workspace, a11y_listener, notice};
 
-/// rustyfiles' dialog veil: how much the window under a dialog is dimmed.
-const VEIL: f32 = 0.35;
 const PANEL_W: f32 = 340.;
 /// The export's dialog: as wide as the app's questions.
 const EXPORT_W: f32 = 440.;
-/// Room around the dialog inside the window.
-const OUTER: f32 = 24.;
-/// A live region's announcement when its words change (a screen reader says them).
-const LIVE: gpui_kit::accesskit::Live = gpui_kit::accesskit::Live::Polite;
 /// The page buttons' bar under the preview.
 const NAV_H: f32 = 56.;
 
@@ -687,7 +679,7 @@ impl PrintDialog {
     /// "Print using the system dialog…": Windows' own dialog, set up with these choices; what it
     /// returns is shown here and printed at once.
     fn system_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(owner) = hwnd(window) else { return };
+        let Some(owner) = theme::native_hwnd(window) else { return };
         let job = self.job(None);
         let pages = self.layout.pages.len() as u32;
         cx.spawn_in(window, async move |this, cx| {
@@ -737,34 +729,41 @@ impl PrintDialog {
         });
     }
 
-    /// A list's rows: each value's label, the current one ticked; choosing one runs `set`.
-    fn choices<T: Clone + PartialEq + 'static>(
+    /// A field and its name. A press (or a screen reader's Expand) opens the list of what `offered` gives: each value
+    /// with its label, and whether it can be chosen now. The one of `now` is ticked, and `set` gets the one chosen.
+    fn choice<T: Clone + PartialEq + 'static>(
         &self,
-        options: Vec<(T, String, bool)>,
-        current: &T,
-        set: impl Fn(&mut Self, T, &mut Context<Self>) + 'static,
+        p: &Palette,
+        field: ListField,
+        now: fn(&Self) -> T,
+        offered: impl Fn(&Self) -> Vec<(T, String, bool)> + 'static,
+        set: fn(&mut Self, T, &mut Context<Self>),
         cx: &mut Context<Self>,
-    ) -> Vec<Item> {
-        let me = cx.entity().downgrade();
-        let set = Rc::new(set);
-        options
-            .into_iter()
-            .map(|(v, label, enabled)| {
-                let (me, set, checked) = (me.clone(), set.clone(), &v == current);
-                Item::Action {
-                    label: label.into(),
-                    icon: None,
-                    checked,
-                    enabled,
-                    hint: None,
-                    note: None,
-                    run: Rc::new(move |_, cx| {
-                        let v = v.clone();
-                        let _ = me.update(cx, |this, cx| set(this, v, cx));
-                    }),
-                }
-            })
-            .collect()
+    ) -> Div {
+        let id = field.id;
+        let open = Rc::new(move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            let (me, now) = (cx.entity().downgrade(), now(this));
+            let rows: Vec<_> = offered(this)
+                .into_iter()
+                .map(|(value, label, enabled)| {
+                    let (checked, me) = (value == now, me.clone());
+                    let choose = move |_: &mut Window, cx: &mut App| {
+                        let _ = me.update(cx, |this, cx| set(this, value.clone(), cx));
+                    };
+                    Item::Action { label: label.into(), icon: None, checked, enabled, hint: None, note: None, run: Rc::new(choose) }
+                })
+                .collect();
+            if !rows.is_empty() {
+                this.open_list(id, rows, window, cx);
+            }
+        });
+        let expand = open.clone();
+        let el = field
+            .draw(p)
+            .on_a11y_action(AccessibleAction::Expand, a11y_listener(cx, move |this, window, cx| expand(this, window, cx)))
+            .on_press(cx, move |this, window, cx| open(this, window, cx))
+            .child(anchor(&self.anchors, id));
+        v_flex().child(label(p, field.name)).child(el)
     }
 
     fn page_set_label(set: PageSet) -> &'static str {
@@ -808,31 +807,12 @@ impl PrintDialog {
     }
 }
 
-/// The window's Win32 handle (Windows' own dialog needs an owner).
-fn hwnd(window: &Window) -> Option<isize> {
-    #[cfg(windows)]
-    {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        if let Ok(handle) = HasWindowHandle::window_handle(window)
-            && let RawWindowHandle::Win32(w) = handle.as_raw()
-        {
-            return Some(w.hwnd.get());
-        }
-        None
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = window;
-        None
-    }
-}
-
 fn fmt_mm(v: f32) -> String {
     let s = format!("{v:.1}");
     s.strip_suffix(".0").map(str::to_string).unwrap_or(s)
 }
 
-// ---------------------------------------------------------------- controls (rustyfiles' look)
+// ---------------------------------------------------------------- controls
 
 /// Remembers where an element is (a list drops from under its field).
 fn anchor(anchors: &Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>, id: &'static str) -> impl IntoElement {
@@ -841,177 +821,129 @@ fn anchor(anchors: &Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>, id: &'st
 }
 
 fn label(p: &Palette, text: &str) -> Div {
-    div().text_sm().text_color(p.text).mb(px(6.)).child(text.to_string())
+    div().text_color(p.text).text_sm().mb(px(6.)).child(text.to_string())
 }
 
-/// A field that opens a list: its value and a chevron, as the settings' fields.
-fn select_field(p: &Palette, id: &'static str, icon: Option<L>, value: String, enabled: bool) -> Stateful<Div> {
-    h_flex()
-        .id(id)
-        .relative()
-        .w_full()
-        .h(px(32.))
-        .px_3()
-        .gap_2()
-        .items_center()
-        .rounded(theme::RADIUS_SM)
-        .bg(p.hover)
-        .border_1()
-        .border_color(p.border)
-        .text_sm()
-        .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(p.pressed)))
-        .when(!enabled, |d| d.text_color(p.text_tertiary))
-        .children(icon.map(|i| Icon::new(i).size(px(16.)).text_color(p.text_secondary)))
-        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(value))
-        .child(Icon::new(L::ChevronDown).size(px(14.)).text_color(p.text_secondary))
-}
-
-/// A field's list for screen readers: a combo box named by its label, with the value shown, whose
-/// Expand (or a press) runs `open`.
-fn combo(
-    field: Stateful<Div>,
-    name: &str,
-    value: &str,
-    enabled: bool,
-    cx: &mut Context<PrintDialog>,
-    open: impl Fn(&mut PrintDialog, &mut Window, &mut Context<PrintDialog>) + 'static,
-) -> Stateful<Div> {
-    let open = Rc::new(open);
-    let expand = open.clone();
-    field
-        .role(Role::ComboBox)
-        .aria_label(name.to_string())
-        .aria_value(value.to_string())
-        .aria_expanded(false)
-        .when(!enabled, |d| d.a11y_synthetic_children(|b| b.parent_node().set_disabled()))
-        .on_a11y_action(AccessibleAction::Expand, a11y_listener(cx, move |this, window, cx| expand(this, window, cx)))
-        .on_press(cx, move |this, window, cx| open(this, window, cx))
-}
-
-/// A number with − and + buttons, for screen readers a spin button (the buttons are not nodes:
-/// Increment and Decrement do their work, and the value can be set).
-fn spin(
+/// A field that opens a list, under its name.
+struct ListField {
     id: &'static str,
-    name: &str,
-    (value, min, max, step): (u16, u16, u16, u16),
-    text: String,
-    cx: &mut Context<PrintDialog>,
-    set: impl Fn(&mut PrintDialog, u16, &mut Context<PrintDialog>) + 'static,
-) -> Stateful<Div> {
-    let set = Rc::new(set);
-    let (up, to) = (set.clone(), set.clone());
-    let me = cx.entity().downgrade();
-    div()
-        .id(id)
-        .role(Role::SpinButton)
-        .aria_label(name.to_string())
-        .aria_numeric_value(f64::from(value))
-        .aria_min_numeric_value(f64::from(min))
-        .aria_max_numeric_value(f64::from(max))
-        .aria_numeric_value_step(f64::from(step))
-        .aria_value(text.clone())
-        .on_a11y_action(
-            AccessibleAction::Decrement,
-            a11y_listener(cx, move |this, _, cx| set(this, value.saturating_sub(step).max(min), cx)),
-        )
-        .on_a11y_action(AccessibleAction::Increment, a11y_listener(cx, move |this, _, cx| up(this, (value + step).min(max), cx)))
-        .on_a11y_action(AccessibleAction::SetValue, move |data, _, cx| {
-            if let Some(v) = crate::workspace::a11y_number(data, f64::from(min), f64::from(max)) {
-                let _ = me.update(cx, |this, cx| to(this, v as u16, cx));
-            }
-        })
-        .text_center()
-        .child(text)
+    /// Before the value.
+    icon: Option<L>,
+    name: &'static str,
+    /// The value chosen, as it is shown.
+    shown: String,
+    /// It has values to choose from; otherwise it is gray.
+    enabled: bool,
 }
 
-fn small_button(p: &Palette, id: impl Into<ElementId>, icon: L, enabled: bool) -> Stateful<Div> {
-    div()
-        .id(id)
-        .size(px(32.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(theme::RADIUS_SM)
-        .bg(p.hover)
-        .border_1()
-        .border_color(p.border)
-        .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(p.pressed)))
-        .when(!enabled, |d| d.opacity(0.4))
-        .child(Icon::new(icon).size(px(14.)))
+impl ListField {
+    fn new(id: &'static str, name: &'static str, shown: impl Into<String>) -> Self {
+        Self { id, icon: None, name, shown: shown.into(), enabled: true }
+    }
+
+    /// The field as it is drawn, for screen readers a combo box.
+    fn draw(&self, p: &Palette) -> Stateful<Div> {
+        let sign = |icon: L, side: f32| Icon::new(icon).text_color(p.text_secondary).size(px(side));
+        let el = h_flex()
+            .id(self.id)
+            .role(Role::ComboBox)
+            .aria_label(self.name)
+            .aria_value(self.shown.clone())
+            .aria_expanded(false)
+            .grayed(!self.enabled)
+            .framed(p)
+            .relative()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .h(px(32.))
+            .w_full()
+            .text_sm()
+            .children(self.icon.map(|icon| sign(icon, 16.)))
+            .child(div().flex_1().one_line().child(self.shown.clone()))
+            .child(sign(L::ChevronDown, 14.));
+        if self.enabled { el.cursor_pointer().hover(|look| look.bg(p.pressed)) } else { el.text_color(p.text_tertiary) }
+    }
+}
+
+/// A number between a − and a + button. For screen readers it is one spin button, and the two signs are nothing.
+struct Spin {
+    id: &'static str,
+    name: &'static str,
+    value: u16,
+    range: (u16, u16),
+    step: u16,
+    /// What follows the number.
+    unit: &'static str,
+    width: f32,
+    /// The number means nothing now: it is gray, until it is changed.
+    unused: bool,
+}
+
+impl Spin {
+    fn draw(self, p: &Palette, cx: &mut Context<PrintDialog>, set: fn(&mut PrintDialog, u16, &mut Context<PrintDialog>)) -> Div {
+        let (value, range) = (u32::from(self.value), (u32::from(self.range.0), u32::from(self.range.1)));
+        let (down, up) = around(value, range, u32::from(self.step));
+        let me = cx.entity().downgrade();
+        let to = move |v: u32, _: &mut Window, cx: &mut App| {
+            let _ = me.update(cx, |this, cx| set(this, v as u16, cx));
+        };
+        let sign = |slot: usize, icon: L, v: u32| {
+            let el = div().id((self.id, slot)).centred().framed(p).size(px(32.)).child(Icon::new(icon).size(px(14.)));
+            if v == value {
+                return el.opacity(0.4);
+            }
+            let to = to.clone();
+            el.cursor_pointer().hover(|look| look.bg(p.pressed)).on_click(move |_, window, cx| to(v, window, cx))
+        };
+        let words = format!("{value}{}", self.unit);
+        let number = div()
+            .id(self.id)
+            .aria_label(self.name)
+            .spins(value, range, u32::from(self.step), words.clone(), to.clone())
+            .min_w(px(self.width))
+            .text_center()
+            .when(self.unused, |d| d.text_color(p.text_tertiary))
+            .child(words);
+        h_flex().items_center().gap_2().text_sm().child(sign(1, L::Minus, down)).child(number).child(sign(2, L::Plus, up))
+    }
 }
 
 /// A check box; one that means nothing now is dimmed and keeps its state.
 fn check_box(p: &Palette, id: &'static str, on: bool, enabled: bool, text: &str) -> Stateful<Div> {
-    h_flex()
-        .id(id)
-        .role(Role::CheckBox)
-        .aria_label(text.to_string())
-        .aria_toggled(if on { Toggled::True } else { Toggled::False })
-        .gap_2()
-        .py(px(5.))
-        .items_center()
-        .when(enabled, |d| d.cursor_pointer())
-        .when(!enabled, |d| d.opacity(0.4).a11y_synthetic_children(|b| b.parent_node().set_disabled()))
-        .text_sm()
-        .child(
-            div().size(px(16.)).flex_shrink_0().rounded(px(4.)).border_1().border_color(if on { p.accent } else { p.text_secondary }).when(
-                on,
-                |d| {
-                    d.bg(p.accent).flex().items_center().justify_center().child(Icon::new(L::Check).size(px(12.)).text_color(p.accent_text))
-                },
-            ),
-        )
-        .child(text.to_string())
+    let el = h_flex().id(id).role(Role::CheckBox).aria_label(text.to_string()).switched(on).grayed(!enabled);
+    let el = if enabled { el.cursor_pointer() } else { el.opacity(0.4) };
+    el.items_center().gap_2().py(px(5.)).text_sm().child(tick_box(p, on, p.text_secondary)).child(text.to_string())
 }
 
-fn radio(p: &Palette, id: &'static str, on: bool) -> Stateful<Div> {
-    div()
-        .id(id)
-        .size(px(18.))
-        .flex_shrink_0()
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .border_1()
-        .when(on, |d| d.bg(p.accent).border_color(p.accent).child(div().size(px(8.)).rounded_full().bg(p.accent_text)))
-        .when(!on, |d| d.border_color(p.text_secondary).hover(|s| s.bg(p.hover)))
+/// One of the choices that shut each other out, a ring that is filled for the chosen one.
+fn radio(p: &Palette, id: &'static str, on: bool, text: &str) -> Stateful<Div> {
+    let ring = div().id("ring").centred().flex_shrink_0().size(px(18.)).rounded_full().border_1();
+    let ring = if on {
+        ring.border_color(p.accent).bg(p.accent).child(div().size(px(8.)).rounded_full().bg(p.accent_text))
+    } else {
+        ring.border_color(p.text_secondary).hover(|look| look.bg(p.hover))
+    };
+    let el = h_flex().id(id).role(Role::RadioButton).aria_label(text.to_string()).switched(on);
+    el.items_center().gap_2().text_sm().cursor_pointer().child(ring).child(text.to_string())
 }
 
-/// A dialog's button (rustyfiles' look), the main one in the accent colour.
-fn button(p: &Palette, id: &'static str, text: &str, primary: bool, enabled: bool) -> Stateful<Div> {
-    div()
-        .id(id)
-        .role(Role::Button)
-        .aria_label(text.to_string())
-        .when(!enabled, |d| d.a11y_synthetic_children(|b| b.parent_node().set_disabled()))
-        .min_w(px(96.))
-        .h(px(32.))
-        .px_4()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(theme::RADIUS_SM)
-        .text_sm()
-        .when(primary, |d| d.bg(p.accent).text_color(p.accent_text))
-        .when(!primary, |d| d.bg(p.hover).border_1().border_color(p.border))
-        .when(enabled, |d| d.cursor_pointer().hover(|s| s.opacity(0.9)).active(|s| s.opacity(0.8)))
-        .when(!enabled, |d| d.opacity(0.5))
-        .child(text.to_string())
+/// A button at the dialog's foot, `main` the one in the accent colour.
+fn button(p: &Palette, id: &'static str, text: &str, main: bool, enabled: bool) -> Stateful<Div> {
+    let el = div().id(id).role(Role::Button).aria_label(text.to_string()).grayed(!enabled).centred();
+    let el = if main { el.rounded(theme::RADIUS_SM).bg(p.accent).text_color(p.accent_text) } else { el.framed(p) };
+    let el = el.h(px(32.)).min_w(px(96.)).px_4().text_sm().child(text.to_string());
+    if !enabled {
+        return el.opacity(0.5);
+    }
+    el.cursor_pointer().hover(|look| look.opacity(0.9)).active(|look| look.opacity(0.8))
 }
 
-/// A text box in the fields' frame.
+/// A text box in a field's frame, red while what is in it is `bad`.
 fn boxed(p: &Palette, input: &Entity<InputState>, name: SharedString, bad: bool) -> Div {
-    h_flex()
-        .h(px(32.))
-        .px_2()
-        .items_center()
-        .rounded(theme::RADIUS_SM)
-        .bg(p.content_bg)
-        .border_1()
-        .border_color(if bad { p.danger } else { p.border })
-        .child(Input::new(input).aria_label(name).appearance(false).text_sm())
+    let input = Input::new(input).appearance(false).aria_label(name).text_sm();
+    let el = h_flex().framed(p).bg(p.content_bg).items_center().px_2().h(px(32.)).child(input);
+    if bad { el.border_color(p.danger) } else { el }
 }
 
 impl Focusable for PrintDialog {
@@ -1023,71 +955,18 @@ impl Focusable for PrintDialog {
 impl Render for PrintDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window, cx);
-        let viewport = window.viewport_size();
-        let (vw, vh) = (f32::from(viewport.width), f32::from(viewport.height));
-        let w = (vw - 2. * OUTER).clamp(320., 1240.);
-        let h = (vh - 2. * OUTER).max(300.);
-        let animate = theme::animate(cx);
+        let size = dialog_size(window);
         let export = self.export;
-        let card = v_flex()
-            .id("print-card")
-            .map(|d| if export { d.w(px(EXPORT_W)).max_w(relative(0.92)).max_h(px(h)) } else { d.w(px(w)).h(px(h)) })
-            .rounded(theme::RADIUS)
-            .bg(p.card_bg)
-            .border_1()
-            .border_color(p.border)
-            .shadow_lg()
-            .overflow_hidden()
-            .text_color(p.text)
-            .occlude()
-            .map(|d| {
-                if export {
-                    return d.child(self.render_export(&p, cx));
-                }
-                d.child(crate::i18n::row().flex_1().min_h_0().child(self.render_preview(&p, cx)).child(self.render_options(&p, window, cx)))
-            });
-        div()
-            .id("print-layer")
-            .role(Role::Dialog)
-            .aria_label(if export { t!("Export as PDF") } else { t!("Print") })
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(hsla(0., 0., 0., VEIL))
-            .occlude()
-            // Tab stays in the dialog: without the trap it went on to the editor under it, where the next
-            // one typed into the document and Escape no longer closed the dialog
-            .focus_trap("print-layer", &self.focus)
-            .key_context("PrintDialog")
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                let in_box = window.focused(cx).is_some_and(|f| f != this.focus);
-                match ev.keystroke.key.as_str() {
-                    "escape" => {
-                        cx.stop_propagation();
-                        close(&this.ws, window, cx);
-                    }
-                    "enter" if !ev.is_held => {
-                        cx.stop_propagation();
-                        if this.export { this.confirm(window, cx) } else { this.print(None, window, cx) }
-                    }
-                    "pageup" | "left" if !in_box => this.step_sheet(this.sheet_ix as isize - 1, cx),
-                    "pagedown" | "right" if !in_box => this.step_sheet(this.sheet_ix as isize + 1, cx),
-                    "home" if !in_box => this.step_sheet(0, cx),
-                    "end" if !in_box => this.step_sheet(isize::MAX, cx),
-                    _ => {}
-                }
-            }))
-            .child(if animate {
-                card.with_animation("print-in", Animation::new(Duration::from_millis(160)).with_easing(ease_out_quint()), |el, t| {
-                    el.opacity(t).mt(px(10. * (1. - t)))
-                })
-                .into_any_element()
-            } else {
-                card.into_any_element()
-            })
+        let card = dialog_card("print-card", &p, p.card_bg).flex().flex_col();
+        let card = if export {
+            card.w(px(EXPORT_W)).max_w(relative(0.92)).max_h(size.height).child(self.render_export(&p, cx))
+        } else {
+            let (pages, options) = (self.render_preview(&p, cx), self.render_options(&p, window, cx));
+            card.w(size.width).h(size.height).child(crate::i18n::row().flex_1().min_h_0().child(pages).child(options))
+        };
+        let keys = cx.listener(Self::on_key);
+        let name = if export { t!("Export as PDF") } else { t!("Print") };
+        modal("print-layer", name, "PrintDialog", &self.focus, card, keys, cx)
     }
 }
 
@@ -1097,6 +976,24 @@ fn ink(c: layout::Color) -> Rgba {
 }
 
 impl PrintDialog {
+    /// Enter prints, or exports, and Escape closes. The keys of a list go through the pages shown, unless a text box
+    /// has the keyboard.
+    fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let in_box = window.focused(cx).is_some_and(|focused| focused != self.focus);
+        let here = self.sheet_ix as isize;
+        match ev.keystroke.key.as_str() {
+            "enter" if !ev.is_held && self.export => self.confirm(window, cx),
+            "enter" if !ev.is_held => self.print(None, window, cx),
+            "escape" => close(&self.ws, window, cx),
+            "left" | "pageup" if !in_box => return self.step_sheet(here - 1, cx),
+            "right" | "pagedown" if !in_box => return self.step_sheet(here + 1, cx),
+            "home" if !in_box => return self.step_sheet(0, cx),
+            "end" if !in_box => return self.step_sheet(isize::MAX, cx),
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
     /// One thing on the sheet, `scale` pixels to a millimetre. `None` for what is not seen (a link's area).
     fn draw(&mut self, item: layout::Item, scale: f32) -> Option<AnyElement> {
         let color = self.prefs.color;
@@ -1174,57 +1071,40 @@ impl PrintDialog {
         let ix = self.sheet_ix;
         let page_text: SharedString =
             crate::i18n::tf("{page} of {count}", &[("page", &(ix + 1).min(count).to_string()), ("count", &count.to_string())]).into();
-        let nav_btn = |id: &'static str, icon: L, name: &str, enabled: bool, to: isize, cx: &mut Context<Self>| {
-            div()
-                .id(id)
-                .role(Role::Button)
-                .aria_label(name.to_string())
-                .when(!enabled, |d| d.a11y_synthetic_children(|b| b.parent_node().set_disabled()))
-                .h_full()
-                .w(px(40.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(p.hover)))
-                .when(!enabled, |d| d.text_color(p.text_tertiary))
-                .child(Icon::new(icon).size(px(16.)))
-                .on_press(cx, move |this, _, cx| {
-                    if enabled {
-                        this.step_sheet(to, cx)
-                    }
-                })
+        let turn = |id: &'static str, icon: L, name: &'static str, enabled: bool, to: isize, cx: &mut Context<Self>| {
+            let el = div().id(id).role(Role::Button).aria_label(name).grayed(!enabled).centred();
+            let el = el.w(px(40.)).h_full().child(Icon::new(icon).size(px(16.)));
+            if enabled {
+                el.cursor_pointer().hover(|look| look.bg(p.hover)).on_press(cx, move |this, _, cx| this.step_sheet(to, cx))
+            } else {
+                el.text_color(p.text_tertiary)
+            }
         };
         let nav = h_flex()
-            .h(px(36.))
-            .rounded(theme::RADIUS_SM)
+            .framed(p)
             .bg(p.card_bg)
-            .border_1()
-            .border_color(p.border)
             .shadow_sm()
             .overflow_hidden()
+            .h(px(36.))
             .text_sm()
-            .child(nav_btn("pv-first", L::ChevronsLeft, t!("First page"), ix > 0, 0, cx))
-            .child(nav_btn("pv-prev", L::ChevronLeft, t!("Previous page"), ix > 0, ix as isize - 1, cx))
+            .child(turn("pv-first", L::ChevronsLeft, t!("First page"), ix > 0, 0, cx))
+            .child(turn("pv-prev", L::ChevronLeft, t!("Previous page"), ix > 0, ix as isize - 1, cx))
             .child(
+                // (heard when it changes: paging with the keys or the buttons)
                 div()
                     .id("pv-page")
-                    // (heard when it changes: paging with the keys or the buttons)
-                    .role(Role::Label)
-                    .aria_value(page_text.clone())
-                    .a11y_synthetic_children(|b| b.parent_node().set_live(LIVE))
+                    .announced(page_text.clone())
+                    .centred()
                     .h_full()
                     .min_w(px(96.))
                     .px_3()
-                    .flex()
-                    .items_center()
-                    .justify_center()
+                    .border_color(p.border)
                     .border_l_1()
                     .border_r_1()
-                    .border_color(p.border)
                     .child(page_text),
             )
-            .child(nav_btn("pv-next", L::ChevronRight, t!("Next page"), ix + 1 < count, ix as isize + 1, cx))
-            .child(nav_btn("pv-last", L::ChevronsRight, t!("Last page"), ix + 1 < count, isize::MAX, cx));
+            .child(turn("pv-next", L::ChevronRight, t!("Next page"), ix + 1 < count, ix as isize + 1, cx))
+            .child(turn("pv-last", L::ChevronsRight, t!("Last page"), ix + 1 < count, isize::MAX, cx));
         let bounds = self.preview.clone();
         // the preview's grey desk: a shade darker than the card, as Firefox's
         let desk = if p.dark { hsla(0., 0., 0.12, 1.) } else { hsla(0., 0., 0.86, 1.) };
@@ -1264,15 +1144,7 @@ impl PrintDialog {
                 div().flex_1().min_h_0().flex().items_center().justify_center().pt_4().child(match error {
                     _ if busy => {
                         let text = t!("Preparing the pages…");
-                        div()
-                            .id("pv-busy")
-                            .role(Role::Label)
-                            .aria_value(text)
-                            .a11y_synthetic_children(|b| b.parent_node().set_live(LIVE))
-                            .text_sm()
-                            .text_color(p.text_secondary)
-                            .child(text)
-                            .into_any_element()
+                        div().id("pv-busy").announced(text).text_sm().text_color(p.text_secondary).child(text).into_any_element()
                     }
                     Some(bad) => div()
                         .max_w(px(360.))
@@ -1321,38 +1193,29 @@ impl PrintDialog {
         let mut body = v_flex().gap_4().px_5().pb_5();
 
         // Destination
-        let loading = self.printers.is_none();
-        let printer_label = if loading {
-            t!("Looking for printers…").to_string()
-        } else if self.prefs.printer.is_empty() {
-            t!("No printers").to_string()
-        } else {
-            Self::printer_name(&self.prefs.printer)
+        let printers = self.printers.as_deref();
+        let field = ListField {
+            icon: Some(L::Printer),
+            enabled: printers.is_some_and(|all| !all.is_empty()),
+            ..ListField::new(
+                "pr-printer",
+                t!("Destination"),
+                match (printers, self.prefs.printer.as_str()) {
+                    (None, _) => t!("Looking for printers…").to_string(),
+                    (_, "") => t!("No printers").to_string(),
+                    (_, chosen) => Self::printer_name(chosen),
+                },
+            )
         };
-        let has_printers = self.printers.as_ref().is_some_and(|l| !l.is_empty());
-        let field = select_field(p, "pr-printer", Some(L::Printer), printer_label.clone(), has_printers);
-        body = body.child(
-            v_flex().child(label(p, t!("Destination"))).child(
-                combo(field, t!("Destination"), &printer_label, has_printers, cx, move |this, window, cx| {
-                    let list = this.printers.clone().unwrap_or_default();
-                    if list.is_empty() {
-                        return;
-                    }
-                    let opts = list
-                        .into_iter()
-                        .map(|pr| {
-                            let shown = Self::printer_name(&pr.name);
-                            let label = if pr.default { crate::i18n::tf("{name} (default)", &[("name", &shown)]) } else { shown };
-                            (pr.name, label, true)
-                        })
-                        .collect();
-                    let cur = this.prefs.printer.clone();
-                    let items = this.choices(opts, &cur, |this, v, cx| this.set_printer(v, cx), cx);
-                    this.open_list("printer", items, window, cx);
-                })
-                .child(anchor(&self.anchors, "printer")),
-            ),
-        );
+        let offered = |this: &Self| {
+            let named = |printer: &rp_win::print::Printer| {
+                let name = Self::printer_name(&printer.name);
+                if printer.default { crate::i18n::tf("{name} (default)", &[("name", &name)]) } else { name }
+            };
+            this.printers.iter().flatten().map(|printer| (printer.name.clone(), named(printer), true)).collect()
+        };
+        body =
+            body.child(self.choice(p, field, |this| this.prefs.printer.clone(), offered, |this, name, cx| this.set_printer(name, cx), cx));
 
         // Print the preview: only for a document that has one, off and grayed out when it cannot be shown
         if self.content.is_some() {
@@ -1360,130 +1223,83 @@ impl PrintDialog {
             let problem = self.built.as_ref().and_then(|b| b.as_ref().err()).cloned();
             let (enabled, name) = (problem.is_none(), t!("Print the preview"));
             let about = problem.unwrap_or_else(|| t!("Print what the preview shows instead of the text.").to_string());
-            body = body.child(
-                h_flex()
-                    .id("pr-preview")
-                    .role(Role::Switch)
-                    .aria_label(name)
-                    .aria_description(about.clone())
-                    .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                    .when(!enabled, |d| d.a11y_synthetic_children(|b| b.parent_node().set_disabled()))
-                    .gap_3()
-                    .items_center()
-                    .when(enabled, |d| d.cursor_pointer())
-                    .child(
-                        v_flex().flex_1().min_w_0().text_sm().child(name).child(div().text_xs().text_color(p.text_secondary).child(about)),
-                    )
-                    .child(crate::settings_view::switch_track(p, on).when(!enabled, |d| d.opacity(0.4)))
-                    .on_press(cx, move |this, _, cx| {
-                        if enabled {
-                            this.set_print_preview(!on, cx)
-                        }
-                    }),
-            );
+            let words = v_flex().min_w_0().flex_1().text_sm().child(name).child(div().quiet(p).child(about.clone()));
+            let track = switch_track(p, on, true);
+            let row = h_flex()
+                .id("pr-preview")
+                .role(Role::Switch)
+                .aria_label(name)
+                .aria_description(about)
+                .switched(on)
+                .grayed(!enabled)
+                .items_center()
+                .gap_3()
+                .child(words)
+                .child(if enabled { track } else { track.opacity(0.4) })
+                .on_press(cx, move |this, _, cx| {
+                    if enabled {
+                        this.set_print_preview(!on, cx)
+                    }
+                });
+            body = body.child(if enabled { row.cursor_pointer() } else { row });
         }
 
         // Copies
-        let copies = self.copies;
-        let max_copies = self.max_copies();
-        body = body.child(
-            v_flex().child(label(p, t!("Copies"))).child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(small_button(p, "pr-copies-minus", L::Minus, copies > 1).on_click(cx.listener(|this, _, _, cx| {
-                        this.copies = this.copies.saturating_sub(1).max(1);
-                        cx.notify();
-                    })))
-                    .child(
-                        spin("pr-copies", t!("Copies"), (copies, 1, max_copies, 1), copies.to_string(), cx, |this, v, cx| {
-                            this.copies = v;
-                            cx.notify();
-                        })
-                        .min_w(px(48.))
-                        .text_sm(),
-                    )
-                    .child(small_button(p, "pr-copies-plus", L::Plus, copies < max_copies).on_click(cx.listener(move |this, _, _, cx| {
-                        this.copies = (this.copies + 1).min(max_copies);
-                        cx.notify();
-                    }))),
-            ),
-        );
-
-        body = body.child(self.orientation(p, cx));
+        let copies = Spin {
+            id: "pr-copies",
+            name: t!("Copies"),
+            value: self.copies,
+            range: (1, self.max_copies()),
+            step: 1,
+            unit: "",
+            width: 48.,
+            unused: false,
+        };
+        let copies = copies.draw(p, cx, |this, copies, cx| {
+            this.copies = copies;
+            cx.notify();
+        });
+        body = body.child(v_flex().child(label(p, t!("Copies"))).child(copies)).child(self.orientation(p, cx));
 
         // Pages
-        let pages = self.pages;
-        let field = select_field(p, "pr-pages", None, Self::page_set_label(pages).to_string(), true);
-        let mut pages_col = v_flex().child(label(p, t!("Pages"))).child(
-            combo(field, t!("Pages"), Self::page_set_label(pages), true, cx, move |this, window, cx| {
-                let opts = [PageSet::All, PageSet::Odd, PageSet::Even, PageSet::Current, PageSet::Custom]
-                    .into_iter()
-                    .map(|s| (s, Self::page_set_label(s).to_string(), s != PageSet::Current || this.has_current_page()))
-                    .collect();
-                let items = this.choices(
-                    opts,
-                    &pages,
-                    |this, v, cx| {
-                        this.pages = v;
-                        this.focus_pages = v == PageSet::Custom;
-                        this.select_pages(cx);
-                        cx.notify();
-                    },
-                    cx,
-                );
-                this.open_list("pages", items, window, cx);
-            })
-            .child(anchor(&self.anchors, "pages")),
-        );
-        if pages == PageSet::Custom {
+        let of_pages = |this: &Self| {
+            let sets = [PageSet::All, PageSet::Odd, PageSet::Even, PageSet::Current, PageSet::Custom];
+            let can = |set| set != PageSet::Current || this.has_current_page();
+            sets.map(|set| (set, Self::page_set_label(set).to_string(), can(set))).into()
+        };
+        let choose = |this: &mut Self, set: PageSet, cx: &mut Context<Self>| {
+            this.pages = set;
+            // (the box for them gets the keyboard)
+            this.focus_pages = set == PageSet::Custom;
+            this.select_pages(cx);
+            cx.notify();
+        };
+        let field = ListField::new("pr-pages", t!("Pages"), Self::page_set_label(self.pages));
+        let mut pages = self.choice(p, field, |this| this.pages, of_pages, choose, cx);
+        if self.pages == PageSet::Custom {
             if std::mem::take(&mut self.focus_pages) {
-                let f = self.pages_input.read(cx).focus_handle(cx);
-                window.focus(&f, cx);
+                self.pages_input.read(cx).focus_handle(cx).focus(window, cx);
             }
             // (an empty box is not wrong yet)
-            let bad = self.selected.as_ref().is_err_and(|e| !e.is_empty());
-            pages_col = pages_col.child(div().mt_2().child(boxed(p, &self.pages_input, t!("Pages").into(), bad)));
-            if let Err(e) = &self.selected
-                && !e.is_empty()
-            {
-                let warning = crate::i18n::tf("Pages must be between 1 and {count}.", &[("count", &self.layout.pages.len().to_string())]);
-                pages_col = pages_col.child(
-                    div()
-                        .id("pr-pages-error")
-                        .role(Role::Label)
-                        .aria_value(warning.clone())
-                        .a11y_synthetic_children(|b| b.parent_node().set_live(LIVE))
-                        .mt_1()
-                        .text_xs()
-                        .text_color(p.danger)
-                        .child(warning),
-                );
+            let wrong = self.selected.as_ref().is_err_and(|typed| !typed.is_empty());
+            pages = pages.child(div().mt_2().child(boxed(p, &self.pages_input, t!("Pages").into(), wrong)));
+            if wrong {
+                let last = self.layout.pages.len().to_string();
+                let words = crate::i18n::tf("Pages must be between 1 and {count}.", &[("count", &last)]);
+                let words = div().id("pr-pages-error").announced(words.clone()).text_color(p.danger).text_xs().mt_1().child(words);
+                pages = pages.child(words);
             }
         }
-        body = body.child(pages_col);
+        body = body.child(pages);
 
         // Colour
-        let color_ok = self.caps.as_ref().is_none_or(|c| c.color);
-        let color = self.prefs.color;
-        let color_text = if color { t!("Color") } else { t!("Black and white") };
-        body = body.child(
-            v_flex().child(label(p, t!("Color mode"))).child(
-                combo(
-                    select_field(p, "pr-color", None, color_text.to_string(), true),
-                    t!("Color mode"),
-                    color_text,
-                    true,
-                    cx,
-                    move |this, window, cx| {
-                        let opts = vec![(true, t!("Color").to_string(), color_ok), (false, t!("Black and white").to_string(), true)];
-                        let items = this.choices(opts, &color, |this, v, cx| this.update_prefs(cx, |p| p.color = v), cx);
-                        this.open_list("color", items, window, cx);
-                    },
-                )
-                .child(anchor(&self.anchors, "color")),
-            ),
-        );
+        let colors = |this: &Self| {
+            let in_color = this.caps.as_ref().is_none_or(|printer| printer.color);
+            vec![(true, t!("Color").to_string(), in_color), (false, t!("Black and white").to_string(), true)]
+        };
+        let field = ListField::new("pr-color", t!("Color mode"), if self.prefs.color { t!("Color") } else { t!("Black and white") });
+        let set = |this: &mut Self, color, cx: &mut Context<Self>| this.update_prefs(cx, |p| p.color = color);
+        body = body.child(self.choice(p, field, |this| this.prefs.color, colors, set, cx));
 
         // More settings / Fewer settings
         let more = self.more;
@@ -1534,7 +1350,7 @@ impl PrintDialog {
             );
         }
 
-        // the footer: rustyfiles' dialog buttons, the main one first
+        // the footer: the dialog's buttons, the main one first
         let can_print = self.can_print();
         let (rtl, inner) = (crate::i18n::rtl(), theme::RADIUS - px(1.));
         let footer = h_flex()
@@ -1565,58 +1381,23 @@ impl PrintDialog {
         body = body.child(self.paper_size(p, cx)).child(self.scale(p, cx));
 
         // Pages per sheet
-        let per = self.prefs.per_sheet;
-        body = body.child(
-            v_flex().child(label(p, t!("Pages per sheet"))).child(
-                combo(
-                    select_field(p, "pr-per-sheet", None, per.to_string(), true),
-                    t!("Pages per sheet"),
-                    &per.to_string(),
-                    true,
-                    cx,
-                    move |this, window, cx| {
-                        let opts = layout::PAGES_PER_SHEET.iter().map(|&n| (n, n.to_string(), true)).collect();
-                        let items = this.choices(
-                            opts,
-                            &per,
-                            |this, v, cx| {
-                                this.sheet_ix = 0;
-                                this.update_prefs(cx, |p| p.per_sheet = v)
-                            },
-                            cx,
-                        );
-                        this.open_list("per-sheet", items, window, cx);
-                    },
-                )
-                .child(anchor(&self.anchors, "per-sheet")),
-            ),
-        );
+        let field = ListField::new("pr-per-sheet", t!("Pages per sheet"), self.prefs.per_sheet.to_string());
+        let numbers = |_: &Self| layout::PAGES_PER_SHEET.iter().map(|&n| (n, n.to_string(), true)).collect();
+        let set = |this: &mut Self, n, cx: &mut Context<Self>| {
+            this.sheet_ix = 0;
+            this.update_prefs(cx, |p| p.per_sheet = n);
+        };
+        body = body.child(self.choice(p, field, |this| this.prefs.per_sheet, numbers, set, cx));
 
         body = body.child(self.margins(p, cx));
 
         // Two-sided printing
         if self.caps.as_ref().is_some_and(|c| c.duplex) {
-            let duplex = self.prefs.duplex;
-            body = body.child(
-                v_flex().child(label(p, t!("Two-sided printing"))).child(
-                    combo(
-                        select_field(p, "pr-duplex", None, Self::duplex_label(duplex).to_string(), true),
-                        t!("Two-sided printing"),
-                        Self::duplex_label(duplex),
-                        true,
-                        cx,
-                        move |this, window, cx| {
-                            let opts = [Duplex::Off, Duplex::Long, Duplex::Short]
-                                .into_iter()
-                                .map(|d| (d, Self::duplex_label(d).to_string(), true))
-                                .collect();
-                            let items = this.choices(opts, &duplex, |this, v, cx| this.update_prefs(cx, |p| p.duplex = v), cx);
-                            this.open_list("duplex", items, window, cx);
-                        },
-                    )
-                    .child(anchor(&self.anchors, "duplex")),
-                ),
-            );
+            let field = ListField::new("pr-duplex", t!("Two-sided printing"), Self::duplex_label(self.prefs.duplex));
+            let ways =
+                |_: &Self| [Duplex::Off, Duplex::Long, Duplex::Short].map(|way| (way, Self::duplex_label(way).to_string(), true)).into();
+            let set = |this: &mut Self, way, cx: &mut Context<Self>| this.update_prefs(cx, |p| p.duplex = way);
+            body = body.child(self.choice(p, field, |this| this.prefs.duplex, ways, set, cx));
         }
 
         // Options (line numbers and the selection belong to the text)
@@ -1649,148 +1430,85 @@ impl PrintDialog {
     }
     // the choices that printing and the export share
 
+    /// Portrait or landscape: two buttons in one frame, the chosen one raised.
     fn orientation(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
-        // rustyfiles' segmented choice
-        let landscape = self.prefs.landscape;
-        let seg = |id: &'static str, icon: L, text: &str, on: bool, value: bool, cx: &mut Context<Self>| {
-            h_flex()
+        let title = t!("Orientation");
+        let ways =
+            [("pr-portrait", L::RectangleVertical, t!("Portrait"), false), ("pr-landscape", L::RectangleHorizontal, t!("Landscape"), true)];
+        let ways = ways.map(|(id, icon, name, landscape)| {
+            let on = self.prefs.landscape == landscape;
+            let el = div()
                 .id(id)
+                .role(Role::RadioButton)
+                .aria_label(name)
+                .switched(on)
+                .on_press(cx, move |this, _, cx| this.update_prefs(cx, |p| p.landscape = landscape))
+                .centred()
+                .gap_2()
                 .flex_1()
                 .h(px(28.))
-                .gap_2()
-                .items_center()
-                .justify_center()
                 .rounded(px(4.))
-                .text_sm()
                 .cursor_pointer()
-                .when(on, |d| d.bg(p.card_bg).shadow_sm().font_weight(FontWeight::MEDIUM))
-                .when(!on, |d| d.text_color(p.text_secondary).hover(|s| s.bg(p.hover)))
-                .role(Role::RadioButton)
-                .aria_label(text.to_string())
-                .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                .text_sm()
                 .child(Icon::new(icon).size(px(14.)))
-                .child(text.to_string())
-                .on_press(cx, move |this, _, cx| this.update_prefs(cx, |p| p.landscape = value))
-        };
-        v_flex().child(label(p, t!("Orientation"))).child(
-            h_flex()
-                .id("pr-orientation")
-                .role(Role::RadioGroup)
-                .aria_label(t!("Orientation"))
-                .p(px(2.))
-                .gap(px(2.))
-                .rounded(theme::RADIUS_SM)
-                .bg(p.content_bg)
-                .border_1()
-                .border_color(p.border)
-                .child(seg("pr-portrait", L::RectangleVertical, t!("Portrait"), !landscape, false, cx))
-                .child(seg("pr-landscape", L::RectangleHorizontal, t!("Landscape"), landscape, true, cx)),
-        )
+                .child(name);
+            if on {
+                el.font_weight(FontWeight::MEDIUM).shadow_sm().bg(p.card_bg)
+            } else {
+                el.text_color(p.text_secondary).hover(|look| look.bg(p.hover))
+            }
+        });
+        let both = h_flex().id("pr-orientation").role(Role::RadioGroup).aria_label(title);
+        let both = both.framed(p).bg(p.content_bg).gap(px(2.)).p(px(2.)).children(ways);
+        v_flex().child(label(p, title)).child(both)
     }
 
     fn paper_size(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let paper = self.paper();
-        let field = select_field(p, "pr-paper", None, paper.name.clone(), true);
-        let name = paper.name.clone();
-        v_flex().child(label(p, t!("Paper size"))).child(
-            combo(field, t!("Paper size"), &name, true, cx, move |this, window, cx| {
-                let opts = this.papers().into_iter().map(|pp| (pp.id, pp.name, true)).collect();
-                let items = this.choices(opts, &paper.id, |this, v, cx| this.update_prefs(cx, |p| p.paper = v), cx);
-                this.open_list("paper", items, window, cx);
-            })
-            .child(anchor(&self.anchors, "paper")),
-        )
+        let field = ListField::new("pr-paper", t!("Paper size"), self.paper().name);
+        let papers = |this: &Self| this.papers().into_iter().map(|paper| (paper.id, paper.name, true)).collect();
+        let set = |this: &mut Self, id, cx: &mut Context<Self>| this.update_prefs(cx, |p| p.paper = id);
+        self.choice(p, field, |this| this.paper().id, papers, set, cx)
     }
 
+    /// The scale: worked out from the page's width, or the one written.
     fn scale(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let (fit, scale) = (self.prefs.fit_width, self.prefs.scale);
-        let step = 10;
+        let fit = self.prefs.fit_width;
+        let to_fit = radio(p, "pr-fit", fit, t!("Fit to page width"));
+        let own = radio(p, "pr-scale", !fit, t!("Scale"));
+        let percent = Spin {
+            id: "pr-scale-value",
+            name: t!("Scale"),
+            value: self.prefs.scale,
+            range: (layout::SCALE_MIN, layout::SCALE_MAX),
+            step: 10,
+            unit: "%",
+            width: 56.,
+            unused: fit,
+        };
+        // (changing the number means it)
+        let percent = percent.draw(p, cx, |this, scale, cx| {
+            this.update_prefs(cx, |p| {
+                p.scale = scale;
+                p.fit_width = false;
+            })
+        });
+        let own = own.on_press(cx, |this, _, cx| this.update_prefs(cx, |p| p.fit_width = false));
         v_flex()
             .gap_2()
             .child(label(p, t!("Scale")).mb_0())
-            .child(
-                h_flex()
-                    .id("pr-fit")
-                    .role(Role::RadioButton)
-                    .aria_label(t!("Fit to page width"))
-                    .aria_toggled(if fit { Toggled::True } else { Toggled::False })
-                    .gap_2()
-                    .items_center()
-                    .text_sm()
-                    .cursor_pointer()
-                    .child(radio(p, "pr-fit-radio", fit))
-                    .child(t!("Fit to page width"))
-                    .on_press(cx, |this, _, cx| this.update_prefs(cx, |p| p.fit_width = true)),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .text_sm()
-                    .child(
-                        h_flex()
-                            .id("pr-scale")
-                            .role(Role::RadioButton)
-                            .aria_label(t!("Scale"))
-                            .aria_toggled(if fit { Toggled::False } else { Toggled::True })
-                            .gap_2()
-                            .items_center()
-                            .cursor_pointer()
-                            .child(radio(p, "pr-scale-radio", !fit))
-                            .child(t!("Scale"))
-                            .on_press(cx, |this, _, cx| this.update_prefs(cx, |p| p.fit_width = false)),
-                    )
-                    .child(div().flex_1())
-                    .child(small_button(p, "pr-scale-minus", L::Minus, scale > layout::SCALE_MIN).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.update_prefs(cx, |p| {
-                                p.fit_width = false;
-                                p.scale = p.scale.saturating_sub(step).max(layout::SCALE_MIN);
-                            })
-                        },
-                    )))
-                    .child(
-                        spin(
-                            "pr-scale-value",
-                            t!("Scale"),
-                            (scale, layout::SCALE_MIN, layout::SCALE_MAX, step),
-                            format!("{scale}%"),
-                            cx,
-                            |this, v, cx| {
-                                this.update_prefs(cx, |p| {
-                                    p.fit_width = false;
-                                    p.scale = v;
-                                })
-                            },
-                        )
-                        .min_w(px(56.))
-                        .when(fit, |d| d.text_color(p.text_tertiary)),
-                    )
-                    .child(small_button(p, "pr-scale-plus", L::Plus, scale < layout::SCALE_MAX).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.update_prefs(cx, |p| {
-                                p.fit_width = false;
-                                p.scale = (p.scale + step).min(layout::SCALE_MAX);
-                            })
-                        },
-                    ))),
-            )
+            .child(to_fit.on_press(cx, |this, _, cx| this.update_prefs(cx, |p| p.fit_width = true)))
+            .child(h_flex().items_center().justify_between().gap_2().child(own).child(percent))
     }
 
     fn margins(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let margins = self.prefs.margins;
-        let field = select_field(p, "pr-margins", None, Self::margins_label(margins).to_string(), true);
-        let mut margins_col = v_flex().child(label(p, t!("Margins"))).child(
-            combo(field, t!("Margins"), Self::margins_label(margins), true, cx, move |this, window, cx| {
-                let opts = [Margins::Default, Margins::None, Margins::Minimum, Margins::Custom]
-                    .into_iter()
-                    .map(|m| (m, Self::margins_label(m).to_string(), true))
-                    .collect();
-                let items = this.choices(opts, &margins, |this, v, cx| this.update_prefs(cx, |p| p.margins = v), cx);
-                this.open_list("margins", items, window, cx);
-            })
-            .child(anchor(&self.anchors, "margins")),
-        );
+        let field = ListField::new("pr-margins", t!("Margins"), Self::margins_label(margins));
+        let all = |_: &Self| {
+            let all = [Margins::Default, Margins::None, Margins::Minimum, Margins::Custom];
+            all.map(|margins| (margins, Self::margins_label(margins).to_string(), true)).into()
+        };
+        let set = |this: &mut Self, margins, cx: &mut Context<Self>| this.update_prefs(cx, |p| p.margins = margins);
+        let mut margins_col = self.choice(p, field, |this| this.prefs.margins, all, set, cx);
         if margins == Margins::Custom {
             // top, right, bottom, left as the settings keep them; shown top/bottom, left/right
             let field = |i: usize, name: &str| {

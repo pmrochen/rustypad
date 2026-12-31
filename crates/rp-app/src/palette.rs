@@ -7,6 +7,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::controls::{Act as _, Look as _};
 use crate::t;
 use crate::theme;
 use crate::workspace::Workspace;
@@ -24,7 +25,7 @@ pub struct Palette {
     /// The palette as a whole, for Tab to stay in.
     focus: FocusHandle,
     ws: WeakEntity<Workspace>,
-    _subs: Vec<Subscription>,
+    _typing: Subscription,
 }
 
 struct Entry {
@@ -70,15 +71,16 @@ impl Palette {
             Mode::Languages => t!("Select a language"),
         };
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
-        let subs = vec![cx.subscribe_in(&input, window, |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {
-            InputEvent::Change => {
+        let typing = cx.subscribe_in(&input, window, |this: &mut Self, _, typed: &InputEvent, window, cx| {
+            if matches!(typed, InputEvent::Change) {
+                // (the first of what is found now)
                 this.selected = 0;
                 cx.notify();
+            } else if matches!(typed, InputEvent::PressEnter { .. }) {
+                this.run(window, cx);
             }
-            InputEvent::PressEnter { .. } => this.run(window, cx),
-            _ => {}
-        })];
-        Self { mode, input, selected: 0, focus: cx.focus_handle(), ws, _subs: subs }
+        });
+        Self { mode, input, selected: 0, focus: cx.focus_handle(), ws, _typing: typing }
     }
 
     fn entries(&self, cx: &App) -> Vec<Entry> {
@@ -170,8 +172,8 @@ impl Render for Palette {
                     .cursor_pointer()
                     .when(i == selected, |d| d.bg(p.selection))
                     .hover(|s| s.bg(p.hover))
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(e.label.clone()))
-                    .child(div().text_xs().text_color(p.text_secondary).child(e.detail.clone()))
+                    .child(div().flex_1().one_line().child(e.label.clone()))
+                    .child(div().quiet(&p).child(e.detail.clone()))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.selected = i;
                         this.run(window, cx);
@@ -189,24 +191,15 @@ impl Render for Palette {
             Some(e) => format!("{}, {}", e.label, e.detail),
             None => t!("No matches").to_string(),
         };
-        let announce = div()
-            .id("palette-chosen")
-            .role(Role::Label)
-            .aria_value(chosen)
-            .a11y_synthetic_children(|b| b.parent_node().set_live(gpui_kit::accesskit::Live::Polite))
-            .absolute()
-            .size_0();
+        let announce = div().id("palette-chosen").announced(chosen).absolute().size_0();
         div().absolute().top(px(48.)).left_0().right_0().flex().justify_center().child(
             v_flex()
                 // (Tab stays in it: it went on to the editor, where the next one typed into the document)
                 .focus_trap("palette", &self.focus)
                 .w(px(560.))
                 .max_w(relative(0.9))
+                .raised(&p)
                 .bg(p.card_bg)
-                .border_1()
-                .border_color(p.border)
-                .rounded(theme::RADIUS)
-                .shadow_lg()
                 .overflow_hidden()
                 .capture_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| match ev.keystroke.key.as_str() {
                     "down" => {

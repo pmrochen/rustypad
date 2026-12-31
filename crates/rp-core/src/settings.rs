@@ -12,84 +12,93 @@ use serde::{Deserialize, Serialize};
 use crate::autosave::AutoSaveMode;
 use crate::encoding::{Eol, TextEncoding};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum ThemePref {
-    #[default]
-    System,
-    Light,
-    Dark,
-    /// Pure black for OLED screens.
-    Black,
+/// Declares the choices a setting has. settings.toml has them by name, in small letters.
+macro_rules! choices {
+    ($(#[$about:meta])* pub enum $setting:ident { $($choice:tt)+ }) => {
+        $(#[$about])*
+        #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+        #[serde(rename_all = "lowercase")]
+        pub enum $setting { $($choice)+ }
+    };
+}
+pub(crate) use choices;
+
+choices! {
+    pub enum ThemePref {
+        #[default]
+        System,
+        Light,
+        Dark,
+        /// Pure black for OLED screens.
+        Black,
+    }
 }
 
-/// The window's background material (Windows 11 22H2+; older systems are always Solid).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum BackdropPref {
-    #[default]
-    Mica,
-    MicaAlt,
-    Acrylic,
-    Solid,
+choices! {
+    /// The window's background material (Windows 11 22H2+; older systems are always Solid).
+    pub enum BackdropPref {
+        #[default]
+        Mica,
+        MicaAlt,
+        Acrylic,
+        Solid,
+    }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum AnimPref {
-    /// Follow Windows (Accessibility > Visual effects > Animation effects).
-    #[default]
-    System,
-    On,
-    Off,
+choices! {
+    pub enum AnimPref {
+        /// Follow Windows (Accessibility > Visual effects > Animation effects).
+        #[default]
+        System,
+        On,
+        Off,
+    }
 }
 
-/// What a start without files to open shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum StartupPref {
-    /// The tabs of the last session come back, unsaved text included (Notepad's default).
-    #[default]
-    Continue,
-    /// The Home page. (An empty tab until December 2026, whose name in settings.toml stays.)
-    NewTab,
+choices! {
+    /// What a start without files to open shows.
+    pub enum StartupPref {
+        /// The tabs of the last session come back, unsaved text included (Notepad's default).
+        #[default]
+        Continue,
+        /// The Home page. (An empty tab until December 2026, whose name in settings.toml stays.)
+        NewTab,
+    }
 }
 
-/// Where files opened from Explorer, rustyfiles or the command line go.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum OpenFilesIn {
-    #[default]
-    NewTab,
-    NewWindow,
+choices! {
+    /// Where files opened from Explorer, rustyfiles or the command line go.
+    pub enum OpenFilesIn {
+        #[default]
+        NewTab,
+        NewWindow,
+    }
 }
 
-/// The background of the app's menus (the editor's context menu, the menu bar's menus and the
-/// lists), rustyfiles' "Popup menu material" without its HyperGlass. The menus are drawn inside
-/// the window for now, so the materials show as the solid colours Windows uses for them when
-/// transparency effects are off; real materials need menus in popup windows of their own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum MenuMaterial {
-    #[default]
-    #[serde(alias = "auto")]
-    Automatic,
-    Mica,
-    MicaAlt,
-    Acrylic,
-    Solid,
+choices! {
+    /// The background of the app's menus and lists, on its own as the menus are windows of their own on Windows.
+    /// Drawn inside the window (elsewhere), a material shows as the solid colour Windows has for it when transparency
+    /// effects are off.
+    pub enum MenuMaterial {
+        #[default]
+        #[serde(alias = "auto")]
+        Automatic,
+        Mica,
+        MicaAlt,
+        Acrylic,
+        Solid,
+    }
 }
 
-/// Where Edit > "Search with …" sends the selected text (rustyfiles' Web search, with Perplexity
-/// in place of its Yandex).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum WebSearch {
-    #[default]
-    Google,
-    Bing,
-    DuckDuckGo,
-    Perplexity,
+choices! {
+    /// Where Edit > "Search with …" sends the selected text.
+    pub enum WebSearch {
+        #[default]
+        Google,
+        Bing,
+        DuckDuckGo,
+        Perplexity,
+    }
 }
 
 impl WebSearch {
@@ -124,26 +133,26 @@ impl WebSearch {
     }
 }
 
-/// Notepad Pro's "current line highlight style" for the line-number gutter.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum LineNumberHighlight {
-    None,
-    Underline,
-    #[default]
-    Bold,
-    Both,
+choices! {
+    /// Notepad Pro's "current line highlight style" for the line-number gutter.
+    pub enum LineNumberHighlight {
+        None,
+        Underline,
+        #[default]
+        Bold,
+        Both,
+    }
 }
 
-/// What a click (not a drag) on the minimap does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum MinimapClick {
-    /// Jump to the clicked line.
-    #[default]
-    Line,
-    /// Jump to the same fraction of the file.
-    Proportional,
+choices! {
+    /// What a click (not a drag) on the minimap does.
+    pub enum MinimapClick {
+        /// Jump to the clicked line.
+        #[default]
+        Line,
+        /// Jump to the same fraction of the file.
+        Proportional,
+    }
 }
 
 /// The window as it was last closed.

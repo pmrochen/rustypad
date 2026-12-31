@@ -217,41 +217,38 @@ pub fn sort_lines(text: &str, sel: Range<usize>, how: Sort) -> Edit {
     Edit { range: span.clone(), replacement, selection: span.start..end }
 }
 
-/// Case-insensitive comparison that orders "file2" before "file10".
+/// Compares as people order names: "file2" comes before "file10", and capitals count as small letters. Texts that
+/// differ only in capitals or in zeros before a number are in the order of their characters, never equal.
 pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
-    use std::cmp::Ordering;
-    let (mut ai, mut bi) = (a.chars().peekable(), b.chars().peekable());
-    loop {
-        match (ai.peek().copied(), bi.peek().copied()) {
-            (None, None) => return a.cmp(b),
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
-                let take = |it: &mut std::iter::Peekable<std::str::Chars>| {
-                    let mut n = String::new();
-                    while let Some(c) = it.peek().copied().filter(char::is_ascii_digit) {
-                        n.push(c);
-                        it.next();
-                    }
-                    n
-                };
-                let (na, nb) = (take(&mut ai), take(&mut bi));
-                let (ta, tb) = (na.trim_start_matches('0'), nb.trim_start_matches('0'));
-                let ord = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb));
-                if ord != Ordering::Equal {
-                    return ord;
-                }
+    natural_parts(a).cmp(natural_parts(b)).then_with(|| a.cmp(b))
+}
+
+/// A part of a text as `natural_cmp` compares it. Numbers come before letters, as digits do. A number has its
+/// length first: without zeros before them the longer of two is the larger, however many digits they have.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum NaturalPart<'a> {
+    Sign(char),
+    Number(usize, &'a str),
+    Letter(String),
+}
+
+fn natural_parts(text: &str) -> impl Iterator<Item = NaturalPart<'_>> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        let first = rest.chars().next()?;
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let (part, after) = rest.split_at(digits.max(first.len_utf8()));
+        rest = after;
+        Some(match first {
+            '0'..='9' => {
+                let number = part.trim_start_matches('0');
+                NaturalPart::Number(number.len(), number)
             }
-            (Some(x), Some(y)) => {
-                let ord = x.to_lowercase().cmp(y.to_lowercase());
-                if ord != Ordering::Equal {
-                    return ord;
-                }
-                ai.next();
-                bi.next();
-            }
-        }
-    }
+            // (signs that ASCII has before the digits: a space, a full stop, a hyphen)
+            ..'0' => NaturalPart::Sign(first),
+            _ => NaturalPart::Letter(first.to_lowercase().collect()),
+        })
+    })
 }
 
 /// Removes spaces and tabs at the ends of all lines. `None` when there are none.

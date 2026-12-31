@@ -1,156 +1,166 @@
-//! The window shown while an update is applied on Windows: the installer's splash picture (the
-//! one Setup.exe shows, `assets/splash.png`) with a running orange bar, as rustyfiles does it,
-//! instead of Velopack's plain "Installing update" box. Velopack's updater shows a splash picture
-//! only when it installs; applying an update (`Update.exe apply`) always opens a task dialog with
-//! a progress bar unless it is told to be silent.
+//! What Windows shows while an update of rustypad is applied: the installer's picture with an orange bar running
+//! along its bottom. Velopack's updater has a picture for installing only; for an update it opens a plain box with a
+//! progress bar, or nothing when it is told to be silent. It is told so once this window is on its way.
 //!
-//! `installer::restart_to_update`, and `installer::startup` for an update downloaded earlier,
-//! copy this exe to a temporary folder (the installed one is being replaced) and start the copy
-//! with [`ARG`]; the update is then applied silently. The window closes when the updated rustypad
-//! has a window on the taskbar, after two minutes at most, or at a click.
+//! The window belongs to a process of its own ([`ARG`]), as rustypad has to end for its files to be replaced. That
+//! process runs from a copy of the program in the temporary folder, as the program is one of those files. It ends when
+//! the updated rustypad has a window, at a click, or after two minutes.
 
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
 
+/// Starts the program as the window; the path of the rustypad that is being updated comes after it.
 pub const ARG: &str = "--update-splash";
 
-/// Starts a copy of this exe showing the window. `None` when it could not be started (or outside
-/// Windows, where Velopack shows no box): the update is then applied with Velopack's own box.
-pub fn launch() -> Option<std::process::Child> {
+/// Opens the window. `None` where there is none (elsewhere than on Windows), or when it could not be started; the
+/// update then shows Velopack's box.
+pub fn launch() -> Option<Child> {
     if !cfg!(windows) {
         return None;
     }
-    let me = std::env::current_exe().ok()?;
-    let dir = std::env::temp_dir().join("rustypad-update");
-    std::fs::create_dir_all(&dir).ok()?;
-    let copy = dir.join("rustypad-update.exe");
-    if let Err(e) = std::fs::copy(&me, &copy) {
-        log::warn!("update splash: copying {} failed: {e}", me.display());
-        return None;
-    }
-    // Its working directory is the temporary folder, not the installed one: Velopack renames the
-    // installed folder, which Windows refuses while a process has it as its working directory
-    // (rustyfiles' updates gave up after ten tries for that reason).
-    std::process::Command::new(&copy)
-        .arg(ARG)
-        // (whose new window ends the splash: this exe's place, which is not the installed one for a portable copy)
-        .arg(format!("--exe={}", me.display()))
-        .current_dir(std::env::temp_dir())
-        .spawn()
-        .inspect_err(|e| log::warn!("update splash: {e}"))
-        .ok()
+    let started = std::env::current_exe().and_then(|program| start_copy(&program));
+    started.inspect_err(|error| log::warn!("no window for the update: {error}")).ok()
 }
 
-/// The `--exe=<path>` among the arguments.
+fn start_copy(program: &Path) -> std::io::Result<Child> {
+    let temporary = std::env::temp_dir();
+    let folder = temporary.join("rustypad-update");
+    std::fs::create_dir_all(&folder)?;
+    let copy = folder.join("rustypad-update.exe");
+    std::fs::copy(program, &copy)?;
+    // (It must not work in the folder of the installed program, as it would if none were given: Windows does not let
+    // a process's working folder be renamed, which is how the updater replaces it.)
+    Command::new(copy).arg(ARG).arg(program).current_dir(temporary).spawn()
+}
+
+/// The rustypad being updated, from the arguments the window's process was started with.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn exe_from_args(args: impl IntoIterator<Item = String>) -> Option<PathBuf> {
-    args.into_iter().find_map(|a| a.strip_prefix("--exe=").map(PathBuf::from)).filter(|p| !p.as_os_str().is_empty())
+fn updated_program(mut args: impl Iterator<Item = OsString>) -> Option<PathBuf> {
+    args.find(|arg| arg == ARG)?;
+    args.next().filter(|path| !path.is_empty()).map(PathBuf::from)
 }
 
-/// Shows the window until the updated rustypad has one of its own (a process started with [`ARG`]).
-#[cfg(windows)]
+/// The process of the window.
 pub fn run() {
+    #[cfg(windows)]
+    match updated_program(std::env::args_os()) {
+        Some(program) => window::show(program),
+        None => log::warn!("{ARG} needs the path of the program that is updated"),
+    }
+}
+
+#[cfg(windows)]
+mod window {
+    use std::collections::BTreeSet;
+    use std::path::PathBuf;
     use std::sync::Arc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use gpui_kit::*;
 
-    const PICTURE: &[u8] = include_bytes!("../assets/splash.png");
-    const W: f32 = 520.;
-    const H: f32 = 300.;
-    /// The bar's colour, as Setup.exe's (`--splashProgressColor` in release.yml).
-    const ORANGE: u32 = 0xff6a1a;
-    const GIVE_UP: Duration = Duration::from_secs(120);
+    /// The size of `assets/splash.png` at 100 %.
+    const SIZE: Size<Pixels> = size(px(520.), px(300.));
+    const BAR_HEIGHT: Pixels = px(4.);
+    /// The part of the bar's length that is orange, and how long that takes from the left edge out at the right one.
+    const RUNNER: f32 = 0.3;
+    const RUN: Duration = Duration::from_millis(1400);
+    /// Between two looks for the updated rustypad.
+    const LOOK_EVERY: Duration = Duration::from_millis(300);
+    /// What its window gets to draw itself, once it is there.
+    const LET_IT_DRAW: Duration = Duration::from_millis(400);
+    const LONGEST: Duration = Duration::from_secs(120);
 
-    struct Splash {
-        picture: Arc<Image>,
+    struct Picture {
+        image: Arc<Image>,
+        since: Instant,
     }
 
-    impl Render for Splash {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    impl Render for Picture {
+        fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            // How much of the update is done is not known, so the bar only shows that something goes on.
+            let round = self.since.elapsed().as_secs_f32() / RUN.as_secs_f32();
+            window.request_animation_frame();
+            let bar = canvas(|_, _, _| {}, move |track, (), window, _| paint_bar(track, round.fract(), window));
             div()
+                .id("update")
                 .size_full()
-                .relative()
                 .bg(rgb(0x0b0b0d))
-                // (should the new window never be seen, a click puts this one away)
+                .child(img(self.image.clone()).size_full())
+                .child(bar.absolute().bottom_0().w_full().h(BAR_HEIGHT))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.quit())
-                .child(img(self.picture.clone()).size_full())
-                // how far the update is is not known: a stretch of orange runs along the bottom
-                .child(div().absolute().left_0().right_0().bottom_0().h(px(4.)).bg(hsla(0., 0., 1., 0.08)).child(
-                    div().absolute().top_0().bottom_0().w(px(W * 0.3)).bg(rgb(ORANGE)).with_animation(
-                        "run",
-                        Animation::new(Duration::from_millis(1400)).repeat(),
-                        |d, t| d.left(px(-W * 0.3 + t * W * 1.3)),
-                    ),
-                ))
         }
     }
 
-    let Some(exe) = exe_from_args(std::env::args()) else {
-        log::warn!("update splash: started without --exe");
-        return;
-    };
-    let windows_of_app = move || rp_win::process::with_task_windows(&exe);
-    // (a window of the old version that is still closing is not the new one)
-    let before = windows_of_app();
-    gpui_kit::application().with_quit_mode(QuitMode::Explicit).run(move |cx| {
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(W), px(H)), cx))),
-            titlebar: None,
-            focus: false,
-            show: true,
-            kind: WindowKind::PopUp,
-            is_movable: false,
-            is_resizable: false,
-            is_minimizable: false,
-            // the bar runs smoothly though the window never becomes active
-            inactive_frame_interval: None,
-            ..Default::default()
-        };
-        let picture = Arc::new(Image::from_bytes(ImageFormat::Png, PICTURE.to_vec()));
-        let opening = cx.open_window(options, move |_, cx| cx.new(|_| Splash { picture }));
-        cx.spawn(async move |cx| {
-            if let Err(e) = opening.await {
-                log::warn!("update splash: {e:#}");
-                cx.update(|cx| cx.quit());
-            }
-        })
-        .detach();
-        // the two minutes on a timer of their own, whatever the checks do
-        cx.spawn(async move |cx| {
-            cx.background_executor().timer(GIVE_UP).await;
-            log::warn!("update splash: no window of the updated app after {} s; closing", GIVE_UP.as_secs());
-            cx.update(|cx| cx.quit());
-        })
-        .detach();
-        cx.spawn(async move |cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_millis(300)).await;
-                let before = before.clone();
-                let windows_of_app = windows_of_app.clone();
-                let done =
-                    cx.background_executor().spawn(async move { windows_of_app().into_iter().any(|pid| !before.contains(&pid)) }).await;
-                if done {
-                    // a moment for the new window to draw before this one goes
-                    cx.background_executor().timer(Duration::from_millis(400)).await;
-                    cx.update(|cx| cx.quit());
-                    break;
-                }
-            }
-        })
-        .detach();
-    });
-}
+    /// The bar, its orange part `way` (0 to 1) of the way through.
+    fn paint_bar(track: Bounds<Pixels>, way: f32, window: &mut Window) {
+        window.paint_quad(fill(track, white().opacity(0.08)));
+        let length = track.size.width * RUNNER;
+        let start = track.left() - length + (track.size.width + length) * way;
+        let runner = Bounds::new(point(start, track.top()), size(length, track.size.height));
+        // (the installer's colour: `--splashProgressColor` in release.yml)
+        window.paint_quad(fill(runner.intersect(&track), rgb(0xff6a1a)));
+    }
 
-/// Nothing to show outside Windows (`launch` starts no splash there).
-#[cfg(not(windows))]
-pub fn run() {}
+    pub fn show(program: PathBuf) {
+        // the old version may still have a window that is closing
+        let old = rp_win::process::with_task_windows(&program);
+        gpui_kit::application().with_quit_mode(QuitMode::Explicit).run(move |cx| {
+            let options = WindowOptions {
+                kind: WindowKind::PopUp,
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, SIZE, cx))),
+                titlebar: None,
+                // it leaves the keyboard where it is, and so is never the active window, whose frames GPUI does not slow down
+                focus: false,
+                inactive_frame_interval: None,
+                is_movable: false,
+                is_resizable: false,
+                is_minimizable: false,
+                ..WindowOptions::default()
+            };
+            let png = include_bytes!("../assets/splash.png").to_vec();
+            let opened = cx.open_window(options, |_, cx| {
+                cx.new(|_| Picture { image: Arc::new(Image::from_bytes(ImageFormat::Png, png)), since: Instant::now() })
+            });
+            cx.spawn(async move |cx| {
+                match opened.await {
+                    Ok(_) => stay(program, old, cx.background_executor().clone()).await,
+                    Err(error) => log::warn!("the update's window did not open: {error:#}"),
+                }
+                cx.update(|cx| cx.quit());
+            })
+            .detach();
+        });
+    }
+
+    /// Waits for a window of a process of `program` that is not among the `old` ones. No longer than [`LONGEST`], even
+    /// if a look for one should never come back.
+    async fn stay(program: PathBuf, old: BTreeSet<u32>, background: BackgroundExecutor) {
+        let looks = background.spawn({
+            let background = background.clone();
+            async move {
+                while rp_win::process::with_task_windows(&program).is_subset(&old) {
+                    background.timer(LOOK_EVERY).await;
+                }
+                background.timer(LET_IT_DRAW).await;
+            }
+        });
+        if let futures::future::Either::Right(_) = futures::future::select(looks, background.timer(LONGEST)).await {
+            log::warn!("the updated rustypad has shown no window in {} s", LONGEST.as_secs());
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn the_splash_waits_for_the_exe_it_was_started_for() {
-        let args = ["x.exe", "--update-splash", r"--exe=C:\Users\x\AppData\Local\rustypad\current\rustypad.exe"].map(String::from);
-        assert_eq!(super::exe_from_args(args), Some(std::path::PathBuf::from(r"C:\Users\x\AppData\Local\rustypad\current\rustypad.exe")));
-        assert_eq!(super::exe_from_args(["x.exe", "--update-splash"].map(String::from)), None);
+    fn the_windows_process_is_told_which_program_is_updated() {
+        let told = |args: &[&str]| updated_program(args.iter().map(OsString::from));
+        let program = r"C:\Users\Żaneta K\AppData\Local\rustypad\current\rustypad.exe";
+        assert_eq!(told(&["copy.exe", ARG, program]), Some(PathBuf::from(program)));
+        assert_eq!(told(&["copy.exe", ARG]), None);
+        assert_eq!(told(&["copy.exe", ARG, ""]), None);
     }
 }

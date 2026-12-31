@@ -43,7 +43,7 @@ jobs:
           if-no-files-found: error
 
   build-arm64:
-    # Windows on ARM, cross-compiled on the x64 runner (ring needs clang for this target; the runner image has LLVM on its PATH)
+    # only built, as no ARM64 Windows runs the tests here; made on x64, with the runner image's LLVM for ring's C code
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7

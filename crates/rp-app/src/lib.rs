@@ -12,6 +12,7 @@ pub mod assets;
 pub mod background;
 pub mod calc;
 pub mod cli_export;
+pub mod controls;
 pub mod ctx_menu;
 pub mod document;
 pub mod editor_view;

@@ -13,13 +13,13 @@ use futures::StreamExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::Root;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rp_core::calc;
 use rp_win::{hotkey, quick_window};
 
+use crate::controls::{Act as _, Look as _, icon_button};
 use crate::settings_view::{self, Frame};
 use crate::t;
 use crate::theme::{self, Palette};
@@ -318,22 +318,15 @@ impl Evaluator {
         let text = div()
             .id("evaluator-outcome")
             // (heard as it changes, while the keyboard is in the box)
-            .role(Role::Label)
-            .aria_value(words.clone())
-            .a11y_synthetic_children(|b| b.parent_node().set_live(gpui_kit::accesskit::Live::Polite))
-            .min_w_0()
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .text_ellipsis()
+            .announced(words.clone())
+            .one_line()
             // (told apart from what was typed)
             .text_color(p.accent)
             .when(failed, |d| d.text_base().text_color(p.danger))
             .child(words);
         let copy = matches!(self.outcome, Some(Ok(_))).then(|| {
             let (label, icon) = if self.copied.is_some() { (t!("Copied"), IconName::Check) } else { (t!("Copy"), IconName::Copy) };
-            let button = icon_button("evaluator-copy", label, icon, p)
-                .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
-                .on_press(cx, Self::copy_and_stay);
+            let button = icon_button("evaluator-copy", p, icon, label, 32., 16.).tip(label).on_press(cx, Self::copy_and_stay);
             settings_view::stop("evaluator-copy", p, Frame::Inside(theme::RADIUS_SM), button)
         });
         // (the button is under the close button)
@@ -350,29 +343,10 @@ impl Evaluator {
     }
 }
 
-/// The close and the Copy button: the look of the Settings pop-up's close button.
-fn icon_button(id: &'static str, label: &'static str, icon: IconName, p: &Palette) -> Stateful<Div> {
-    let (hover, text) = (p.hover, p.text);
-    div()
-        .id(id)
-        .role(Role::Button)
-        .aria_label(label)
-        .size(px(32.))
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(theme::RADIUS_SM)
-        .text_color(p.text_secondary)
-        .hover(move |st| st.bg(hover).text_color(text))
-        .cursor_pointer()
-        .child(Icon::new(icon).size(px(16.)))
-}
-
 impl Render for Evaluator {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window, cx);
-        let close = icon_button("evaluator-close", t!("Close"), IconName::X, &p)
+        let close = icon_button("evaluator-close", &p, IconName::X, t!("Close"), 32., 16.)
             .aria_keyshortcuts("Escape")
             .absolute()
             .top(px(BUTTON_EDGE))

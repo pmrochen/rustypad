@@ -24,10 +24,10 @@ fn app_icon_svg(path: &str) -> Option<String> {
     Some(sized(APP_ICON_SVG, pixels as f32 / SMOOTH_SVG_SCALE_FACTOR))
 }
 
-/// The wordmark (the logo beside the name, made by tools/make-icon as rustyfiles' is), as
+/// The wordmark (the logo beside the name, made by tools/make-icon), as
 /// `img(WORDMARK)` on a dark theme and `img(WORDMARK_ON_LIGHT)` on a light one, `WORDMARK_HEIGHT`
 /// pixels tall. GPUI draws an SVG image at twice its own size, so each file is given that height
-/// here: it stays sharp up to 200 % scaling, as rustyfiles' About page draws its own.
+/// here: it stays sharp up to 200 % scaling.
 pub const WORDMARK: &str = "app/rustypad-wordmark.svg";
 pub const WORDMARK_ON_LIGHT: &str = "app/rustypad-wordmark-on-light.svg";
 pub const WORDMARK_HEIGHT: f32 = 44.0;
@@ -37,21 +37,25 @@ static WORDMARK_ON_LIGHT_SVG: LazyLock<String> =
 
 /// The wordmark's width over its height.
 pub fn wordmark_aspect() -> f32 {
-    view_box(include_str!("../assets/rustypad-wordmark.svg")).map(|(w, h)| w / h).unwrap_or(3.3)
+    aspect(include_str!("../assets/rustypad-wordmark.svg"))
 }
 
-/// The width and height of an SVG's (first) view box.
-fn view_box(svg: &str) -> Option<(f32, f32)> {
-    let start = svg.find("viewBox=\"")? + 9;
-    let end = start + svg[start..].find('"')?;
-    let v: Vec<f32> = svg[start..end].split_whitespace().filter_map(|s| s.parse().ok()).collect();
-    (v.len() == 4).then(|| (v[2], v[3]))
+/// The width of a picture over its height, from the view box ("left top width height") of its first element.
+/// One without it counts as square.
+fn aspect(svg: &str) -> f32 {
+    let numbers = svg.split_once("viewBox=\"").and_then(|(_, rest)| rest.split_once('"')).map_or("", |(numbers, _)| numbers);
+    let mut size = numbers.split_whitespace().skip(2).map(str::parse::<f32>);
+    match (size.next(), size.next()) {
+        (Some(Ok(width)), Some(Ok(height))) if height > 0. => width / height,
+        _ => 1.,
+    }
 }
 
-/// The SVG with its own size set to `height` (the width following its view box).
+/// The SVG made `height` pixels tall, by attributes of its outermost element (these files have none).
 fn sized(svg: &str, height: f32) -> String {
-    let width = view_box(svg).map(|(w, h)| height * w / h).unwrap_or(height);
-    svg.replacen("<svg ", &format!("<svg width=\"{width:.1}\" height=\"{height}\" "), 1)
+    let width = height * aspect(svg);
+    let (before, element) = svg.split_once("<svg ").unwrap_or(("", svg));
+    format!("{before}<svg width=\"{width:.1}\" height=\"{height}\" {element}")
 }
 
 gpui_kit::assets::icon_assets!(

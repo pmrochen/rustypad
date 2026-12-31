@@ -1,5 +1,5 @@
-//! rustypad's look: rustyfiles' palette (Windows 11 Fluent surfaces over Mica, soft corners, calm
-//! secondary text), the window material, and the gpui-component theme kept in step with both.
+//! rustypad's look: its colours (Windows 11's, for surfaces that let the window's material through), the material,
+//! and gpui-component's theme, which is kept in step with both.
 
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
@@ -7,35 +7,44 @@ use rp_core::settings::{BackdropPref, ThemePref};
 
 pub const RADIUS: Pixels = px(8.);
 pub const RADIUS_SM: Pixels = px(6.);
-/// Height of the title bar that holds the tabs. rustyfiles has 40, and 32 in the compact window; what
-/// is more here makes the gap above the tabs 10 px, and 3 px in the compact tab strip.
+/// Height of the title bar that holds the tabs: with these the gap above them is 10 px, and 3 px in the compact
+/// tab strip (rustyfiles' bar, 40 and 32, and what that takes).
 pub const TITLEBAR_H: f32 = 41.;
 pub const TITLEBAR_H_COMPACT: f32 = 34.;
 
+/// The colours of a window. Most are ink at some strength, black on the light theme and white on the dark ones, so
+/// that they suit whatever is under them.
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
     pub dark: bool,
-    /// Window background drawn over the material (see-through so Mica shows).
+
+    // surfaces, from the window up; the first four let the material through
+    /// The whole window.
     pub window_bg: Hsla,
     pub titlebar_bg: Hsla,
-    /// The editor's surface.
+    /// The editor.
     pub content_bg: Hsla,
-    /// Opaque surface for menus, dialogs and popups.
-    pub card_bg: Hsla,
     pub tile_bg: Hsla,
-    pub border: Hsla,
-    pub divider: Hsla,
+    /// What opens over the window: menus, lists, dialogs. Opaque.
+    pub card_bg: Hsla,
+
+    // ink: words, lines, and what lies over a control
     pub text: Hsla,
     pub text_secondary: Hsla,
     pub text_tertiary: Hsla,
-    pub accent: Hsla,
-    pub accent_text: Hsla,
+    pub border: Hsla,
+    pub divider: Hsla,
     pub hover: Hsla,
     pub pressed: Hsla,
     pub selection: Hsla,
     pub tab_active: Hsla,
+
+    pub accent: Hsla,
+    /// Words on the accent colour.
+    pub accent_text: Hsla,
     pub danger: Hsla,
-    // change markers (Notepad Pro's colours)
+
+    // the change markers beside the lines (Notepad Pro's colours)
     pub added: Hsla,
     pub modified: Hsla,
     pub removed: Hsla,
@@ -43,12 +52,6 @@ pub struct Palette {
 
 fn hex(c: u32) -> Hsla {
     rgb(c).into()
-}
-
-fn hexa(c: u32, a: f32) -> Hsla {
-    let mut h: Hsla = rgb(c).into();
-    h.a = a;
-    h
 }
 
 /// 0xRRGGBB from "#rrggbb".
@@ -77,24 +80,26 @@ pub fn accent(dark: bool, s: &rp_core::settings::Settings) -> Hsla {
 
 impl Palette {
     pub fn light(accent: Hsla) -> Self {
+        let ink = |strength| black().opacity(strength);
         Self {
             dark: false,
-            window_bg: hexa(0xF3F3F3, 0.30),
-            titlebar_bg: hexa(0xEBEBEB, 0.0),
-            content_bg: hexa(0xFFFFFF, 0.62),
+            window_bg: hex(0xF3F3F3).opacity(0.30),
+            titlebar_bg: transparent_black(),
+            content_bg: white().opacity(0.62),
+            tile_bg: white().opacity(0.70),
             card_bg: hex(0xF9F9F9),
-            tile_bg: hexa(0xFFFFFF, 0.70),
-            border: hexa(0x000000, 0.07),
-            divider: hexa(0x000000, 0.07),
-            text: hexa(0x000000, 0.90),
-            text_secondary: hexa(0x000000, 0.62),
-            text_tertiary: hexa(0x000000, 0.45),
+            text: ink(0.90),
+            text_secondary: ink(0.62),
+            text_tertiary: ink(0.45),
+            border: ink(0.07),
+            divider: ink(0.07),
+            hover: ink(0.04),
+            pressed: ink(0.07),
+            selection: ink(0.06),
+            // (the tab shown is a sheet of its own, brighter than the bar)
+            tab_active: white().opacity(0.70),
             accent,
-            accent_text: hex(0xFFFFFF),
-            hover: hexa(0x000000, 0.04),
-            pressed: hexa(0x000000, 0.07),
-            selection: hexa(0x000000, 0.06),
-            tab_active: hexa(0xFFFFFF, 0.70),
+            accent_text: white(),
             danger: hex(0xC42B1C),
             added: hex(0x34A048),
             modified: hex(0xDC8214),
@@ -103,24 +108,25 @@ impl Palette {
     }
 
     pub fn dark(accent: Hsla) -> Self {
+        let ink = |strength| white().opacity(strength);
         Self {
             dark: true,
-            window_bg: hexa(0x202020, 0.40),
-            titlebar_bg: hexa(0x1C1C1C, 0.0),
-            content_bg: hexa(0x141414, 0.45),
+            window_bg: hex(0x202020).opacity(0.40),
+            titlebar_bg: transparent_black(),
+            content_bg: hex(0x141414).opacity(0.45),
+            tile_bg: ink(0.0512),
             card_bg: hex(0x2C2C2C),
-            tile_bg: hexa(0xFFFFFF, 0.0512),
-            border: hexa(0xFFFFFF, 0.08),
-            divider: hexa(0xFFFFFF, 0.07),
-            text: hexa(0xFFFFFF, 0.94),
-            text_secondary: hexa(0xFFFFFF, 0.70),
-            text_tertiary: hexa(0xFFFFFF, 0.46),
+            text: ink(0.94),
+            text_secondary: ink(0.70),
+            text_tertiary: ink(0.46),
+            border: ink(0.08),
+            divider: ink(0.07),
+            hover: ink(0.06),
+            pressed: ink(0.10),
+            selection: ink(0.085),
+            tab_active: ink(0.06),
             accent,
-            accent_text: hexa(0x000000, 0.90),
-            hover: hexa(0xFFFFFF, 0.06),
-            pressed: hexa(0xFFFFFF, 0.10),
-            selection: hexa(0xFFFFFF, 0.085),
-            tab_active: hexa(0xFFFFFF, 0.06),
+            accent_text: black().opacity(0.90),
             danger: hex(0xFF99A4),
             added: hex(0x60AA60),
             modified: hex(0xE0963C),
@@ -128,24 +134,17 @@ impl Palette {
         }
     }
 
-    /// Pure black for OLED screens: every surface black and opaque.
+    /// For OLED screens: the dark theme on black, where nothing shines through, its ink a little stronger.
     pub fn black(accent: Hsla) -> Self {
-        Self {
-            window_bg: hex(0x000000),
-            content_bg: hex(0x000000),
-            card_bg: hex(0x0A0A0A),
-            tile_bg: hexa(0xFFFFFF, 0.04),
-            border: hexa(0xFFFFFF, 0.14),
-            divider: hexa(0xFFFFFF, 0.12),
-            text: hex(0xFFFFFF),
-            text_secondary: hexa(0xFFFFFF, 0.72),
-            text_tertiary: hexa(0xFFFFFF, 0.50),
-            hover: hexa(0xFFFFFF, 0.08),
-            pressed: hexa(0xFFFFFF, 0.12),
-            selection: hexa(0xFFFFFF, 0.11),
-            tab_active: hexa(0xFFFFFF, 0.08),
-            ..Self::dark(accent)
-        }
+        let ink = |strength| white().opacity(strength);
+        let mut p = Self::dark(accent);
+        (p.window_bg, p.content_bg, p.card_bg) = (black(), black(), hex(0x0A0A0A));
+        p.tile_bg = ink(0.04);
+        (p.text, p.text_secondary, p.text_tertiary) = (white(), ink(0.72), ink(0.50));
+        (p.border, p.divider) = (ink(0.14), ink(0.12));
+        (p.hover, p.pressed) = (ink(0.08), ink(0.12));
+        (p.selection, p.tab_active) = (ink(0.11), ink(0.08));
+        p
     }
 
     /// The palette for a window, from the theme setting and the system's light/dark mode.

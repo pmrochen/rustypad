@@ -5,7 +5,7 @@
 //!
 //! `RUSTYPAD_CONFIG_DIR` puts both in one folder (tests, side-by-side copies). The portable
 //! build (Velopack's portable zip: `<root>\current\rustypad.exe` beside a `<root>\.portable`
-//! marker) keeps everything in `<root>\data`, as rustyfiles' portable copy does.
+//! marker) keeps everything in `<root>\data`.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -13,23 +13,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const ENV_CONFIG_DIR: &str = "RUSTYPAD_CONFIG_DIR";
 
-/// The data folder of a portable copy whose exe is `exe`, if it is one.
-pub fn portable_dir_for(exe: &Path, is_file: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
-    let current = exe.parent()?;
-    if !current.file_name()?.to_string_lossy().eq_ignore_ascii_case("current") {
-        return None;
-    }
-    let root = current.parent()?;
-    is_file(&root.join(".portable")).then(|| root.join("data"))
+/// The folder a copy keeps its files in when it is a portable one, told from its program's path and `is_file`.
+/// `<root>` is made by unpacking the zip; an installed copy has the same folders but no marker.
+fn portable_root(program: &Path, is_file: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let [_, versions, root] = program.ancestors().take(3).collect::<Vec<_>>()[..] else { return None };
+    let unpacked = versions.file_name().is_some_and(|name| name.eq_ignore_ascii_case("current")) && is_file(&root.join(".portable"));
+    unpacked.then(|| root.join("data"))
 }
 
+/// This copy's `<root>\data` when it is portable. (Asked of the disk once: a copy does not change what it is.)
 pub fn portable_dir() -> Option<PathBuf> {
-    static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
-    DIR.get_or_init(|| {
-        let exe = std::env::current_exe().ok()?;
-        portable_dir_for(&exe, &|p| p.is_file())
-    })
-    .clone()
+    static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
+    FOUND.get_or_init(|| portable_root(&std::env::current_exe().ok()?, Path::is_file)).clone()
 }
 
 pub fn is_portable() -> bool {
@@ -211,13 +206,14 @@ mod tests {
     }
 
     #[test]
-    fn a_portable_copy_is_current_beside_a_marker() {
-        let root = Path::new("/apps/rustypad");
-        let exe = root.join("current").join("rustypad.exe");
-        let marker = root.join(".portable");
-        assert_eq!(portable_dir_for(&exe, &|p| p == marker), Some(root.join("data")));
-        assert_eq!(portable_dir_for(&exe, &|_| false), None, "no marker");
-        assert_eq!(portable_dir_for(&root.join("rustypad.exe"), &|_| true), None, "not in current");
+    fn only_the_unpacked_zip_is_portable() {
+        let found = |program: &str, files: &[&str]| portable_root(Path::new(program), |f| files.iter().any(|name| f == Path::new(name)));
+        let marker = "/apps/rustypad/.portable";
+        assert_eq!(found("/apps/rustypad/current/rustypad.exe", &[marker]), Some(PathBuf::from("/apps/rustypad/data")));
+        assert_eq!(found("/apps/rustypad/Current/rustypad.exe", &[marker]), Some(PathBuf::from("/apps/rustypad/data")));
+        assert_eq!(found("/apps/rustypad/current/rustypad.exe", &[]), None, "installed");
+        assert_eq!(found("/apps/rustypad/rustypad.exe", &[marker]), None, "not where the zip has it");
+        assert_eq!(found("rustypad.exe", &[]), None);
     }
 
     #[test]

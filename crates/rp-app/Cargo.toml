@@ -26,8 +26,8 @@ sys-locale = "0.3"
 # one running copy: later launches hand their files over (named pipe on Windows, socket elsewhere)
 interprocess = "2"
 futures = "0.3"
-# installer and auto-update from GitHub Releases (same as rustyfiles); keep in step with `vpk` in release.yml.
-# For now a patched copy in vendor/velopack (see its VENDORED.md), as in rustyfiles.
+# updates from GitHub's releases, and the installer's hooks. VPK_VERSION in release.yml is the same version; the
+# copy in vendor/velopack is what is built (its VENDORED.md says why).
 velopack = "=1.2.161"
 # the CSV / TSV preview
 csv = "1"

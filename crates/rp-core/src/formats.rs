@@ -1,29 +1,27 @@
 //! How the app writes files' sizes and times: the choices of Settings › General (Date format, Size format,
 //! after rustyfiles') and what follows from them. The words and the system's own format are the app's part.
 
-use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum DateFormat {
-    /// Recent times by their age ("5 min ago"), older ones as the system writes them.
-    #[default]
-    Application,
-    System,
-    /// "2026-11-05 13:45"
-    Universal,
+crate::settings::choices! {
+    pub enum DateFormat {
+        /// Recent times by their age ("5 min ago"), older ones as the system writes them.
+        #[default]
+        Application,
+        System,
+        /// "2026-11-05 13:45"
+        Universal,
+    }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum SizeFormat {
-    /// 1 KB = 1024 bytes, as Windows writes them.
-    Binary,
-    /// 1 KiB = 1024 bytes.
-    #[default]
-    Iec,
-    /// 1 KB = 1000 bytes.
-    Decimal,
+crate::settings::choices! {
+    pub enum SizeFormat {
+        /// 1 KB = 1024 bytes, as Windows writes them.
+        Binary,
+        /// 1 KiB = 1024 bytes.
+        #[default]
+        Iec,
+        /// 1 KB = 1000 bytes.
+        Decimal,
+    }
 }
 
 /// How long ago a recent time was.

@@ -1,13 +1,12 @@
 //! The Settings page: the list of pages on the left, one page of cards on the right. Every card is
 //! one setting: icon, title, a line that says what it does, and its control (a switch, a list,
-//! buttons). The options rustypad shares with rustyfiles look and read the same as there. The search
+//! buttons). The options that the rustyfiles app has too look and read the same as there. The search
 //! box finds settings on every page and shows them with their controls. It opens in a pop-up over the
-//! window, which is dimmed as under the Print dialog (`AS_POPUP`), or as a tab as in rustyfiles.
+//! window, which is dimmed as under the Print dialog (`AS_POPUP`), or as a tab.
 
 use std::collections::HashSet;
 
 use gpui_kit::assets::IconName as L;
-use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::base::LogicalStyledExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
@@ -25,6 +24,7 @@ use rp_core::settings::{
     MenuMaterial, MinimapClick, OpenFilesIn, Settings, StartupPref, ThemePref, WebSearch,
 };
 
+use crate::controls::{Act as _, Look as _, around, dialog_card, dialog_size, icon_button, modal, switch_track};
 use crate::question::Answer;
 use crate::settings as cfg;
 use crate::t;
@@ -71,38 +71,37 @@ fn setting() -> (Option<SharedString>, Option<SharedString>) {
     SETTING.with_borrow(|s| s.clone())
 }
 
-/// A card (see `card`), whose control screen readers call by the card's title.
+/// A card with one setting (see `Face`), whose control screen readers call by the card's title.
 macro_rules! card {
-    ($p:expr, $icon:expr, $title:expr, $desc:expr, $control:expr $(,)?) => {{
-        let (title, desc) = ($title, $desc);
-        card($p, $icon, title, desc, named(title, desc, || $control))
-    }};
+    ($p:expr, $icon:expr, $title:expr, $desc:expr, $control:expr $(,)?) => {
+        card_with_notes!($p, $icon, $title, $desc, $control, Vec::new())
+    };
 }
 
-/// A card with notes (see `card_with_notes`); screen readers hear the notes after its line.
+/// A card with notes under it; screen readers hear them after its line.
 macro_rules! card_with_notes {
     ($p:expr, $icon:expr, $title:expr, $desc:expr, $control:expr, $notes:expr $(,)?) => {{
-        let (title, desc, notes): (&str, Option<&str>, Vec<String>) = ($title, $desc, $notes);
-        let heard = desc.into_iter().map(str::to_string).chain(notes.iter().cloned()).collect::<Vec<_>>().join(" ");
-        let control = named(title, (!heard.is_empty()).then_some(heard.as_str()), || $control);
-        card_with_notes($p, $icon, title, desc, control, notes)
+        let (face, notes): (Face, Vec<String>) = (Face { icon: $icon, title: $title, desc: $desc }, $notes);
+        let heard = face.desc.into_iter().chain(notes.iter().map(String::as_str)).collect::<Vec<_>>().join(" ");
+        let control = named(face.title, (!heard.is_empty()).then_some(heard.as_str()), || $control);
+        face.card($p, control, notes)
     }};
 }
 
-/// A card that opens (see `expander`); its control is named like a card's.
+/// A card that opens (see `Face::expander`); its control is named like a card's.
 macro_rules! expander {
-    ($key:expr, $p:expr, $icon:expr, $title:expr, $desc:expr, $control:expr, $children:expr, $cx:expr $(,)?) => {{
-        let (title, desc) = ($title, $desc);
-        let control = named(title, desc, || $control);
-        expander($key, $p, $icon, title, desc, control, $children, $cx)
+    ($key:expr, $p:expr, $icon:expr, $title:expr, $desc:expr, $control:expr, $rows:expr, $cx:expr $(,)?) => {{
+        let face = Face { icon: $icon, title: $title, desc: $desc };
+        let control = named(face.title, face.desc, || $control);
+        face.expander($key, $p, control, $rows, $cx)
     }};
 }
 
-/// A row inside an expander (see `SubRow`), its control named like a card's.
+/// A row inside an expander, its control named like a card's.
 macro_rules! sub_row {
     ($title:expr, $desc:expr, $control:expr $(,)?) => {{
         let (title, desc): (&str, Option<&str>) = ($title, $desc);
-        SubRow { title: title.to_string(), desc: desc.map(str::to_string), icon: None, control: named(title, desc, || $control) }
+        Under { icon: None, title: title.to_string(), desc: desc.map(str::to_string), control: named(title, desc, || $control) }
     }};
 }
 
@@ -153,13 +152,8 @@ fn pages() -> impl Iterator<Item = &'static (Page, L, &'static str, &'static str
 const EVALUATOR_KEYS: &str = "evaluator-shortcut";
 
 /// Settings opens in a pop-up over the dimmed window, with a close button in its corner. `false`
-/// brings back the earlier look: Settings as a tab beside the documents, as in rustyfiles.
+/// brings back the earlier look: Settings as a tab beside the documents.
 pub const AS_POPUP: bool = true;
-/// How much the window under the pop-up is dimmed (the Print dialog's veil, rustyfiles' value).
-const POPUP_VEIL: f32 = 0.35;
-/// Room around the pop-up inside the window (as around the Print dialog).
-const POPUP_OUTER: f32 = 24.;
-const POPUP_MAX_W: f32 = 1240.;
 /// The pop-up's room between its edge and the list of pages (the Print dialog's 20 px beside its
 /// options; the tab keeps 12 px). The list is as much wider, so its entries keep their width.
 const POPUP_NAV_EDGE: f32 = 20.;
@@ -172,7 +166,7 @@ const NAV_STRIP_BELOW: f32 = 760.0;
 /// The narrowest a setting's words are drawn; below it the control wraps under them.
 const WORDS_MIN: f32 = 120.0;
 
-/// rustyfiles' accent presets.
+/// The accent presets, colors of Windows' own list: the same as rustyfiles offers.
 const ACCENT_CHOICES: [u32; 9] = [0x0078D4, 0x8764B8, 0xE3008C, 0xE81123, 0xF7630C, 0xFFB900, 0x107C10, 0x00B7C3, 0x69797E];
 
 struct Ui {
@@ -205,244 +199,171 @@ fn open_page(page: Page, cx: &mut App) {
     cfg::update_quiet(cx, |s| s.settings_page = key.to_string());
 }
 
-// ---------------------------------------------------------------- rows
+// ---------------------------------------------------------------- what a page is made of
 
-/// One entry of a page: a card or a section heading, with the words a search looks at.
-pub struct Row {
-    title: String,
-    desc: Option<String>,
+/// One thing on a page, from the top down: a card, a heading, a picture.
+pub struct Entry {
     el: AnyElement,
-    section: bool,
+    /// What the search looks through. A heading, or the logo, is in no result.
+    words: Option<String>,
 }
 
-fn section(p: &Palette, title: &str) -> Row {
-    Row {
-        title: title.to_string(),
-        desc: None,
-        el: div()
-            .id(SharedString::from(format!("section-{title}")))
-            .role(Role::Heading)
-            .aria_level(2)
-            .aria_label(title.to_string())
-            .pt_5()
-            .pb_1()
-            .text_sm()
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(p.text)
-            .child(title.to_string())
-            .into_any_element(),
-        section: true,
+impl Entry {
+    fn unsearched(el: impl IntoElement) -> Self {
+        Self { el: el.into_any_element(), words: None }
     }
 }
 
-fn beside(control: AnyElement) -> Div {
-    let d = h_flex().flex_shrink_0().max_w_full();
-    if crate::i18n::rtl() { d.mr_auto() } else { d.ml_auto() }.child(control)
+/// A heading over the cards that follow.
+fn heading(p: &Palette, title: &'static str) -> Entry {
+    let id = ElementId::from(SharedString::from(format!("section-{title}")));
+    let el = div().id(id).role(Role::Heading).aria_level(2).aria_label(title);
+    Entry::unsearched(el.font_weight(FontWeight::SEMIBOLD).text_sm().text_color(p.text).pt_5().pb_1().child(title))
 }
 
-fn card_body(p: &Palette, icon: L, title: &str, desc: Option<&str>, control: Option<AnyElement>) -> Div {
+/// The background and frame of a card.
+fn plate(p: &Palette) -> Div {
+    v_flex().framed(p).rounded(theme::RADIUS).w_full()
+}
+
+/// Where a setting's line is: a card of its own, or among the rows that an expander shows, whose words start under
+/// the words of its card.
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    Card,
+    Under,
+}
+
+/// The line of a setting: its icon and words, and at the far end its control, which goes under the words
+/// where the page is too narrow for both.
+fn line(p: &Palette, place: Place, icon: Option<L>, title: &str, desc: Option<&str>, end: Option<AnyElement>) -> Div {
     let rtl = crate::i18n::rtl();
+    let card = place == Place::Card;
+    let (height, above, glyph) = if card { (64., 12., 18.) } else { (48., 8., 16.) };
+    // (a row with an icon has it where the words of the others start, less its own room)
+    let start = match (place, icon) {
+        (Place::Card, _) => 16.,
+        (Place::Under, Some(_)) => 30.,
+        (Place::Under, None) => 56.,
+    };
+    let words = v_flex()
+        .min_w_0()
+        .flex_1()
+        .when(card, |d| d.gap_0p5())
+        .when(rtl, |d| d.items_end())
+        .child(div().text_sm().child(title.to_string()))
+        .children(desc.map(|desc| div().quiet(p).child(desc.to_string())));
+    let icon = icon.map(|icon| Icon::new(icon).flex_shrink_0().size(px(glyph)).text_color(if card { p.text } else { p.text_secondary }));
+    let room = WORDS_MIN + if icon.is_some() { glyph + 16. } else { 0. };
+    let end = end.map(|end| {
+        let end = h_flex().max_w_full().flex_shrink_0().child(end);
+        if rtl { end.mr_auto() } else { end.ml_auto() }
+    });
     crate::i18n::row()
-        .min_h(px(64.))
-        .px_4()
-        .py_3()
-        .gap_x_4()
-        .gap_y_2()
-        .items_center()
         .flex_wrap()
-        .child(
-            crate::i18n::row()
-                .flex_1()
-                .min_w(px(WORDS_MIN + 34.))
-                .gap_4()
-                .items_center()
-                .child(Icon::new(icon).size(px(18.)).flex_shrink_0().text_color(p.text))
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_0p5()
-                        .when(rtl, |d| d.items_end())
-                        .child(div().text_sm().child(title.to_string()))
-                        .children(desc.map(|d| div().text_xs().text_color(p.text_secondary).child(d.to_string()))),
-                ),
-        )
-        .children(control.map(beside))
+        .items_center()
+        .gap_x(px(16.))
+        .gap_y(px(8.))
+        .min_h(px(height))
+        .py(px(above))
+        .map(|d| if rtl { d.pr(px(start)).pl(px(16.)) } else { d.pl(px(start)).pr(px(16.)) })
+        .child(crate::i18n::row().items_center().gap(px(16.)).flex_1().min_w(px(room)).children(icon).child(words))
+        .children(end)
 }
 
-fn shell(p: &Palette) -> Div {
-    v_flex().w_full().rounded(theme::RADIUS).bg(p.hover).border_1().border_color(p.border)
+/// What a card shows and says besides its control.
+#[derive(Clone, Copy)]
+struct Face<'a> {
+    icon: L,
+    title: &'a str,
+    desc: Option<&'a str>,
 }
 
-fn card(p: &Palette, icon: L, title: &str, desc: Option<&str>, control: AnyElement) -> Row {
-    Row {
-        title: title.to_string(),
-        desc: desc.map(str::to_string),
-        el: shell(p).child(card_body(p, icon, title, desc, Some(control))).into_any_element(),
-        section: false,
+impl Face<'_> {
+    fn line(&self, p: &Palette, end: AnyElement) -> Div {
+        line(p, Place::Card, Some(self.icon), self.title, self.desc, Some(end))
+    }
+
+    /// The card itself is `el`, found by its own words.
+    fn entry(&self, el: impl IntoElement) -> Entry {
+        self.entry_with(el, "")
+    }
+
+    /// The same, found by `more` too.
+    fn entry_with(&self, el: impl IntoElement, more: &str) -> Entry {
+        let words = [self.title, self.desc.unwrap_or_default(), more].join(" ");
+        Entry { el: el.into_any_element(), words: Some(words) }
+    }
+
+    /// A card with `control`, and `notes` under its words.
+    fn card(&self, p: &Palette, control: AnyElement, notes: Vec<String>) -> Entry {
+        let notes = notes.into_iter().map(|note| div().quiet(p).pb_3().pr_4().pl(px(56.)).child(note));
+        self.entry(plate(p).child(self.line(p, control)).children(notes))
+    }
+
+    /// A card that is a link as a whole.
+    fn link(&self, p: &Palette, id: &'static str, run: impl Fn(&mut Window, &mut App) + 'static) -> Entry {
+        let sign = Icon::new(L::SquareArrowOutUpRight).text_color(p.text_secondary).size(px(14.));
+        let el = plate(p)
+            .id(id)
+            .role(Role::Link)
+            .aria_label(self.title.to_string())
+            .when_some(self.desc, |d, desc| d.aria_description(desc.to_string()))
+            .press(run)
+            .cursor_pointer()
+            .hover(|look| look.bg(p.pressed))
+            .child(self.line(p, sign.into_any_element()));
+        self.entry(stop(id, p, Frame::Inside(theme::RADIUS), el))
+    }
+
+    /// A card that shows the rows under it when it is pressed; whether it does is kept under `key`.
+    fn expander(&self, key: &'static str, p: &Palette, control: Option<AnyElement>, rows: Vec<Under>, cx: &mut App) -> Entry {
+        let open = ui(cx).open.contains(key);
+        let words = rows.iter().flat_map(|row| [Some(row.title.as_str()), row.desc.as_deref()]).flatten().collect::<Vec<_>>().join(" ");
+        let arrow = Icon::new(if open { L::ChevronUp } else { L::ChevronDown }).size(px(14.));
+        let end = h_flex()
+            .items_center()
+            .gap_2()
+            // (its own presses are not the card's)
+            .children(control.map(|c| div().child(c).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())))
+            .child(div().centred().size(px(28.)).child(arrow));
+        let id = SharedString::from(format!("exp-{key}"));
+        let head = div()
+            .id(id.clone())
+            .role(Role::Button)
+            .aria_label(self.title.to_string())
+            .when_some(self.desc, |d, desc| d.aria_description(desc.to_string()))
+            .opens(open, move |window, cx| {
+                let shown = &mut ui(cx).open;
+                if open {
+                    shown.remove(key);
+                } else {
+                    shown.insert(key);
+                }
+                window.refresh();
+            })
+            .cursor_pointer()
+            .rounded(theme::RADIUS)
+            .hover(|look| look.bg(p.pressed))
+            .child(self.line(p, end.into_any_element()));
+        let mut el = plate(p).child(stop(id, p, Frame::Inside(theme::RADIUS), head));
+        if open {
+            let rows = rows.into_iter().map(|r| line(p, Place::Under, r.icon, &r.title, r.desc.as_deref(), Some(r.control)));
+            el = el.child(div().bg(p.divider).h(px(1.))).child(v_flex().py_1().children(rows));
+        }
+        self.entry_with(el, &words)
     }
 }
 
-/// A card with notes under it (in the secondary colour).
-fn card_with_notes(p: &Palette, icon: L, title: &str, desc: Option<&str>, control: AnyElement, notes: Vec<String>) -> Row {
-    Row {
-        title: title.to_string(),
-        desc: desc.map(str::to_string),
-        el: shell(p)
-            .child(card_body(p, icon, title, desc, Some(control)))
-            .children(notes.into_iter().map(|n| div().pl(px(56.)).pr_4().pb_3().text_xs().text_color(p.text_secondary).child(n)))
-            .into_any_element(),
-        section: false,
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-/// A card that opens to show child settings (its state kept per `key`).
-/// A row inside an expander: words, an optional description and icon, and its control.
-struct SubRow {
+/// One of the rows that an expander shows.
+struct Under {
+    icon: Option<L>,
     title: String,
     desc: Option<String>,
-    icon: Option<L>,
     control: AnyElement,
 }
 
-impl From<(String, Option<String>, AnyElement)> for SubRow {
-    fn from((title, desc, control): (String, Option<String>, AnyElement)) -> Self {
-        Self { title, desc, icon: None, control }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn expander<C: Into<SubRow>>(
-    key: &'static str,
-    p: &Palette,
-    icon: L,
-    title: &str,
-    desc: Option<&str>,
-    control: Option<AnyElement>,
-    children: Vec<C>,
-    cx: &mut App,
-) -> Row {
-    let children: Vec<SubRow> = children.into_iter().map(Into::into).collect();
-    let open = ui(cx).open.contains(key);
-    let chevron = div()
-        .size(px(28.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(theme::RADIUS_SM)
-        .child(Icon::new(if open { L::ChevronUp } else { L::ChevronDown }).size(px(14.)));
-    let control = control.map(|c| div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(c));
-    let header = h_flex().gap_2().items_center().children(control).child(chevron).into_any_element();
-    let mut words = String::new();
-    for SubRow { title: t, desc: d, .. } in &children {
-        words.push_str(t);
-        words.push(' ');
-        if let Some(d) = d {
-            words.push_str(d);
-        }
-    }
-    let flip = move |window: &mut Window, cx: &mut App| {
-        let u = ui(cx);
-        if !u.open.remove(key) {
-            u.open.insert(key);
-        }
-        window.refresh();
-    };
-    // (for screen readers a button that shows the rows under it)
-    let id = SharedString::from(format!("exp-{key}"));
-    let body = div()
-        .id(id.clone())
-        .role(Role::Button)
-        .aria_label(title.to_string())
-        .when_some(desc, |d, desc| d.aria_description(desc.to_string()))
-        .aria_expanded(open)
-        .on_a11y_action(AccessibleAction::Expand, move |_, window, cx| {
-            if !open {
-                flip(window, cx)
-            }
-        })
-        .on_a11y_action(AccessibleAction::Collapse, move |_, window, cx| {
-            if open {
-                flip(window, cx)
-            }
-        })
-        .on_a11y_action(AccessibleAction::Click, move |_, window, cx| flip(window, cx))
-        .rounded(theme::RADIUS)
-        .cursor_pointer()
-        .hover(|s| s.bg(p.pressed))
-        .on_click(move |_, window, cx| flip(window, cx))
-        .child(card_body(p, icon, title, desc, Some(header)));
-    let pp = *p;
-    let el = shell(p)
-        .child(stop(id, p, Frame::Inside(theme::RADIUS), body))
-        .when(open, |d| {
-            d.child(div().h(px(1.)).bg(pp.divider))
-                .child(v_flex().py_1().children(children.into_iter().map(|r| sub(&pp, r.icon, &r.title, r.desc.as_deref(), r.control))))
-        })
-        .into_any_element();
-    Row { title: title.to_string(), desc: Some(format!("{} {words}", desc.unwrap_or(""))), el, section: false }
-}
-
-fn sub(p: &Palette, icon: Option<L>, title: &str, desc: Option<&str>, control: AnyElement) -> AnyElement {
-    let rtl = crate::i18n::rtl();
-    // (with an icon, as rustyfiles lists its toolbar buttons: the icon stands where the words would start)
-    let inset = if icon.is_some() { px(30.) } else { px(56.) };
-    crate::i18n::row()
-        .min_h(px(48.))
-        .when(!rtl, |d| d.pl(inset).pr_4())
-        .when(rtl, |d| d.pr(inset).pl_4())
-        .py_2()
-        .gap_x_4()
-        .gap_y_2()
-        .items_center()
-        .flex_wrap()
-        .children(icon.map(|i| div().w(px(16.)).flex_shrink_0().child(Icon::new(i).size(px(16.)).text_color(p.text_secondary))))
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w(px(WORDS_MIN))
-                .child(div().text_sm().child(title.to_string()))
-                .children(desc.map(|d| div().text_xs().text_color(p.text_secondary).child(d.to_string()))),
-        )
-        .child(beside(control))
-        .into_any_element()
-}
-
-fn link_row(p: &Palette, id: &'static str, icon: L, title: &str, desc: Option<&str>, run: impl Fn(&mut Window, &mut App) + 'static) -> Row {
-    let run = std::rc::Rc::new(run);
-    Row {
-        title: title.to_string(),
-        desc: desc.map(str::to_string),
-        el: stop(
-            id,
-            p,
-            Frame::Inside(theme::RADIUS),
-            shell(p)
-                .id(id)
-                .role(Role::Link)
-                .aria_label(title.to_string())
-                .when_some(desc, |d, desc| d.aria_description(desc.to_string()))
-                .on_a11y_action(AccessibleAction::Click, {
-                    let run = run.clone();
-                    move |_, window, cx| run(window, cx)
-                })
-                .cursor_pointer()
-                .hover(|s| s.bg(p.pressed))
-                .on_click(move |_, window, cx| run(window, cx))
-                .child(card_body(
-                    p,
-                    icon,
-                    title,
-                    desc,
-                    Some(Icon::new(L::SquareArrowOutUpRight).size(px(14.)).text_color(p.text_secondary).into_any_element()),
-                )),
-        ),
-        section: false,
-    }
-}
-
-// ---------------------------------------------------------------- controls
+// ---------------------------------------------------------------- the keyboard
 
 /// Room left above and below a control that Tab scrolls into sight: above it for its group's heading, below it for
 /// the rest of its card.
@@ -578,135 +499,99 @@ pub fn page_keys(scroll: &ScrollHandle) -> impl Fn(&KeyDownEvent, &mut Window, &
     }
 }
 
-/// A Windows 11 switch as it is drawn (the Print dialog has one too).
-pub fn switch_track(p: &Palette, on: bool) -> Div {
-    let knob = if on { p.accent_text } else { p.text_secondary };
-    h_flex()
-        .w(px(40.))
-        .h(px(20.))
-        .flex_shrink_0()
-        .px(px(3.))
-        .items_center()
-        .rounded_full()
-        .border_1()
-        .when(on, |d| d.bg(p.accent).border_color(p.accent).justify_end())
-        .when(!on, |d| d.border_color(p.text_secondary).hover(|s| s.bg(p.hover)))
-        .child(div().size(px(12.)).rounded_full().bg(knob))
+// ---------------------------------------------------------------- controls
+
+/// What a press on a control does.
+type Press = Box<dyn Fn(&mut Window, &mut App)>;
+
+/// A switch with "On" or "Off" before it. Without `flip` it cannot be changed now: it is dimmed, and screen readers
+/// say so.
+fn switch_or_not(id: ElementId, p: &Palette, on: bool, flip: Option<Press>) -> AnyElement {
+    let word = if on { t!("On") } else { t!("Off") };
+    let track = name_it(switch_track(p, on, flip.is_some()).id(id.clone()).role(Role::Switch)).switched(on).grayed(flip.is_none());
+    let row = h_flex().items_center().gap_3();
+    let word = div().text_sm().child(word);
+    match flip {
+        Some(flip) => {
+            let track = track.cursor_pointer().press(flip);
+            row.child(word.text_color(p.text_secondary)).child(stop(id, p, Frame::Around(px(15.)), track))
+        }
+        None => row.opacity(0.6).child(word.text_color(p.text_tertiary)).child(track),
+    }
+    .into_any_element()
 }
 
-/// A Windows 11 switch with its state word ("On"/"Off") on the left.
-fn switch(id: impl Into<ElementId>, p: &Palette, on: bool, toggle: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
-    let id = id.into();
-    let toggle = std::rc::Rc::new(toggle);
-    let a11y_toggle = toggle.clone();
-    let track = name_it(switch_track(p, on).id(id.clone()).role(Role::Switch))
-        .aria_toggled(if on { Toggled::True } else { Toggled::False })
-        .on_a11y_action(AccessibleAction::Click, move |_, window, cx| a11y_toggle(window, cx))
-        .cursor_pointer()
-        .on_click(move |_, window, cx| toggle(window, cx));
-    h_flex()
-        .gap_3()
-        .items_center()
-        .child(div().text_sm().text_color(p.text_secondary).child(if on { t!("On") } else { t!("Off") }))
-        .child(stop(id, p, Frame::Around(px(15.)), track))
-        .into_any_element()
+fn switch(id: impl Into<ElementId>, p: &Palette, on: bool, flip: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    switch_or_not(id.into(), p, on, Some(Box::new(flip)))
 }
 
-/// A switch bound to a boolean setting.
+fn switch_disabled(id: impl Into<ElementId>, p: &Palette, on: bool) -> AnyElement {
+    switch_or_not(id.into(), p, on, None)
+}
+
+/// The switch of a setting that is on or off.
 pub fn sw(id: &'static str, p: &Palette, on: bool, set: fn(&mut Settings, bool)) -> AnyElement {
     switch(id, p, on, move |_, cx| cfg::update(cx, |s| set(s, !on)))
 }
 
-/// A switch that cannot be changed now: drawn dimmed, without a hover or a click, and disabled for
-/// screen readers (named by its card, as `switch`).
-fn switch_disabled(id: impl Into<ElementId>, p: &Palette, on: bool) -> AnyElement {
-    let knob = if on { p.accent_text } else { p.text_tertiary };
-    let track = name_it(h_flex().id(id.into()).role(Role::Switch))
-        .aria_toggled(if on { Toggled::True } else { Toggled::False })
-        .a11y_synthetic_children(|b| b.parent_node().set_disabled())
-        .w(px(40.))
-        .h(px(20.))
-        .px(px(3.))
-        .items_center()
-        .rounded_full()
-        .border_1()
-        .border_color(p.text_tertiary)
-        .when(on, |d| d.bg(p.text_tertiary).justify_end())
-        .child(div().size(px(12.)).rounded_full().bg(knob));
-    h_flex()
-        .gap_3()
-        .items_center()
-        .opacity(0.6)
-        .child(div().text_sm().text_color(p.text_tertiary).child(if on { t!("On") } else { t!("Off") }))
-        .child(track)
-        .into_any_element()
-}
+/// The narrowest a list's field is, inside its padding; Quick setup has a narrower one.
+const FIELD_MIN: f32 = 180.;
 
-/// A field showing the current value; clicking opens the choices.
-fn dropdown<T: Copy + PartialEq + 'static>(
+/// A setting that is one of a few values, each with its name.
+fn dropdown<T: Copy + PartialEq + 'static, N: Into<SharedString>>(
     id: &'static str,
     p: &Palette,
     current: T,
-    options: Vec<(T, String)>,
+    values: impl IntoIterator<Item = (T, N)>,
     set: fn(&mut Settings, T),
 ) -> AnyElement {
-    let label = options.iter().find(|(v, _)| *v == current).map(|(_, l)| l.clone()).unwrap_or_default();
-    select_field(id, p, label, move |menu| {
-        let mut menu = menu;
-        for (v, l) in options.iter().cloned() {
-            menu = menu.item(PopupMenuItem::new(l).checked(v == current).on_click(move |_, _, cx| cfg::update(cx, |s| set(s, v))));
-        }
-        menu
-    })
+    let (values, names): (Vec<T>, Vec<SharedString>) = values.into_iter().map(|(v, name)| (v, name.into())).unzip();
+    let chosen = values.iter().position(|v| *v == current);
+    list(id, FIELD_MIN, p, names, chosen, move |i, cx| cfg::update(cx, |s| set(s, values[i])))
 }
 
-fn select_field(id: &'static str, p: &Palette, label: String, build: impl Fn(PopupMenu) -> PopupMenu + 'static) -> AnyElement {
-    select_field_from(180., id, p, label, build)
-}
-
-/// A field at least `min_w` wide (inside its padding).
-fn select_field_from(
-    min_w: f32,
+/// A field with the chosen one of `names`, which opens the list of all; `pick` gets the place of the one picked.
+fn list(
     id: &'static str,
+    min_w: f32,
     p: &Palette,
-    label: String,
-    build: impl Fn(PopupMenu) -> PopupMenu + 'static,
+    names: Vec<SharedString>,
+    chosen: Option<usize>,
+    pick: impl Fn(usize, &mut App) + 'static,
 ) -> AnyElement {
-    let field = Button::new(id)
-        .role(None::<Role>)
-        .ghost()
-        .child(
-            h_flex()
-                .min_w(px(min_w))
-                .max_w(px(320.))
-                .h(px(30.))
-                .gap_2()
-                .items_center()
-                .text_sm()
-                // (the button's own is too low for Segoe UI: the label, cut at its edges, lost the tails of g and y)
-                .line_height(px(20.))
-                .text_color(p.text)
-                .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label.clone()))
-                .child(Icon::new(L::ChevronsUpDown).size(px(14.)).text_color(p.text_secondary)),
-        )
-        .px_3()
-        .rounded(theme::RADIUS_SM)
-        .bg(p.hover)
-        .border_1()
-        .border_color(p.border);
-    // For screen readers a combo box: the setting, its value, its line. Opening it (Expand)
-    // presses the button inside where it is drawn. (It says closed: the list that opens takes
-    // the focus, and closes when it gives it back.)
-    let shown = label.clone();
-    let at = std::rc::Rc::new(std::cell::Cell::new(Bounds::default()));
-    let seen = at.clone();
-    let el = name_it(div().id(SharedString::from(format!("{id}-field"))).role(Role::ComboBox))
+    let shown = chosen.map(|i| names[i].clone()).unwrap_or_default();
+    let words = h_flex()
+        .items_center()
+        .gap_2()
+        .h(px(30.))
+        .min_w(px(min_w))
+        .max_w(px(320.))
+        .text_color(p.text)
+        .text_sm()
+        // (the button's own is too low for Segoe UI: the name, cut at its edges, lost the tails of g and y)
+        .line_height(px(20.))
+        .child(div().flex_1().one_line().child(shown.clone()))
+        .child(Icon::new(L::ChevronsUpDown).text_color(p.text_secondary).size(px(14.)));
+    let button = Button::new(id).ghost().role(None::<Role>).child(words).framed(p).px_3();
+    // For screen readers it is a combo box: the setting, its value and its line. To open it (Expand), the button is
+    // pressed where it is drawn. It is always said to be closed, as an open list has the focus itself.
+    let place = std::rc::Rc::new(std::cell::Cell::new(Bounds::default()));
+    let opened_at = place.clone();
+    let el = name_it(div().id(SharedString::from(format!("{id}-field"))))
+        .role(Role::ComboBox)
         .aria_value(shown)
         .aria_expanded(false)
-        .on_a11y_action(AccessibleAction::Expand, move |_, window, cx| press(at.get(), window, cx))
+        .on_a11y_action(AccessibleAction::Expand, move |_, window, cx| click_at(opened_at.get().center(), window, cx))
         .relative()
-        .child(canvas(move |bounds, _, _| seen.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full());
-    Field { id, el, button: field, build: Box::new(build), scroll: page_scroll() }.into_any_element()
+        .child(canvas(move |bounds, _, _| place.set(bounds), |_, _, _, _| {}).absolute().inset_0());
+    let pick = std::rc::Rc::new(pick);
+    let fill = move |menu: PopupMenu| {
+        names.iter().enumerate().fold(menu, |menu, (i, name)| {
+            let pick = pick.clone();
+            menu.item(PopupMenuItem::new(name.clone()).checked(chosen == Some(i)).on_click(move |_, _, cx| pick(i, cx)))
+        })
+    };
+    Field { id, el, button, fill: Box::new(fill), scroll: page_scroll() }.into_any_element()
 }
 
 /// A list's field with its button, which shows itself that it has the keyboard but does not scroll into sight.
@@ -715,160 +600,123 @@ struct Field {
     id: &'static str,
     el: Stateful<Div>,
     button: Button,
-    build: Box<dyn Fn(PopupMenu) -> PopupMenu>,
+    fill: Box<dyn Fn(PopupMenu) -> PopupMenu>,
     scroll: Option<ScrollHandle>,
 }
 
 impl RenderOnce for Field {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, el, button, build, scroll } = self;
+        let Self { id, el, button, fill, scroll } = self;
         let focus = stop_focus(id, window, cx);
         let scroll = scroll.filter(|_| focus.is_focused(window) && window.last_input_was_keyboard());
         // (the button has no node of its own for screen readers, so the field says that it has the keyboard; as
         // one stop for Tab, not two)
         el.track_focus(&focus.clone().tab_stop(false))
-            .child(button.track_focus(&focus).dropdown_menu(move |menu, _, _| build(menu.scrollable(true).max_h(px(420.)))))
+            .child(button.track_focus(&focus).dropdown_menu(move |menu, _, _| fill(menu.scrollable(true).max_h(px(420.)))))
             .when_some(scroll, |d, scroll| d.child(reveal_once(&focus, &scroll)))
     }
 }
 
-/// A click in the middle of `bounds`, as the mouse makes it (and as GPUI answers a screen
-/// reader's Click on an element that has no handler of its own for it).
-fn press(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-    let position = bounds.center();
-    let (button, modifiers) = (MouseButton::Left, Modifiers::default());
-    window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position, modifiers, click_count: 1, first_mouse: false }), cx);
-    window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position, modifiers, click_count: 1 }), cx);
+/// A click with the mouse at `position`, as GPUI makes one for a screen reader's Click where nothing handles that.
+fn click_at(position: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    let button = MouseButton::Left;
+    let modifiers = Modifiers::default();
+    let down = MouseDownEvent { button, position, modifiers, click_count: 1, first_mouse: false };
+    let up = MouseUpEvent { button, position, modifiers, click_count: 1 };
+    window.dispatch_event(PlatformInput::MouseDown(down), cx);
+    window.dispatch_event(PlatformInput::MouseUp(up), cx);
 }
 
 pub fn button(id: &'static str, p: &Palette, label: impl Into<SharedString>, run: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
     stop(id, p, Frame::Inside(theme::RADIUS_SM), button_drawn(id, p, label, run))
 }
 
-/// A button without its place in Tab's order.
+/// A button without its place in Tab's order. Its own words are its name, and the setting's line describes it.
 fn button_drawn(
     id: impl Into<ElementId>,
     p: &Palette,
     label: impl Into<SharedString>,
     run: impl Fn(&mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    let label = label.into();
-    let run = std::rc::Rc::new(run);
-    let a11y_run = run.clone();
-    // (its own words are its name; the setting's line describes it)
+    let (label, (_, about)) = (label.into(), setting());
     div()
         .id(id)
         .role(Role::Button)
         .aria_label(label.clone())
-        .when_some(setting().1, |d, desc| d.aria_description(desc))
-        .on_a11y_action(AccessibleAction::Click, move |_, window, cx| a11y_run(window, cx))
-        .h(px(32.))
+        .when_some(about, |d, about| d.aria_description(about))
+        .press(run)
+        .centred()
+        .framed(p)
         .px_4()
-        .flex()
-        .items_center()
-        .rounded(theme::RADIUS_SM)
-        .bg(p.hover)
-        .border_1()
-        .border_color(p.border)
-        .text_sm()
+        .h(px(32.))
         .cursor_pointer()
-        .hover(|s| s.bg(p.pressed))
-        .active(|s| s.opacity(0.8))
+        .hover(|look| look.bg(p.pressed))
+        .active(|look| look.opacity(0.8))
+        .text_sm()
         .child(label)
-        .on_click(move |_, window, cx| run(window, cx))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn number(
-    id: &'static str,
-    p: &Palette,
-    value: u32,
-    step: u32,
-    min: u32,
-    max: u32,
-    suffix: &'static str,
-    set: fn(&mut Settings, u32),
-) -> AnyElement {
-    let b = |id2: &'static str, label: &'static str, v: u32| {
+/// The numbers a setting can have: from the first to the second, by the third, written with what follows it.
+struct Steps(u32, u32, u32, &'static str);
+
+/// A number between a − and a +. For the keyboard and for screen readers it is one control, the two signs being only
+/// for the mouse (left and right of the number in every language).
+fn number(id: &'static str, p: &Palette, value: u32, steps: Steps, set: fn(&mut Settings, u32)) -> AnyElement {
+    let Steps(min, max, step, unit) = steps;
+    let words = format!("{value}{unit}");
+    let (down, up) = around(value, (min, max), step);
+    let to = move |v: u32, cx: &mut App| cfg::update(cx, |s| set(s, v));
+    let sign = |sign: &'static str, v: u32| {
         div()
-            .id(id2)
+            .id((id, u32::from(v == up) + 1))
+            .centred()
+            .framed(p)
             .size(px(30.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(theme::RADIUS_SM)
-            .bg(p.hover)
-            .border_1()
-            .border_color(p.border)
             .cursor_pointer()
-            .hover(|s| s.bg(p.pressed))
-            .child(label)
-            .on_click(move |_, _, cx| cfg::update(cx, |s| set(s, v)))
+            .hover(|look| look.bg(p.pressed))
+            .on_click(move |_, _, cx| to(v, cx))
+            .child(sign)
     };
-    // for screen readers a spin button with the value; the − and + it is drawn with are not in its tree
-    let (down, up) = (value.saturating_sub(step).max(min), (value + step).min(max));
-    let field = name_it(h_flex().id(id).role(Role::SpinButton))
-        .aria_numeric_value(f64::from(value))
-        .aria_min_numeric_value(f64::from(min))
-        .aria_max_numeric_value(f64::from(max))
-        .aria_numeric_value_step(f64::from(step))
-        .aria_value(format!("{value}{suffix}"))
-        .on_a11y_action(AccessibleAction::Decrement, move |_, _, cx| cfg::update(cx, |s| set(s, down)))
-        .on_a11y_action(AccessibleAction::Increment, move |_, _, cx| cfg::update(cx, |s| set(s, up)))
-        .on_a11y_action(AccessibleAction::SetValue, move |data, _, cx| {
-            if let Some(v) = crate::workspace::a11y_number(data, f64::from(min), f64::from(max)) {
-                cfg::update(cx, |s| set(s, v as u32))
-            }
-        })
-        // the keyboard is on the number, not on each of its buttons (which stand left and right in every language)
+    let el = name_it(h_flex().id(id))
+        .spins(value, (min, max), step, words.clone(), move |v, _, cx| to(v, cx))
         .on_key_down(move |ev, _, cx| {
+            let held = ev.keystroke.modifiers;
+            // (+ needs Shift on most keyboards)
+            if held.control || held.alt || held.platform {
+                return;
+            }
             let v = match ev.keystroke.key.as_str() {
-                "up" | "right" | "+" | "=" => up,
-                "down" | "left" | "-" => down,
+                "left" | "down" | "-" => down,
+                "right" | "up" | "+" | "=" => up,
                 _ => return,
             };
-            // (+ needs Shift on most keyboards)
-            let held = ev.keystroke.modifiers;
-            if !held.control && !held.alt && !held.platform {
-                cx.stop_propagation();
-                cfg::update(cx, |s| set(s, v));
-            }
+            cx.stop_propagation();
+            to(v, cx);
         })
-        .gap_2()
         .items_center()
-        .child(b(id_minus(id), "−", down))
-        .child(div().min_w(px(64.)).text_center().text_sm().child(format!("{value}{suffix}")))
-        .child(b(id_plus(id), "+", up));
-    stop(id, p, Frame::Around(theme::RADIUS), field)
-}
-
-fn id_minus(id: &'static str) -> &'static str {
-    Box::leak(format!("{id}-minus").into_boxed_str())
-}
-
-fn id_plus(id: &'static str) -> &'static str {
-    Box::leak(format!("{id}-plus").into_boxed_str())
+        .gap_2()
+        .child(sign("−", down))
+        .child(div().text_sm().text_center().min_w(px(64.)).child(words))
+        .child(sign("+", up));
+    stop(id, p, Frame::Around(theme::RADIUS), el)
 }
 
 // ---------------------------------------------------------------- pages
 
-fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
-    let mut langs = vec![("system".to_string(), t!("Use system setting").to_string())];
-    langs.extend(crate::i18n::languages().into_iter().map(|(c, n)| (c.to_string(), n.to_string())));
-    let current = s.language.clone();
-    let lang_label = langs.iter().find(|(c, _)| *c == current).map(|(_, n)| n.clone()).unwrap_or_default();
-    let lang_field = named(t!("Language"), None, || {
-        select_field("lang", p, lang_label, move |mut menu| {
-            for (code, name) in langs.iter().cloned() {
-                let on = code == current;
-                menu = menu
-                    .item(PopupMenuItem::new(name).checked(on).on_click(move |_, _, cx| cfg::update(cx, |s| s.language = code.clone())));
-            }
-            menu
-        })
-    });
+fn general(p: &Palette, s: &Settings) -> Vec<Entry> {
+    let languages = crate::i18n::languages();
+    let codes: Vec<&str> = std::iter::once("system").chain(languages.iter().map(|language| language.0)).collect();
+    let names = std::iter::once(t!("Use system setting")).chain(languages.iter().map(|language| language.1));
+    let names = names.map(SharedString::from).collect();
+    let chosen = codes.iter().position(|code| *code == s.language);
     vec![
-        card!(p, L::Languages, t!("Language"), None, lang_field),
+        card!(
+            p,
+            L::Languages,
+            t!("Language"),
+            None,
+            list("lang", FIELD_MIN, p, names, chosen, move |i, cx| cfg::update(cx, |s| s.language = codes[i].to_string())),
+        ),
         // (rustyfiles' two, there on its page Language and region)
         card!(
             p,
@@ -887,10 +735,10 @@ fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
                 "date-format",
                 p,
                 s.date_format,
-                vec![
-                    (DateFormat::Application, t!("Application").into()),
-                    (DateFormat::System, t!("System").into()),
-                    (DateFormat::Universal, t!("Universal").into()),
+                [
+                    (DateFormat::Application, t!("Application")),
+                    (DateFormat::System, t!("System")),
+                    (DateFormat::Universal, t!("Universal")),
                 ],
                 |s, v| s.date_format = v,
             ),
@@ -904,10 +752,10 @@ fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
                 "size-format",
                 p,
                 s.size_format,
-                vec![
-                    (SizeFormat::Binary, t!("Binary (1 KB = 1024 bytes)").into()),
-                    (SizeFormat::Iec, t!("Binary, IEC names (1 KiB = 1024 bytes)").into()),
-                    (SizeFormat::Decimal, t!("Decimal (1 KB = 1000 bytes)").into()),
+                [
+                    (SizeFormat::Binary, t!("Binary (1 KB = 1024 bytes)")),
+                    (SizeFormat::Iec, t!("Binary, IEC names (1 KiB = 1024 bytes)")),
+                    (SizeFormat::Decimal, t!("Decimal (1 KB = 1000 bytes)")),
                 ],
                 |s, v| s.size_format = v,
             ),
@@ -921,10 +769,7 @@ fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
                 "startup",
                 p,
                 s.startup,
-                vec![
-                    (StartupPref::Continue, t!("Continue where you left off").into()),
-                    (StartupPref::NewTab, t!("Open the Home page").into())
-                ],
+                [(StartupPref::Continue, t!("Continue where you left off")), (StartupPref::NewTab, t!("Open the Home page"))],
                 |s, v| s.startup = v,
             ),
         ),
@@ -950,7 +795,7 @@ fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
                 "open-in",
                 p,
                 s.open_files_in,
-                vec![(OpenFilesIn::NewTab, t!("In a new tab").into()), (OpenFilesIn::NewWindow, t!("In a new window").into())],
+                [(OpenFilesIn::NewTab, t!("In a new tab")), (OpenFilesIn::NewWindow, t!("In a new window"))],
                 |s, v| s.open_files_in = v,
             ),
         ),
@@ -966,7 +811,7 @@ fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
             L::Clock,
             t!("Recent files"),
             Some(t!("How many files File > Recent remembers.")),
-            number("recent-max", p, s.recent_files_max, 5, 0, 100, "", |s, v| s.recent_files_max = v),
+            number("recent-max", p, s.recent_files_max, Steps(0, 100, 5, ""), |s, v| s.recent_files_max = v),
         ),
         // (rustyfiles' Web search, with Perplexity in place of its Yandex)
         card!(
@@ -974,9 +819,7 @@ fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
             L::Globe,
             t!("Web search"),
             None,
-            dropdown("web-search", p, s.web_search, WebSearch::ALL.iter().map(|w| (*w, w.name().into())).collect(), |s, v| {
-                s.web_search = v
-            }),
+            dropdown("web-search", p, s.web_search, WebSearch::ALL.iter().map(|w| (*w, w.name())), |s, v| s.web_search = v),
         ),
     ]
 }
@@ -985,7 +828,7 @@ fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
 /// Independent of the window's Background material: Automatic is the system's flyout material
 /// (Acrylic), as in rustyfiles. Every choice stays offered where there are no materials: each then
 /// shows as its own solid colour (`theme::menu_bg`).
-fn menu_material_card(p: &Palette, s: &Settings) -> Row {
+fn menu_material_card(p: &Palette, s: &Settings) -> Entry {
     let notes = if !crate::ctx_menu::popup_menus() {
         // (menus drawn inside the window: elsewhere than Windows, or RUSTYPAD_POPUP_MENUS=0)
         vec![t!("Menus are drawn inside the window for now: each material shows as the solid color Windows uses for it when transparency effects are off.").to_string()]
@@ -1003,12 +846,12 @@ fn menu_material_card(p: &Palette, s: &Settings) -> Row {
             "menu-material",
             p,
             s.menu_material,
-            vec![
-                (MenuMaterial::Automatic, t!("Automatic").into()),
-                (MenuMaterial::Mica, "Mica".into()),
-                (MenuMaterial::MicaAlt, "Mica Alt".into()),
-                (MenuMaterial::Acrylic, t!("Acrylic").into()),
-                (MenuMaterial::Solid, t!("Solid").into()),
+            [
+                (MenuMaterial::Automatic, t!("Automatic")),
+                (MenuMaterial::Mica, "Mica"),
+                (MenuMaterial::MicaAlt, "Mica Alt"),
+                (MenuMaterial::Acrylic, t!("Acrylic")),
+                (MenuMaterial::Solid, t!("Solid")),
             ],
             |s, v| s.menu_material = v,
         ),
@@ -1016,137 +859,127 @@ fn menu_material_card(p: &Palette, s: &Settings) -> Row {
     )
 }
 
-fn backdrop_card(p: &Palette, s: &Settings) -> Row {
-    let choices = if theme::materials_available() {
-        vec![
-            (BackdropPref::Mica, "Mica".into()),
-            (BackdropPref::MicaAlt, "Mica Alt".into()),
-            (BackdropPref::Acrylic, t!("Acrylic").into()),
-            (BackdropPref::Solid, t!("Solid").into()),
-        ]
-    } else {
-        vec![(BackdropPref::Solid, t!("Solid").into())]
-    };
-    let shown = if theme::materials_available() { s.backdrop } else { BackdropPref::Solid };
-    let mut notes = Vec::new();
-    if !theme::materials_available() {
-        notes.push(t!("Window materials need Windows 11 version 22H2 or later.").to_string());
-    }
+fn backdrop_card(p: &Palette, s: &Settings) -> Entry {
+    // (without them the window has its solid color, whatever is chosen)
+    let there = theme::materials_available();
+    let all = [
+        (BackdropPref::Mica, "Mica"),
+        (BackdropPref::MicaAlt, "Mica Alt"),
+        (BackdropPref::Acrylic, t!("Acrylic")),
+        (BackdropPref::Solid, t!("Solid")),
+    ];
+    let choices = all.into_iter().filter(move |(material, _)| there || *material == BackdropPref::Solid);
+    let shown = if there { s.backdrop } else { BackdropPref::Solid };
+    let notes = if there { Vec::new() } else { vec![t!("Window materials need Windows 11 version 22H2 or later.").to_string()] };
     card_with_notes!(
         p,
         L::Layers,
         t!("Background material"),
-        theme::materials_available().then(|| t!("Mica takes a tint from the desktop color; Mica Alt is more colorful.")),
+        there.then(|| t!("Mica takes a tint from the desktop color; Mica Alt is more colorful.")),
         dropdown("backdrop", p, shown, choices, |s, v| s.backdrop = v),
         notes,
     )
 }
 
-fn accent_card(p: &Palette, s: &Settings) -> Row {
-    let current = theme::parse_hex(&s.accent_color);
-    let chip = |id: &'static str, label: &'static str, on: bool, p: &Palette| {
-        div()
-            .id(id)
-            .role(Role::Button)
-            .aria_label(label)
-            .aria_toggled(if on { Toggled::True } else { Toggled::False })
-            .h(px(28.))
-            .px_3()
-            .flex()
-            .items_center()
-            .rounded(theme::RADIUS_SM)
-            .border_1()
-            .border_color(if on { p.accent } else { p.border })
-            .bg(p.hover)
-            .text_sm()
-            .cursor_pointer()
-            .hover(|d| d.bg(p.pressed))
-            .child(label)
-    };
-    let title = t!("Accent color");
-    let desc = if cfg!(windows) {
-        t!("The color of buttons, the selection and highlights: Windows', one of the presets, or a color you write.")
-    } else {
-        t!("The color of buttons, the selection and highlights: the desktop's, one of the presets, or a color you write.")
-    };
-    let group = named(title, Some(desc), || name_it(h_flex().id("accent").role(Role::Group)));
-    let chip_frame = Frame::Around(theme::RADIUS);
-    let system = chip("accent-windows", if cfg!(windows) { t!("Windows' color") } else { t!("System color") }, current.is_none(), p)
-        .on_click(|_, _, cx| cfg::update(cx, |s| s.accent_color.clear()));
-    let mut row = group.flex_wrap().gap_2().items_center().justify_end().child(stop("accent-windows", p, chip_frame, system));
-    for (i, c) in ACCENT_CHOICES.into_iter().enumerate() {
-        let on = current == Some(c);
-        let choice = div()
-            .id(("accent-choice", i))
-            // (a preset has no name of its own: screen readers say its color)
-            .role(Role::Button)
-            .aria_label(format!("#{c:06X}"))
-            .aria_toggled(if on { Toggled::True } else { Toggled::False })
-            .size(px(24.))
-            .rounded_full()
-            .bg(rgb(c))
-            .border_2()
-            .border_color(if on { p.text } else { transparent_black() })
-            .cursor_pointer()
-            .on_click(move |_, _, cx| cfg::update(cx, move |s| s.accent_color = format!("#{c:06X}")));
-        row = row.child(stop(("accent-choice", i), p, Frame::Around(px(17.)), choice));
-    }
-    let custom = current.is_some_and(|c| !ACCENT_CHOICES.contains(&c));
-    let shown = s.accent_color.clone();
-    let own = chip("accent-own", t!("My own color…"), custom, p).on_click(move |_, window, cx| own_color_dialog(shown.clone(), window, cx));
-    row = row.child(stop("accent-own", p, chip_frame, own));
-    card(p, L::Palette, title, Some(desc), row.into_any_element())
+/// One of the accent color's choices, `on` the one in use: `look` gives it its shape. Its frame for the keyboard has
+/// `round` corners.
+fn accent_choice(
+    id: impl Into<ElementId>,
+    p: &Palette,
+    on: bool,
+    round: f32,
+    look: impl FnOnce(Stateful<Div>) -> Stateful<Div>,
+) -> AnyElement {
+    let id = id.into();
+    stop(id.clone(), p, Frame::Around(px(round)), look(div().id(id).role(Role::Button).switched(on).cursor_pointer()))
 }
 
-fn own_color_dialog(current: String, window: &mut Window, cx: &mut App) {
-    let input = cx.new(|cx| InputState::new(window, cx).placeholder("#F7630C").default_value(current));
-    let first = std::cell::Cell::new(true);
+fn accent_card(p: &Palette, s: &Settings) -> Entry {
+    let face = Face {
+        icon: L::Palette,
+        title: t!("Accent color"),
+        desc: Some(if cfg!(windows) {
+            t!("The color of buttons, the selection and highlights: Windows', one of the presets, or a color you write.")
+        } else {
+            t!("The color of buttons, the selection and highlights: the desktop's, one of the presets, or a color you write.")
+        }),
+    };
+    let chosen = theme::parse_hex(&s.accent_color);
+    let words = |id: &'static str, name: &'static str, on: bool, run: Press| {
+        accent_choice(id, p, on, 8., |d| {
+            let d = d.aria_label(name).press(run).centred().framed(p).px_3().h(px(28.)).text_sm().child(name);
+            d.when(on, |d| d.border_color(p.accent)).hover(|look| look.bg(p.pressed))
+        })
+    };
+    let system = words(
+        "accent-windows",
+        if cfg!(windows) { t!("Windows' color") } else { t!("System color") },
+        chosen.is_none(),
+        Box::new(|_, cx| cfg::update(cx, |s| s.accent_color.clear())),
+    );
+    let presets = ACCENT_CHOICES.iter().enumerate().map(|(i, &color)| {
+        let (name, on) = (format!("#{color:06X}"), chosen == Some(color));
+        accent_choice(("accent-choice", i), p, on, 17., |d| {
+            // (a preset has no name of its own: screen readers say its color)
+            d.aria_label(name.clone())
+                .press(move |_, cx| cfg::update(cx, |s| s.accent_color.clone_from(&name)))
+                .size(px(24.))
+                .rounded_full()
+                .bg(rgb(color))
+                .border_2()
+                .border_color(if on { p.text } else { transparent_black() })
+        })
+    });
+    let written = s.accent_color.clone();
+    let own = words(
+        "accent-own",
+        t!("My own color…"),
+        chosen.is_some_and(|color| !ACCENT_CHOICES.contains(&color)),
+        Box::new(move |window, cx| own_color_dialog(&written, window, cx)),
+    );
+    let all = named(face.title, face.desc, || name_it(div().id("accent"))).role(Role::Group);
+    let all = all.flex().flex_wrap().justify_end().items_center().gap_2().child(system).children(presets).child(own);
+    face.card(p, all.into_any_element(), Vec::new())
+}
+
+/// Asks for a color, `written` the one there is. Save leaves the dialog open while what is in its box is none.
+fn own_color_dialog(written: &str, window: &mut Window, cx: &mut App) {
+    let color = cx.new(|cx| InputState::new(window, cx).default_value(written.to_string()).placeholder("#F7630C"));
+    let keyboard = std::cell::Cell::new(Some(color.read(cx).focus_handle(cx)));
     window.open_dialog(cx, move |dialog, window, cx| {
-        if first.replace(false) {
-            input.read(cx).focus_handle(cx).focus(window, cx);
+        // (once: the dialog is made again with each frame)
+        if let Some(keyboard) = keyboard.take() {
+            keyboard.focus(window, cx);
         }
-        let input2 = input.clone();
+        let words = v_flex()
+            .pb(crate::workspace::DIALOG_RING_ROOM)
+            .gap_2()
+            .child(div().text_sm().child(t!("Write the color as #RRGGBB, for example #F7630C.")))
+            .child(Input::new(&color));
+        let color = color.clone();
         dialog
-            .title(t!("Accent color"))
+            .w(px(380.))
             .bg(Palette::for_window(window, cx).card_bg)
             .text_start(cx)
-            .w(px(380.))
-            .child(
-                v_flex()
-                    .gap_2()
-                    .pb(crate::workspace::DIALOG_RING_ROOM)
-                    .child(div().text_sm().child(t!("Write the color as #RRGGBB, for example #F7630C.")))
-                    .child(Input::new(&input)),
-            )
+            .title(t!("Accent color"))
+            .child(words)
             .footer(crate::workspace::dialog_footer(t!("Save")))
             .on_ok(move |_, _, cx| {
-                let v = input2.read(cx).value().to_string();
-                match theme::parse_hex(&v) {
-                    Some(c) => {
-                        cfg::update(cx, move |s| s.accent_color = format!("#{c:06X}"));
-                        true
-                    }
-                    None => false,
+                let color = theme::parse_hex(&color.read(cx).value());
+                if let Some(color) = color {
+                    cfg::update(cx, |s| s.accent_color = format!("#{color:06X}"));
                 }
+                color.is_some()
             })
     });
 }
 
 /// The list of themes (Quick setup has it too, in a narrower field).
 pub fn theme_field(id: &'static str, min_w: f32, p: &Palette, s: &Settings) -> AnyElement {
-    let themes = [
-        (ThemePref::System, t!("Use system setting")),
-        (ThemePref::Light, t!("Light")),
-        (ThemePref::Dark, t!("Dark")),
-        (ThemePref::Black, t!("Black (OLED)")),
-    ];
-    let current = s.theme;
-    let label = themes.iter().find(|(v, _)| *v == current).map(|(_, l)| l.to_string()).unwrap_or_default();
-    select_field_from(min_w, id, p, label, move |menu| {
-        themes.iter().fold(menu, |menu, &(v, l)| {
-            menu.item(PopupMenuItem::new(l).checked(v == current).on_click(move |_, _, cx| cfg::update(cx, |s| s.theme = v)))
-        })
-    })
+    const THEMES: [ThemePref; 4] = [ThemePref::System, ThemePref::Light, ThemePref::Dark, ThemePref::Black];
+    let names = [t!("Use system setting"), t!("Light"), t!("Dark"), t!("Black (OLED)")];
+    let chosen = THEMES.iter().position(|theme| *theme == s.theme);
+    list(id, min_w, p, names.map(SharedString::from).into(), chosen, |i, cx| cfg::update(cx, |s| s.theme = THEMES[i]))
 }
 
 /// Turns Compact menus on or off, for Appearance and Quick setup.
@@ -1158,13 +991,13 @@ pub fn set_compact_menus(s: &mut Settings, on: bool) {
     }
 }
 
-fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
+fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Entry> {
     let mut v = vec![card!(p, L::SunMoon, t!("Theme"), None, theme_field("theme", 180., p, s),), accent_card(p, s)];
     // window and menu materials are Windows' (Mica, Acrylic); elsewhere the window is solid
     if cfg!(windows) {
         v.splice(v.len() - 1..v.len() - 1, [backdrop_card(p, s), menu_material_card(p, s)]);
     }
-    v.push(section(p, t!("Window")));
+    v.push(heading(p, t!("Window")));
     v.push(card!(
         p,
         L::AppWindow,
@@ -1181,10 +1014,10 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             "anim",
             p,
             s.animations,
-            vec![
-                (AnimPref::System, if cfg!(windows) { t!("Follow Windows") } else { t!("Follow the system") }.into()),
-                (AnimPref::On, t!("On").into()),
-                (AnimPref::Off, t!("Off").into()),
+            [
+                (AnimPref::System, if cfg!(windows) { t!("Follow Windows") } else { t!("Follow the system") }),
+                (AnimPref::On, t!("On")),
+                (AnimPref::Off, t!("Off")),
             ],
             |s, v| s.animations = v,
         ),
@@ -1207,7 +1040,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
     // menu bar, so without it the switches keep their state and are grayed out
     let bar = s.menu_bar;
     let pp = *p;
-    let buttons: Vec<SubRow> = rp_core::settings::TOOLBAR_BUTTONS
+    let buttons: Vec<Under> = rp_core::settings::TOOLBAR_BUTTONS
         .iter()
         .map(|&key| {
             let (icon, label) = match key {
@@ -1232,7 +1065,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
                     })
                 })
             });
-            SubRow { title: label.to_string(), desc: None, icon: Some(icon), control }
+            Under { icon: Some(icon), title: label.to_string(), desc: None, control }
         })
         .collect();
     let why = (!bar).then(|| t!("Not available while Menu bar is off."));
@@ -1293,45 +1126,23 @@ fn line_spacing(p: &Palette, value: f32) -> AnyElement {
         .gap_2()
         .flex_wrap()
         .justify_end()
-        .child(number("line-spacing", p, percent(value), 10, min, max, "%", |s, v| s.line_spacing = v as f32 / 100.))
+        .child(number("line-spacing", p, percent(value), Steps(min, max, 10, "%"), |s, v| s.line_spacing = v as f32 / 100.))
         .child(reset("line-spacing-rustypad", "rustypad", LINE_SPACING_DEFAULT))
         .child(reset("line-spacing-notepad", "Notepad", LINE_SPACING_NOTEPAD))
         .into_any_element()
 }
 
-fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<Row> {
-    let fonts = font_choices(window);
-    let current = s.font_family.clone();
+fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<Entry> {
+    let mut fonts = font_choices(window);
     // the default is a stack of fonts: shown as "Default" with the font it comes to here
-    let default_label =
-        crate::i18n::tf("Default ({font})", &[("font", &crate::theme::editor_font(window.text_system(), rp_core::settings::DEFAULT_FONT))]);
-    let is_default = current == rp_core::settings::DEFAULT_FONT;
-    let label = if is_default { default_label.clone() } else { current.clone() };
-    let font_field = named(
-        t!("Font"),
-        Some(t!("By default the first installed of the usual monospace fonts, such as Cascadia Mono on Windows 11.")),
-        || {
-            select_field("font", p, label.clone(), move |mut menu| {
-                menu = menu.item(
-                    PopupMenuItem::new(default_label.clone())
-                        .checked(is_default)
-                        .on_click(|_, _, cx| cfg::update(cx, |s| s.font_family = rp_core::settings::DEFAULT_FONT.into())),
-                );
-                let mut list = fonts.clone();
-                if !is_default && !list.contains(&current) {
-                    list.insert(0, current.clone());
-                }
-                for name in list {
-                    let on = name == current;
-                    let n = name.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(name).checked(on).on_click(move |_, _, cx| cfg::update(cx, |s| s.font_family = n.clone())),
-                    );
-                }
-                menu
-            })
-        },
-    );
+    let stack = rp_core::settings::DEFAULT_FONT;
+    let default = crate::i18n::tf("Default ({font})", &[("font", &theme::editor_font(window.text_system(), stack))]);
+    if s.font_family != stack && !fonts.contains(&s.font_family) {
+        fonts.insert(0, s.font_family.clone());
+    }
+    let shown = std::iter::once(default).chain(fonts.iter().cloned()).map(SharedString::from).collect();
+    fonts.insert(0, stack.to_string());
+    let chosen = fonts.iter().position(|font| *font == s.font_family);
     let minimap_children = vec![
         sub_row!(
             t!("Only when the file needs a scrollbar"),
@@ -1345,29 +1156,29 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
                 "mm-click",
                 p,
                 s.minimap_click,
-                vec![
-                    (MinimapClick::Line, t!("Jump to the clicked line").into()),
-                    (MinimapClick::Proportional, t!("Jump to the same part of the file").into()),
+                [
+                    (MinimapClick::Line, t!("Jump to the clicked line")),
+                    (MinimapClick::Proportional, t!("Jump to the same part of the file")),
                 ],
                 |s, v| s.minimap_click = v,
             ),
         ),
     ];
     let mut v = vec![
-        section(p, t!("Text")),
+        heading(p, t!("Text")),
         card!(
             p,
             L::Type,
             t!("Font"),
             Some(t!("By default the first installed of the usual monospace fonts, such as Cascadia Mono on Windows 11.")),
-            font_field
+            list("font", FIELD_MIN, p, shown, chosen, move |i, cx| cfg::update(cx, |s| s.font_family.clone_from(&fonts[i]))),
         ),
         card!(
             p,
             L::ALargeSmall,
             t!("Font size"),
             None,
-            number("font-size", p, s.font_size as u32, 1, 6, 72, " pt", |s, v| s.font_size = v as f32),
+            number("font-size", p, s.font_size as u32, Steps(6, 72, 1, " pt"), |s, v| s.font_size = v as f32),
         ),
         card!(
             p,
@@ -1399,7 +1210,7 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
             )),
             sw("word-count", p, s.word_count, |s, v| s.word_count = v),
         ),
-        section(p, t!("Code")),
+        heading(p, t!("Code")),
         card!(
             p,
             L::Highlighter,
@@ -1423,11 +1234,11 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
                 "ln-style",
                 p,
                 s.line_number_highlight,
-                vec![
-                    (LineNumberHighlight::None, t!("None").into()),
-                    (LineNumberHighlight::Bold, t!("Bold").into()),
-                    (LineNumberHighlight::Underline, t!("Underline").into()),
-                    (LineNumberHighlight::Both, t!("Underline and bold").into()),
+                [
+                    (LineNumberHighlight::None, t!("None")),
+                    (LineNumberHighlight::Bold, t!("Bold")),
+                    (LineNumberHighlight::Underline, t!("Underline")),
+                    (LineNumberHighlight::Both, t!("Underline and bold")),
                 ],
                 |s, v| s.line_number_highlight = v,
             ),
@@ -1492,7 +1303,7 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
     // spelling uses the system's dictionaries (rp_win::spell): Windows' own, or Hunspell's on Linux,
     // where there is no Autocorrect (no system list of corrections); NSSpellChecker is still to come
     if rp_win::spell::PORTED {
-        v.extend([section(p, t!("Spelling")), spelling_card(p, s)]);
+        v.extend([heading(p, t!("Spelling")), spelling_card(p, s)]);
         if rp_win::spell::AUTOCORRECT {
             v.push(card_with_notes!(
                 p,
@@ -1520,7 +1331,7 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
         ]);
     }
     v.extend([
-        section(p, t!("Math expressions")),
+        heading(p, t!("Math expressions")),
         card!(
             p,
             L::Calculator,
@@ -1529,13 +1340,13 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
             sw("calc-lines", p, s.evaluate_lines, |s, v| s.evaluate_lines = v),
         ),
         power_rules_card("power-rules", p, s),
-        section(p, t!("Typing")),
+        heading(p, t!("Typing")),
         card!(
             p,
             L::ListIndentIncrease,
             t!("Tab size"),
             Some(t!("Columns per indent level.")),
-            number("tab-size", p, s.tab_size as u32, 1, 1, 16, "", |s, v| s.tab_size = v as u8),
+            number("tab-size", p, s.tab_size as u32, Steps(1, 16, 1, ""), |s, v| s.tab_size = v as u8),
         ),
         card!(
             p,
@@ -1589,7 +1400,7 @@ fn editor(p: &Palette, s: &Settings, window: &mut Window, cx: &mut App) -> Vec<R
         L::Gauge,
         t!("Large files"),
         Some(t!("Files larger than this open without highlighting, minimap, change markers and word count, so they stay fast.")),
-        number("large", p, s.large_file_mb, 8, 1, 1024, " MB", |s, v| s.large_file_mb = v),
+        number("large", p, s.large_file_mb, Steps(1, 1024, 8, " MB"), |s, v| s.large_file_mb = v),
     )]);
     v
 }
@@ -1607,7 +1418,7 @@ fn spelling_notes() -> Vec<String> {
     }
 }
 
-fn spelling_card(p: &Palette, s: &Settings) -> Row {
+fn spelling_card(p: &Palette, s: &Settings) -> Entry {
     card_with_notes!(
         p,
         L::SpellCheck,
@@ -1626,36 +1437,26 @@ fn spelling_card(p: &Palette, s: &Settings) -> Row {
     )
 }
 
-fn spell_language_card(p: &Palette, s: &Settings) -> Row {
-    let langs = crate::spelling::languages().to_vec();
-    let name = crate::spelling::dictionary_name;
-    let current = s.spell_language.clone();
+fn spell_language_card(p: &Palette, s: &Settings) -> Entry {
+    // (the first: none of its own; one that is no longer installed stays on the list while it is chosen)
+    let mut tags = vec![String::new()];
+    tags.extend_from_slice(crate::spelling::languages());
+    if !tags.contains(&s.spell_language) {
+        tags.push(s.spell_language.clone());
+    }
     let desc = if cfg!(windows) {
         t!("The dictionary to check with. The list shows the languages installed in Windows.")
     } else {
         t!("The dictionary to check with. The list shows the Hunspell dictionaries installed on the system.")
     };
-    let label = if current.is_empty() { t!("Same as the app").to_string() } else { name(&current) };
-    let field = named(t!("Spelling language"), Some(desc), || {
-        select_field("spell-lang", p, label, move |mut menu| {
-            let auto = current.is_empty();
-            menu = menu.item(
-                PopupMenuItem::new(t!("Same as the app")).checked(auto).on_click(|_, _, cx| cfg::update(cx, |s| s.spell_language.clear())),
-            );
-            for tag in langs.iter().cloned() {
-                let on = tag == current;
-                let t2 = tag.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(name(&tag)).checked(on).on_click(move |_, _, cx| cfg::update(cx, |s| s.spell_language = t2.clone())),
-                );
-            }
-            menu
-        })
-    });
-    card!(p, L::Languages, t!("Spelling language"), Some(desc), field,)
+    let names =
+        tags.iter().map(|tag| if tag.is_empty() { t!("Same as the app").into() } else { crate::spelling::dictionary_name(tag).into() });
+    let (names, chosen) = (names.collect(), tags.iter().position(|tag| *tag == s.spell_language));
+    let field = || list("spell-lang", FIELD_MIN, p, names, chosen, move |i, cx| cfg::update(cx, |s| s.spell_language.clone_from(&tags[i])));
+    card!(p, L::Languages, t!("Spelling language"), Some(desc), field())
 }
 
-fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
+fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Entry> {
     let delay_children = vec![sub_row!(
         t!("Delay"),
         Some(t!("How long after the last change the file is saved.")),
@@ -1665,17 +1466,14 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             s.autosave_delay_ms,
             [500u32, 1000, 2000, 5000, 10000, 30000, 60000]
                 .into_iter()
-                .map(|ms| (ms, if ms < 1000 { format!("{ms} ms") } else { format!("{} s", ms / 1000) }))
-                .collect(),
+                .map(|ms| (ms, if ms < 1000 { format!("{ms} ms") } else { format!("{} s", ms / 1000) })),
             |s, v| s.autosave_delay_ms = v,
         ),
     )];
-    let enc_choices: Vec<(TextEncoding, String)> =
-        TextEncoding::choices().into_iter().take(4).map(|e| (e, crate::menus::encoding_label(e))).collect();
     let assoc_on = rp_win::assoc::is_registered();
     let notepad_on = rp_win::notepad::is_redirected();
     let mut v = vec![
-        section(p, t!("Saving")),
+        heading(p, t!("Saving")),
         expander!(
             "autosave",
             p,
@@ -1688,11 +1486,11 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
                 "autosave",
                 p,
                 s.autosave,
-                vec![
-                    (AutoSaveMode::Off, t!("Off").into()),
-                    (AutoSaveMode::AfterDelay, t!("After a delay").into()),
-                    (AutoSaveMode::OnFocusChange, t!("When the editor loses focus").into()),
-                    (AutoSaveMode::OnWindowChange, t!("When the window loses focus").into()),
+                [
+                    (AutoSaveMode::Off, t!("Off")),
+                    (AutoSaveMode::AfterDelay, t!("After a delay")),
+                    (AutoSaveMode::OnFocusChange, t!("When the editor loses focus")),
+                    (AutoSaveMode::OnWindowChange, t!("When the window loses focus")),
                 ],
                 |s, v| s.autosave = v,
             )),
@@ -1720,22 +1518,26 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             Some(t!("When there are no unsaved changes here. With unsaved changes you are asked.")),
             sw("reload", p, s.reload_changed_files, |s, v| s.reload_changed_files = v),
         ),
-        section(p, t!("New documents")),
+        heading(p, t!("New documents")),
         card!(
             p,
             L::Binary,
             t!("Encoding"),
             Some(t!("Used for new documents. Opened files keep the encoding they are in.")),
-            dropdown("def-enc", p, s.default_encoding, enc_choices, |s, v| s.default_encoding = v),
+            dropdown(
+                "def-enc",
+                p,
+                s.default_encoding,
+                TextEncoding::choices().into_iter().take(4).map(|e| (e, crate::menus::encoding_label(e))),
+                |s, v| s.default_encoding = v
+            ),
         ),
         card!(
             p,
             L::TextWrap,
             t!("Line ending"),
             Some(t!("Used for new documents. Opened files keep their own.")),
-            dropdown("def-eol", p, s.default_eol, Eol::ALL.iter().map(|e| (*e, e.display_name().to_string())).collect(), |s, v| {
-                s.default_eol = v
-            }),
+            dropdown("def-eol", p, s.default_eol, Eol::ALL.iter().map(|e| (*e, e.display_name())), |s, v| s.default_eol = v),
         ),
     ];
     // Linux: "Open with" goes through the applications menu entry, which only an installed copy
@@ -1743,7 +1545,7 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
     if !cfg!(windows) && !rp_win::desktop::integrates() {
         return v;
     }
-    v.push(section(p, if cfg!(windows) { t!("Windows") } else { t!("Desktop") }));
+    v.push(heading(p, if cfg!(windows) { t!("Windows") } else { t!("Desktop") }));
     v.push(card!(
         p,
         L::FileText,
@@ -1839,7 +1641,7 @@ fn confirm_remove_appimage(image: std::path::PathBuf, window: &mut Window, cx: &
 }
 
 /// The expression evaluator's page (`crate::evaluator`).
-fn evaluator(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
+fn evaluator(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Entry> {
     let waiting = ui(cx).capturing == Some(EVALUATOR_KEYS);
     let shown = if waiting { t!("Press keys…").to_string() } else { rp_core::keymap::pretty(&s.evaluator_shortcut) };
     let title = t!("Evaluator shortcut");
@@ -1855,16 +1657,6 @@ fn evaluator(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
     if let Some((command, _)) = same {
         notes.push(format!("{} {}", t!("Same shortcut:"), crate::actions::label(command, cx)));
     }
-    let pick = |window: &mut Window, cx: &mut App| {
-        let had_keyboard = window.focused(cx);
-        let u = ui(cx);
-        u.capturing = Some(EVALUATOR_KEYS);
-        u.before_keys = had_keyboard.filter(|f| u.keys_focus.as_ref() != Some(f));
-        if let Some(f) = u.keys_focus.clone() {
-            window.focus(&f, cx);
-        }
-        window.refresh();
-    };
     vec![
         card!(
             p,
@@ -1881,7 +1673,7 @@ fn evaluator(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             title,
             Some(t!("Click and press the new keys to change it.")),
             {
-                let button = button_drawn("evaluator-keys", p, shown.clone(), pick)
+                let button = button_drawn("evaluator-keys", p, shown.clone(), |window, cx| wait_for_keys(EVALUATOR_KEYS, window, cx))
                     .aria_label(format!("{title}: {shown}"))
                     .when(waiting, |d| d.bg(p.selection).text_color(p.accent));
                 stop("evaluator-keys", p, Frame::Inside(theme::RADIUS_SM), button)
@@ -1893,19 +1685,15 @@ fn evaluator(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
 }
 
 /// The rules for powers, one setting for the editor's expressions and the evaluator's: on both pages.
-fn power_rules_card(id: &'static str, p: &Palette, s: &Settings) -> Row {
+fn power_rules_card(id: &'static str, p: &Palette, s: &Settings) -> Entry {
     card!(
         p,
         L::Superscript,
         t!("Rules for powers"),
         Some(t!("In Excel, -2^2 is 4 and 2^3^2 is 64. In most programming languages, as in mathematics, they are -4 and 512.")),
-        dropdown(
-            id,
-            p,
-            s.power_rules,
-            vec![(PowerRules::Excel, "Excel".into()), (PowerRules::Programming, t!("Programming languages").into())],
-            |s, v| s.power_rules = v,
-        ),
+        dropdown(id, p, s.power_rules, [(PowerRules::Excel, "Excel"), (PowerRules::Programming, t!("Programming languages"))], |s, v| s
+            .power_rules =
+            v,),
     )
 }
 
@@ -1918,172 +1706,151 @@ fn association_extensions() -> Vec<&'static str> {
     v
 }
 
-fn actions_page(p: &Palette, s: &Settings, scroll: &ScrollHandle, window: &mut Window, cx: &mut App) -> Vec<Row> {
-    let capturing = ui(cx).capturing;
-    let conflicts = rp_core::keymap::conflicts(&s.keybindings);
-    let mut rows = vec![];
-    let mut group = None;
-    let mut grid = div().px_4().py_3().flex().flex_wrap().gap_x_6().gap_y_0p5();
-    let mut all = Vec::new();
-    let mut first = None;
-    for (i, (cmd, keys)) in rp_core::keymap::effective(&s.keybindings).into_iter().enumerate() {
-        if group != Some(cmd.group) {
-            if group.is_some() {
-                all.push(std::mem::replace(&mut grid, div().px_4().py_3().flex().flex_wrap().gap_x_6().gap_y_0p5()).into_any_element());
-            }
-            let heading = crate::i18n::t(cmd.group.label());
-            all.push(
-                div()
-                    .id(SharedString::from(format!("kb-group-{heading}")))
-                    .role(Role::Heading)
-                    .aria_level(3)
-                    .aria_label(heading)
-                    .px_4()
-                    .pt_3()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text_secondary)
-                    .child(heading)
-                    .into_any_element(),
-            );
-            group = Some(cmd.group);
-        }
-        let custom = s.keybindings.contains_key(cmd.action);
-        let clash = conflicts
-            .get(cmd.action)
-            .and_then(|o| rp_core::keymap::command(o))
-            .map(|o| format!("{} {}", t!("Same shortcut:"), crate::actions::label(o, cx)));
-        let waiting = capturing == Some(cmd.action);
-        let shown: SharedString = if waiting {
-            t!("Press keys…").into()
-        } else if keys.is_empty() {
-            "—".into()
-        } else {
-            keys.iter().map(|k| rp_core::keymap::pretty(k)).collect::<Vec<_>>().join("  ").into()
-        };
-        let act = cmd.action;
-        let row_focus = stop_focus(("kb-stop", i), window, cx);
-        let reset_focus = stop_focus(("kb-reset-stop", i), window, cx);
-        first.get_or_insert_with(|| row_focus.clone());
-        let pick = move |window: &mut Window, cx: &mut App| {
-            let had_keyboard = window.focused(cx);
-            let u = ui(cx);
-            u.capturing = Some(act);
-            u.before_keys = had_keyboard.filter(|f| u.keys_focus.as_ref() != Some(f));
-            if let Some(f) = u.keys_focus.clone() {
-                window.focus(&f, cx);
-            }
-            window.refresh();
-        };
-        // (for screen readers a button: the command, then its keys and a clash)
-        let heard = match &clash {
-            Some(clash) if !waiting => format!("{shown}. {clash}"),
-            _ => shown.to_string(),
-        };
-        let row = h_flex()
-            .id(("kb", i))
-            .role(Role::Button)
-            .aria_label(crate::actions::label(cmd, cx))
-            .aria_description(heard)
-            .on_a11y_action(AccessibleAction::Click, move |_, window, cx| pick(window, cx))
-            .w(px(380.))
-            .h(px(32.))
-            .px_2()
-            .rounded(theme::RADIUS_SM)
-            .justify_between()
-            .items_center()
-            .text_sm()
-            .cursor_pointer()
-            .hover(|st| st.bg(p.pressed))
-            .when(waiting, |d| d.bg(p.selection))
-            .on_click(move |_, window, cx| pick(window, cx))
-            .child(crate::actions::label(cmd, cx))
-            .child(
-                h_flex()
-                    .id(("kb-keys", i))
-                    .gap_1()
-                    .items_center()
-                    .child(
-                        div()
-                            .px_2()
-                            .py_0p5()
-                            .rounded(px(4.))
-                            .border_1()
-                            .border_color(if clash.is_some() && !waiting { p.danger } else { p.border })
-                            .text_xs()
-                            .text_color(if clash.is_some() && !waiting {
-                                p.danger
-                            } else if waiting || custom {
-                                p.accent
-                            } else {
-                                p.text_secondary
-                            })
-                            .child(shown),
-                    )
-                    .when_some(clash.filter(|_| !waiting), |d, tip| {
-                        d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
-                    })
-                    .when(custom && !waiting, |d| {
-                        // (it goes with the change it takes back, so the keyboard goes to the command)
-                        let row_focus = row_focus.clone();
-                        let restore = move |window: &mut Window, cx: &mut App| {
-                            cfg::update(cx, |s| {
-                                s.keybindings.remove(act);
-                            });
-                            window.focus(&row_focus, cx);
-                            window.refresh();
-                        };
-                        let a11y_restore = restore.clone();
-                        let button = div()
-                            .id(("kb-reset", i))
-                            .role(Role::Button)
-                            .aria_label(t!("Restore default"))
-                            .aria_description(crate::actions::label(cmd, cx))
-                            .on_a11y_action(AccessibleAction::Click, move |_, window, cx| a11y_restore(window, cx))
-                            .px_1()
-                            .rounded(theme::RADIUS_SM)
-                            .text_xs()
-                            .text_color(p.text_secondary)
-                            .hover(|st| st.bg(p.pressed))
-                            .child("↺")
-                            .on_click(move |_, window, cx| {
-                                cx.stop_propagation();
-                                restore(window, cx);
-                            });
-                        d.child(tab_stop(button, &reset_focus, p, Some(scroll), window))
-                    }),
-            );
-        grid = grid.child(tab_stop(row, &row_focus, p, Some(scroll), window));
+/// Waits for the new keys of `what`, a command or the evaluator's shortcut (`Ui::capturing`): the keyboard goes to
+/// Settings itself, and comes back to where it was with the keys (`capture_key`).
+fn wait_for_keys(what: &'static str, window: &mut Window, cx: &mut App) {
+    let from = window.focused(cx);
+    let ui = ui(cx);
+    ui.capturing = Some(what);
+    ui.before_keys = from.filter(|from| ui.keys_focus.as_ref() != Some(from));
+    let to = ui.keys_focus.clone();
+    if let Some(to) = to {
+        window.focus(&to, cx);
     }
-    all.push(grid.into_any_element());
+    window.refresh();
+}
+
+/// The Actions page: one card with every command and its keys, group by group.
+fn actions_page(p: &Palette, s: &Settings, scroll: &ScrollHandle, window: &mut Window, cx: &mut App) -> Vec<Entry> {
+    let face = Face {
+        icon: L::Keyboard,
+        title: t!("Keyboard shortcuts"),
+        desc: Some(t!(
+            "To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default."
+        )),
+    };
+    let taken = rp_core::keymap::conflicts(&s.keybindings);
+    let commands = rp_core::keymap::effective(&s.keybindings);
+    let first = stop_focus(("kb-stop", 0usize), window, cx);
+    let mut groups = v_flex();
+    let mut at = 0;
+    for commands in commands.chunk_by(|a, b| a.0.group == b.0.group) {
+        let name = crate::i18n::t(commands[0].0.group.label());
+        let title = div()
+            .id(SharedString::from(format!("kb-group-{name}")))
+            .role(Role::Heading)
+            .aria_level(3)
+            .aria_label(name)
+            .quiet(p)
+            .font_weight(FontWeight::SEMIBOLD)
+            .pt_3()
+            .px_4()
+            .child(name);
+        let mut rows = div().flex().flex_wrap().gap_y_0p5().gap_x_6().py_3().px_4();
+        for (command, keys) in commands {
+            let other = taken.get(command.action).and_then(|other| rp_core::keymap::command(other));
+            let shortcut = Shortcut {
+                command,
+                keys: keys.iter().map(|k| rp_core::keymap::pretty(k)).collect::<Vec<_>>().join("  "),
+                changed: s.keybindings.contains_key(command.action),
+                clash: other.map(|other| format!("{} {}", t!("Same shortcut:"), crate::actions::label(other, cx))),
+                waiting: ui(cx).capturing == Some(command.action),
+            };
+            rows = rows.child(shortcut.row(at, p, scroll, window, cx));
+            at += 1;
+        }
+        groups = groups.child(title).child(rows);
+    }
     let restore_all = (!s.keybindings.is_empty()).then(|| {
-        let focus = stop_focus("kb-reset-all-stop", window, cx);
+        let keyboard = stop_focus("kb-reset-all-stop", window, cx);
         // (it goes when nothing is changed any more: the keyboard goes to the first command)
         let button = button_drawn("kb-reset-all", p, t!("Restore all"), move |window, cx| {
             cfg::update(cx, |s| s.keybindings.clear());
-            if let Some(first) = &first {
-                window.focus(first, cx);
-            }
+            window.focus(&first, cx);
         });
-        tab_stop(button, &focus, p, Some(scroll), window).into_any_element()
+        tab_stop(button, &keyboard, p, Some(scroll), window).into_any_element()
     });
-    rows.push(Row {
-        title: t!("Keyboard shortcuts").to_string(),
-        desc: Some(t!("To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default.").to_string()),
-        el: shell(p)
-            .child(card_body(
-                p,
-                L::Keyboard,
-                t!("Keyboard shortcuts"),
-                Some(t!("To change a shortcut, click a command and press the new keys (Esc: cancel, Backspace: no shortcut). ↺ restores the default.")),
-                restore_all,
-            ))
-            .child(div().h(px(1.)).bg(p.divider))
-            .children(all)
-            .into_any_element(),
-        section: false,
-    });
-    rows
+    let head = line(p, Place::Card, Some(face.icon), face.title, face.desc, restore_all);
+    vec![face.entry(plate(p).child(head).child(div().bg(p.divider).h(px(1.))).child(groups))]
+}
+
+/// A command on the Actions page.
+struct Shortcut {
+    command: &'static rp_core::keymap::Command,
+    /// Its keys as they are written, none when it has no shortcut.
+    keys: String,
+    /// They are not its default ones.
+    changed: bool,
+    /// Which other command has them too.
+    clash: Option<String>,
+    /// The next keys pressed will be its own.
+    waiting: bool,
+}
+
+impl Shortcut {
+    /// The command's row, a button that waits for new keys, the `i`th on the page.
+    fn row(self, i: usize, p: &Palette, scroll: &ScrollHandle, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+        let (action, name) = (self.command.action, crate::actions::label(self.command, cx));
+        let shown = match self.keys.as_str() {
+            _ if self.waiting => t!("Press keys…").to_string(),
+            "" => "—".to_string(),
+            keys => keys.to_string(),
+        };
+        let clash = self.clash.filter(|_| !self.waiting);
+        let (edge, ink) = match clash {
+            Some(_) => (p.danger, p.danger),
+            None if self.waiting || self.changed => (p.border, p.accent),
+            None => (p.border, p.text_secondary),
+        };
+        let heard = [Some(shown.clone()), clash.clone()].into_iter().flatten().collect::<Vec<_>>().join(". ");
+        let keyboard = stop_focus(("kb-stop", i), window, cx);
+        let undo_keyboard = stop_focus(("kb-reset-stop", i), window, cx);
+        let undo = (self.changed && !self.waiting).then(|| {
+            // (it goes with the change it takes back, so the keyboard goes to the command)
+            let back_to = keyboard.clone();
+            let undo = div()
+                .id(("kb-reset", i))
+                .role(Role::Button)
+                .aria_label(t!("Restore default"))
+                .aria_description(name.clone())
+                .press(move |window, cx| {
+                    // (the row's own press would wait for new keys)
+                    cx.stop_propagation();
+                    cfg::update(cx, |s| {
+                        s.keybindings.remove(action);
+                    });
+                    window.focus(&back_to, cx);
+                    window.refresh();
+                })
+                .quiet(p)
+                .px_1()
+                .rounded(theme::RADIUS_SM)
+                .hover(|look| look.bg(p.pressed))
+                .child("↺");
+            tab_stop(undo, &undo_keyboard, p, Some(scroll), window)
+        });
+        let keys = div().border_1().border_color(edge).rounded(px(4.)).py_0p5().px_2().text_xs().text_color(ink).child(shown);
+        let keys = h_flex().id(("kb-keys", i)).items_center().gap_1().when_some(clash, |d, clash| d.tip(clash)).child(keys).children(undo);
+        let row = h_flex()
+            .id(("kb", i))
+            .role(Role::Button)
+            .aria_label(name.clone())
+            .aria_description(heard)
+            .press(move |window, cx| wait_for_keys(action, window, cx))
+            .items_center()
+            .justify_between()
+            .h(px(32.))
+            .w(px(380.))
+            .px_2()
+            .rounded(theme::RADIUS_SM)
+            .cursor_pointer()
+            .hover(|look| look.bg(p.pressed))
+            .when(self.waiting, |d| d.bg(p.selection))
+            .text_sm()
+            .child(name)
+            .child(keys);
+        tab_stop(row, &keyboard, p, Some(scroll), window)
+    }
 }
 
 /// A keystroke typed in any window: whether it was the one that a command waits for.
@@ -2151,7 +1918,7 @@ pub fn evaluator_keys_kept(cx: &mut App) -> bool {
     false
 }
 
-fn advanced(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
+fn advanced(p: &Palette, s: &Settings) -> Vec<Entry> {
     let mut v = vec![];
     if !cfg!(target_os = "macos") {
         // (Linux: an XDG autostart entry, and the icon is the desktop's tray, where it has one)
@@ -2170,15 +1937,16 @@ fn advanced(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
             sw("background", p, s.run_in_background, |s, v| s.run_in_background = v),
         ));
     }
-    v.push(section(p, t!("Settings")));
-    v.push(link_row(p, "edit-file", L::FilePen, t!("Edit settings file"), Some(t!("settings.toml opens in rustypad")), |window, cx| {
-        if let Some(path) = rp_core::paths::settings_file() {
-            let _ = cfg::get(cx).save(rp_core::latest::Turn::next());
-            window.dispatch_action(Box::new(crate::OpenPath(path.display().to_string())), cx);
-        }
+    v.push(heading(p, t!("Settings")));
+    let link = |id, icon, title, desc, run: fn(&mut Window, &mut App)| Face { icon, title, desc }.link(p, id, run);
+    v.push(link("edit-file", L::FilePen, t!("Edit settings file"), Some(t!("settings.toml opens in rustypad")), |window, cx| {
+        let Some(path) = rp_core::paths::settings_file() else { return };
+        // (as they are now, also when nothing was changed yet and there is no file)
+        let _ = cfg::get(cx).save(rp_core::latest::Turn::next());
+        window.dispatch_action(Box::new(crate::OpenPath(path.display().to_string())), cx);
     }));
-    v.push(link_row(p, "export", L::Upload, t!("Export settings"), None, |_, cx| export_settings(cx)));
-    v.push(link_row(p, "import", L::Download, t!("Import settings"), None, |_, cx| import_settings(cx)));
+    v.push(link("export", L::Upload, t!("Export settings"), None, |_, cx| export_settings(cx)));
+    v.push(link("import", L::Download, t!("Import settings"), None, |_, cx| import_settings(cx)));
     v.push(card!(
         p,
         L::RotateCcw,
@@ -2195,19 +1963,13 @@ fn advanced(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
             })
         }),
     ));
-    v.push(link_row(
-        p,
-        "open-data",
-        L::FolderOpen,
-        t!("Open log and settings folder"),
-        rp_core::paths::local_dir().map(|d| d.display().to_string()).as_deref(),
-        |_, _| {
-            if let Some(d) = rp_core::paths::local_dir() {
-                let _ = std::fs::create_dir_all(&d);
-                rp_win::system::open_url(&d.display().to_string());
-            }
-        },
-    ));
+    let folder = rp_core::paths::local_dir().map(|dir| dir.display().to_string());
+    v.push(link("open-data", L::FolderOpen, t!("Open log and settings folder"), folder.as_deref(), |_, _| {
+        if let Some(dir) = rp_core::paths::local_dir() {
+            let _ = std::fs::create_dir_all(&dir);
+            rp_win::system::open_url(&dir.display().to_string());
+        }
+    }));
     v
 }
 
@@ -2243,85 +2005,70 @@ fn import_settings(cx: &mut App) {
 
 /// The About page's top: the logo beside the name (the wordmark, as rustyfiles' About page has
 /// its own), in the theme's ink. Screen readers hear it as a picture named rustypad.
-fn about_wordmark(p: &Palette) -> Row {
+fn about_wordmark(p: &Palette) -> Entry {
     use crate::assets::{WORDMARK, WORDMARK_HEIGHT, WORDMARK_ON_LIGHT, wordmark_aspect};
-    Row {
-        title: "rustypad".into(),
-        desc: None,
-        el: div()
-            .id("about-wordmark")
-            .role(Role::Image)
-            .aria_label("rustypad")
-            .px_1()
-            .pt_2()
-            .pb_3()
-            .child(img(if p.dark { WORDMARK } else { WORDMARK_ON_LIGHT }).h(px(WORDMARK_HEIGHT)).w(px(WORDMARK_HEIGHT * wordmark_aspect())))
-            .into_any_element(),
-        section: false,
-    }
+    Entry::unsearched(
+        div().id("about-wordmark").role(Role::Image).aria_label("rustypad").px_1().pt_2().pb_3().child(
+            img(if p.dark { WORDMARK } else { WORDMARK_ON_LIGHT }).h(px(WORDMARK_HEIGHT)).w(px(WORDMARK_HEIGHT * wordmark_aspect())),
+        ),
+    )
 }
 
-fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
-    let ver = crate::installer::version_full();
-    let version = format!("{} {ver}", t!("Version:"));
-    let version_heard = format!("{version}. {}", t!("A fast text editor with syntax highlighting."));
-    let ver2 = ver.clone();
-    let pp = *p;
-    let libs: Vec<(String, Option<String>, AnyElement)> = [
-        ("GPUI", "Apache-2.0"),
-        ("gpui-kit, gpui-component", "Apache-2.0"),
-        ("syntect, two-face (bat's grammars)", "MIT"),
-        ("ropey", "MIT"),
-        ("encoding_rs, chardetng", "MIT / Apache-2.0"),
-        ("Velopack", "MIT"),
-        ("windows-rs", "MIT / Apache-2.0"),
-        ("Lucide icons", "ISC"),
-        ("Cascadia Mono", "SIL OFL 1.1"),
-        ("Bricolage Grotesque", "SIL OFL 1.1"),
-        ("serde, toml, similar, csv, interprocess", "MIT / Apache-2.0"),
-        ("spellbook", "MPL-2.0"),
-        ("FreeType", "FreeType License"),
-        ("rustyfiles", "MIT"),
-    ]
-    .iter()
-    // only the Linux program has these two in it
-    .filter(|(name, _)| cfg!(target_os = "linux") || !matches!(*name, "spellbook" | "FreeType"))
-    .enumerate()
-    .map(|(i, (n, l))| (n.to_string(), Some(l.to_string()), named(n, Some(l), || words(("lib", i)).into_any_element())))
-    .collect();
-    let mut v = vec![
+/// What Settings › About names of what others made, with its license. `THIRD_PARTY_NOTICES` has all of it.
+const LIBRARIES: &[(&str, &str)] = &[
+    ("GPUI", "Apache-2.0"),
+    ("gpui-kit, gpui-component", "Apache-2.0"),
+    ("syntect, two-face (bat's grammars)", "MIT"),
+    ("ropey", "MIT"),
+    ("encoding_rs, chardetng", "MIT / Apache-2.0"),
+    ("Velopack", "MIT"),
+    ("windows-rs", "MIT / Apache-2.0"),
+    ("Lucide icons", "ISC"),
+    ("Cascadia Mono", "SIL OFL 1.1"),
+    ("Bricolage Grotesque", "SIL OFL 1.1"),
+    ("serde, toml, similar, csv, interprocess", "MIT / Apache-2.0"),
+    // (the Linux program alone has these two in it)
+    #[cfg(target_os = "linux")]
+    ("spellbook", "MPL-2.0"),
+    #[cfg(target_os = "linux")]
+    ("FreeType", "FreeType License"),
+];
+
+/// The app's name with its version, which Copy puts on the clipboard for a bug report.
+fn version_card(p: &Palette) -> Entry {
+    const APP: &str = "rustypad";
+    let number = crate::installer::version_full();
+    let version = format!("{} {number}", t!("Version:"));
+    let about = t!("A fast text editor with syntax highlighting.");
+    let heard = format!("{version}. {about}");
+    let (heard, copy) = named(APP, Some(&heard), || {
+        let copied = format!("{APP} {number}");
+        let copy = move |_: &mut Window, cx: &mut App| cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+        (words("about-words"), button("copy-ver", p, t!("Copy"), copy))
+    });
+    let shown = v_flex()
+        .min_w_0()
+        .flex_1()
+        .child(div().font_weight(FontWeight::SEMIBOLD).text_base().child(APP))
+        .children([version.clone(), about.to_string()].map(|line| div().quiet(p).child(line)));
+    let icon = Icon::new(L::FileCode).flex_shrink_0().text_color(p.text).size(px(18.));
+    let row = h_flex().items_center().gap_4().py_3().px_4().child(icon).child(shown).child(heard).child(copy);
+    Entry { el: plate(p).child(row).into_any_element(), words: Some(format!("{APP} {version}")) }
+}
+
+fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Entry> {
+    let web = |page: &'static str| move |_: &mut Window, _: &mut App| rp_win::system::open_url(&format!("{}{page}", rp_core::REPO_URL));
+    let link = |id, icon, title, desc, page| Face { icon, title, desc }.link(p, id, web(page));
+    let next_betas_too = crate::installer::is_beta(env!("CARGO_PKG_VERSION")) && !s.beta_updates;
+    let libraries = LIBRARIES.iter().enumerate().map(|(i, &(name, license))| Under {
+        icon: None,
+        title: name.to_string(),
+        desc: Some(license.to_string()),
+        control: named(name, Some(license), || words(("lib", i)).into_any_element()),
+    });
+    vec![
         about_wordmark(p),
-        Row {
-            title: "rustypad".into(),
-            desc: Some(version.clone()),
-            el: shell(p)
-                .child(
-                    h_flex()
-                        .px_4()
-                        .py_3()
-                        .gap_4()
-                        .items_center()
-                        .child(Icon::new(L::FileCode).size(px(18.)).flex_shrink_0().text_color(p.text))
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child("rustypad"))
-                                .child(div().text_xs().text_color(p.text_secondary).child(version))
-                                .child(
-                                    div().text_xs().text_color(p.text_secondary).child(t!("A fast text editor with syntax highlighting.")),
-                                ),
-                        )
-                        .child(named("rustypad", Some(&version_heard), || words("about-words")))
-                        .child(named("rustypad", Some(&version_heard), || {
-                            button("copy-ver", p, t!("Copy"), move |_, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(format!("rustypad {ver2}")))
-                            })
-                        })),
-                )
-                .into_any_element(),
-            section: false,
-        },
+        version_card(p),
         update_card(p),
         card!(
             p,
@@ -2334,7 +2081,7 @@ fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             p,
             L::Sparkles,
             t!("Take beta versions too"),
-            Some(if crate::installer::is_beta(env!("CARGO_PKG_VERSION")) && !s.beta_updates {
+            Some(if next_betas_too {
                 t!("This copy is a beta version: it takes the next betas with the switch off too, and moves to the release when it is out.")
             } else {
                 t!(
@@ -2343,41 +2090,31 @@ fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
             }),
             sw("beta-upd", p, s.beta_updates, |s, v| s.beta_updates = v),
         ),
-        section(p, "GitHub"),
-        link_row(
+        heading(p, "GitHub"),
+        link("gh-star", L::Star, t!("Star it on GitHub"), Some(t!("If rustypad is useful to you, it helps others find it.")), ""),
+        Face {
+            icon: L::Coffee,
+            title: t!("Buy a coffee for the developer"),
+            desc: Some(t!("I build rustypad on my own; every bit of support helps me keep going.")),
+        }
+        .link(p, "coffee", |_, _| rp_win::system::open_url(rp_core::DONATE_URL)),
+        link("gh-issue", L::MessageSquare, t!("Report a bug or suggest something"), None, "/issues/new"),
+        link("gh-notes", L::ScrollText, t!("Release notes"), None, RELEASES),
+        heading(p, t!("Companion")),
+        Face { icon: L::FolderOpen, title: "rustyfiles", desc: Some(t!("The fast file manager rustypad is made to go with.")) }.link(
             p,
-            "gh-star",
-            L::Star,
-            t!("Star it on GitHub"),
-            Some(t!("If rustypad is useful to you, it helps others find it.")),
-            |_, _| rp_win::system::open_url(rp_core::REPO_URL),
+            "rustyfiles",
+            |_, _| rp_win::system::open_url("https://rustyfiles.com"),
         ),
-        link_row(
-            p,
-            "coffee",
-            L::Coffee,
-            t!("Buy a coffee for the developer"),
-            Some(t!("I build rustypad on my own; every bit of support helps me keep going.")),
-            |_, _| rp_win::system::open_url(rp_core::DONATE_URL),
-        ),
-        link_row(p, "gh-issue", L::MessageSquare, t!("Report a bug or suggest something"), None, |_, _| {
-            rp_win::system::open_url(&format!("{}/issues/new", rp_core::REPO_URL))
-        }),
-        link_row(p, "gh-notes", L::ScrollText, t!("Release notes"), None, |_, _| {
-            rp_win::system::open_url(&format!("{}/releases", rp_core::REPO_URL))
-        }),
-        section(p, t!("Companion")),
-        link_row(p, "rustyfiles", L::FolderOpen, "rustyfiles", Some(t!("The fast file manager rustypad is made to go with.")), |_, _| {
-            rp_win::system::open_url("https://rustyfiles.com")
-        }),
-        section(p, t!("Open source")),
-    ];
-    let _ = pp;
-    v.push(expander!("libs", p, L::Library, t!("Third-party libraries"), None, None, libs, cx));
-    v
+        heading(p, t!("Open source")),
+        expander!("libs", p, L::Library, t!("Third-party libraries"), None, None, libraries.collect(), cx),
+    ]
 }
 
-fn help(p: &Palette) -> Vec<Row> {
+/// The releases' page in the repository.
+const RELEASES: &str = "/releases";
+
+fn help(p: &Palette) -> Vec<Entry> {
     vec![card!(
         p,
         L::WandSparkles,
@@ -2387,76 +2124,87 @@ fn help(p: &Palette) -> Vec<Row> {
     )]
 }
 
-fn update_card(p: &Palette) -> Row {
+/// How the updates stand, with the button for what can be done about it. A download fills the card's
+/// background from the left as it comes; an update that is ready has the whole card in the accent colour.
+fn update_card(p: &Palette) -> Entry {
     use crate::installer::State;
+    /// The button's words and what it does.
+    type Offer = Option<(&'static str, fn(&mut Window, &mut App))>;
+    const ID: &str = "upd";
     let state = crate::installer::state();
-    let text = match &state {
-        State::NotInstalled if cfg!(windows) => t!("This copy wasn't installed with the setup: get updates from GitHub.").to_string(),
+    let check: Offer = Some((t!("Check for updates"), |window, cx| {
+        crate::installer::check_now(cx);
+        window.refresh();
+    }));
+    let get: Offer = Some((t!("Releases page"), |_, _| rp_win::system::open_url(&format!("{}{RELEASES}", rp_core::REPO_URL))));
+    let restart: Offer = Some((t!("Restart and update"), |_, cx| crate::installer::restart_to_update(cx)));
+    let (icon, words_shown, offer) = match &state {
         // on Linux only the AppImage updates itself; the tar.gz and other copies do not
-        State::NotInstalled => t!("Only the AppImage updates itself: get updates for this copy from GitHub.").to_string(),
-        State::InOtherApp => {
-            t!("Another app started rustypad, so it can't update now. Exit rustypad and open it from the Start menu.").to_string()
+        State::NotInstalled if cfg!(not(windows)) => {
+            (L::RefreshCw, t!("Only the AppImage updates itself: get updates for this copy from GitHub.").to_string(), get)
         }
-        State::Idle => t!("Updates come from GitHub.").to_string(),
-        State::Checking => t!("Checking…").to_string(),
-        State::UpToDate => t!("rustypad is up to date.").to_string(),
-        State::Downloading(v, pct) => format!("{} {v} · {pct}%", t!("Downloading:")),
-        State::Ready(v) => format!("{} {v}. {}", t!("Downloaded:"), t!("It is applied when you restart.")),
-        State::Failed(e) => format!("{} {e}", t!("Could not check:")),
+        State::NotInstalled => (L::RefreshCw, t!("This copy wasn't installed with the setup: get updates from GitHub.").to_string(), get),
+        State::InOtherApp => (
+            L::RefreshCw,
+            t!("Another app started rustypad, so it can't update now. Exit rustypad and open it from the Start menu.").to_string(),
+            None,
+        ),
+        State::Idle => (L::RefreshCw, t!("Updates come from GitHub.").to_string(), check),
+        State::UpToDate => (L::RefreshCw, t!("rustypad is up to date.").to_string(), check),
+        State::Failed(why) => (L::RefreshCw, format!("{} {why}", t!("Could not check:")), check),
+        State::Checking => (L::RefreshCw, t!("Checking…").to_string(), None),
+        State::Downloading(version, percent) => (L::Download, format!("{} {version} · {percent}%", t!("Downloading:")), None),
+        State::Ready(version) => {
+            (L::CircleCheck, format!("{} {version}. {}", t!("Downloaded:"), t!("It is applied when you restart.")), restart)
+        }
     };
-    let (title, desc) = (t!("Updates"), text);
-    let control = named(title, Some(&desc), || match state {
-        State::NotInstalled => {
-            button("upd", p, t!("Releases page"), |_, _| rp_win::system::open_url(&format!("{}/releases", rp_core::REPO_URL)))
-        }
-        State::Ready(_) => button("upd", p, t!("Restart and update"), |_, cx| crate::installer::restart_to_update(cx)),
+    let face = Face { icon, title: t!("Updates"), desc: Some(&words_shown) };
+    let control = named(face.title, face.desc, || match offer {
+        Some((label, run)) => button(ID, p, label, run),
         // (in the button's place, so that the keyboard is on the button again when it is back)
-        State::InOtherApp | State::Checking | State::Downloading(..) => stop("upd", p, Frame::Hidden, words("upd-words")),
-        _ => button("upd", p, t!("Check for updates"), |window, cx| {
-            crate::installer::check_now(cx);
-            window.refresh();
-        }),
+        None => stop(ID, p, Frame::Hidden, words("upd-words")),
     });
-    let icon = match state {
-        State::Downloading(..) => L::Download,
-        State::Ready(_) => L::CircleCheck,
-        _ => L::RefreshCw,
-    };
-    let ready = matches!(state, State::Ready(_));
-    let pct = if let State::Downloading(_, pct) = state { Some(pct) } else { None };
-    Row {
-        title: title.to_string(),
-        desc: Some(desc.clone()),
-        el: shell(p)
-            .relative()
-            .overflow_hidden()
-            .when(ready, |d| d.border_color(p.accent.opacity(0.6)).bg(p.accent.opacity(0.10)))
-            .when_some(pct, |d, pct| {
-                d.child(div().absolute().top_0().bottom_0().left_0().w(relative(pct as f32 / 100.)).bg(p.accent.opacity(0.16)))
-            })
-            .child(card_body(p, icon, title, Some(&desc), Some(control)))
-            .into_any_element(),
-        section: false,
+    let mut el = plate(p).relative().overflow_hidden();
+    match state {
+        State::Ready(_) => el = el.bg(p.accent.opacity(0.10)).border_color(p.accent.opacity(0.6)),
+        State::Downloading(_, percent) => {
+            let come = relative(f32::from(percent) / 100.);
+            el = el.child(div().absolute().left_0().top_0().bottom_0().w(come).bg(p.accent.opacity(0.16)));
+        }
+        _ => {}
     }
+    face.entry(el.child(face.line(p, control)))
 }
 
-fn build_page(page: Page, p: &Palette, s: &Settings, scroll: &ScrollHandle, window: &mut Window, cx: &mut App) -> Vec<Row> {
+fn build_page(page: Page, p: &Palette, s: &Settings, scroll: &ScrollHandle, window: &mut Window, cx: &mut App) -> Vec<Entry> {
     match page {
-        Page::General => general(p, s, cx),
+        Page::General => general(p, s),
         Page::Appearance => appearance(p, s, cx),
         Page::Editor => editor(p, s, window, cx),
         Page::Files => files(p, s, cx),
         Page::Evaluator => evaluator(p, s, cx),
         Page::Actions => actions_page(p, s, scroll, window, cx),
-        Page::Advanced => advanced(p, s, cx),
+        Page::Advanced => advanced(p, s),
         Page::About => about(p, s, cx),
         Page::Help => help(p),
     }
 }
 
-fn matches(row: &Row, query: &str) -> bool {
-    let hay = format!("{} {}", row.title, row.desc.as_deref().unwrap_or("")).to_lowercase();
-    query.to_lowercase().split_whitespace().all(|w| hay.contains(w))
+/// The settings on every page whose words have all of `query`'s in them, one that is on two pages only once.
+fn found(query: &str, p: &Palette, s: &Settings, scroll: &ScrollHandle, window: &mut Window, cx: &mut App) -> Vec<Entry> {
+    let query = query.to_lowercase();
+    let mut seen = HashSet::new();
+    let mut entries = Vec::new();
+    for (page, ..) in pages() {
+        entries.extend(build_page(*page, p, s, scroll, window, cx).into_iter().filter(|entry| {
+            let Some(words) = entry.words.as_ref().map(|words| words.to_lowercase()) else { return false };
+            query.split_whitespace().all(|word| words.contains(word)) && seen.insert(words)
+        }));
+    }
+    if entries.is_empty() {
+        entries.push(Entry::unsearched(div().text_sm().text_color(p.text_secondary).py_4().child(t!("No setting matches"))));
+    }
+    entries
 }
 
 // ---------------------------------------------------------------- the page
@@ -2465,174 +2213,162 @@ pub fn render(p: &Palette, scroll: &ScrollHandle, window: &mut Window, cx: &mut 
     render_page(p, scroll, false, window, cx)
 }
 
+/// The search box, made once for all windows.
+fn search_box(window: &mut Window, cx: &mut App) -> Entity<InputState> {
+    if let Some(made) = &ui(cx).search {
+        return made.clone();
+    }
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search settings")));
+    cx.observe(&input, |_, cx| cx.refresh_windows()).detach();
+    ui(cx).search.insert(input).clone()
+}
+
+/// What has the keyboard while a command waits for its keys, made once with what looks at every key.
+fn keys_focus(cx: &mut App) -> FocusHandle {
+    if let Some(made) = &ui(cx).keys_focus {
+        return made.clone();
+    }
+    // before the shortcuts: a key that a command has already would run it otherwise
+    let looks = cx.intercept_keystrokes(|ev, window, cx| {
+        if capture_key(&ev.keystroke, window, cx) {
+            cx.stop_propagation();
+        }
+    });
+    looks.detach();
+    let handle = cx.focus_handle();
+    ui(cx).keys_focus.insert(handle).clone()
+}
+
 /// The page, in a tab or in the pop-up (`in_popup`: more room at the window's side of the list).
 fn render_page(p: &Palette, scroll: &ScrollHandle, in_popup: bool, window: &mut Window, cx: &mut App) -> AnyElement {
-    let page = current_page(cx);
-    let s = cfg::get(cx).clone();
-    let search = match ui(cx).search.clone() {
-        Some(e) => e,
-        None => {
-            let e = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search settings")));
-            cx.observe(&e, |_, cx| cx.refresh_windows()).detach();
-            ui(cx).search = Some(e.clone());
-            e
-        }
-    };
-    let keys_focus = match ui(cx).keys_focus.clone() {
-        Some(f) => f,
-        None => {
-            let f = cx.focus_handle();
-            ui(cx).keys_focus = Some(f.clone());
-            // before the shortcuts: a key that a command has already would run it otherwise
-            cx.intercept_keystrokes(|ev, window, cx| {
-                if capture_key(&ev.keystroke, window, cx) {
-                    cx.stop_propagation();
-                }
-            })
-            .detach();
-            f
-        }
-    };
+    let keyboard = keys_focus(cx);
     // the keyboard went elsewhere (the search box, Settings closed and opened again): no longer waiting
-    if ui(cx).capturing.is_some() && window.is_window_active() && !keys_focus.is_focused(window) {
+    if window.is_window_active() && ui(cx).capturing.is_some() && !keyboard.is_focused(window) {
         ui(cx).capturing = None;
     }
     forget_revealed(window, cx);
+    let search = search_box(window, cx);
     let query = search.read(cx).value().trim().to_string();
-    let pane_w = f32::from(window.viewport_size().width);
-    let strip = pane_w < NAV_STRIP_BELOW;
-    let edge = if in_popup { POPUP_NAV_EDGE } else { NAV_PAD };
-    let mut nav = v_flex()
-        .id("settings-nav")
+    let page = current_page(cx);
+    let s = cfg::get(cx).clone();
+    let (title, entries) = in_page(scroll, || {
+        if query.is_empty() {
+            let name = pages().find(|entry| entry.0 == page).map_or("", |entry| entry.2);
+            (crate::i18n::t(name), build_page(page, p, &s, scroll, window, cx))
+        } else {
+            (t!("Search results"), found(&query, p, &s, scroll, window, cx))
+        }
+    });
+    let heading = div()
+        .id("settings-title")
+        .role(Role::Heading)
+        .aria_level(1)
+        .aria_label(title)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_xl()
+        .pb_2()
+        .child(title);
+    let column = v_flex().max_w(px(980.)).w_full().gap_2().px_6().pt_5().pb_8().child(heading).children(entries.into_iter().map(|e| e.el));
+    let nav = Nav { p, search: &search, scroll, open: query.is_empty().then_some(page), in_popup };
+    crate::i18n::row()
+        .size_full()
+        .track_focus(&keyboard)
+        // for what Tab does not stop at (notes, the list of libraries)
+        .on_key_down(page_keys(scroll))
+        .child(nav.render(window, cx))
+        .child(
+            div()
+                .relative()
+                .h_full()
+                .min_w_0()
+                .flex_1()
+                .child(div().id("settings-page").track_scroll(scroll).overflow_y_scroll().size_full().child(column)),
+        )
+        .into_any_element()
+}
+
+/// The list of pages with the search box over it, or in a narrow window only the pages' icons.
+struct Nav<'a> {
+    p: &'a Palette,
+    search: &'a Entity<InputState>,
+    scroll: &'a ScrollHandle,
+    /// The page shown, none while the search's results are.
+    open: Option<Page>,
+    in_popup: bool,
+}
+
+impl Nav<'_> {
+    fn render(&self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = self.p;
+        let icons_only = f32::from(window.viewport_size().width) < NAV_STRIP_BELOW;
+        let edge = if self.in_popup { POPUP_NAV_EDGE } else { NAV_PAD };
+        let width = edge + if icons_only { NAV_STRIP_W } else { NAV_W } - NAV_PAD;
+        let entries: Vec<_> = pages().enumerate().map(|(i, page)| self.entry(i, page, icons_only, window, cx)).collect();
+        let top = (!icons_only).then(|| {
+            let title = div().font_weight(FontWeight::SEMIBOLD).text_xl().px_2().pb_3().child(t!("Settings"));
+            let glass = Icon::new(L::Search).flex_shrink_0().text_color(p.text_secondary).size(px(14.));
+            let input = Input::new(self.search).cleanable(true).appearance(false);
+            [title, h_flex().framed(p).items_center().gap_1().h(px(32.)).px_2().mb_2().child(glass).child(input)]
+        });
         // (for screen readers a list of tabs, one per page)
-        .role(Role::TabList)
-        .aria_label(t!("Settings"))
-        .w(px(if strip { NAV_STRIP_W } else { NAV_W } + edge - NAV_PAD))
-        .flex_shrink_0()
-        .h_full()
-        .overflow_y_scroll()
-        .px_3()
-        .map(|d| if crate::i18n::rtl() { d.pr(px(edge)) } else { d.pl(px(edge)) })
-        .pt_5()
-        .gap_0p5();
-    if !strip {
-        nav = nav.child(div().px_2().pb_3().text_xl().font_weight(FontWeight::SEMIBOLD).child(t!("Settings"))).child(
-            h_flex()
-                .h(px(32.))
-                .mb_2()
-                .px_2()
-                .gap_1()
-                .items_center()
-                .rounded(theme::RADIUS_SM)
-                .bg(p.hover)
-                .border_1()
-                .border_color(p.border)
-                .child(Icon::new(L::Search).size(px(14.)).flex_shrink_0().text_color(p.text_secondary))
-                .child(Input::new(&search).appearance(false).cleanable(true)),
-        );
+        v_flex()
+            .id("settings-nav")
+            .role(Role::TabList)
+            .aria_label(t!("Settings"))
+            .overflow_y_scroll()
+            .flex_shrink_0()
+            .h_full()
+            .w(px(width))
+            .gap_0p5()
+            .pt_5()
+            .px(px(NAV_PAD))
+            .map(|d| if crate::i18n::rtl() { d.pr(px(edge)) } else { d.pl(px(edge)) })
+            .children(top.into_iter().flatten())
+            .children(entries)
     }
-    for (i, (pg, icon, label, _)) in pages().copied().enumerate() {
-        let on = pg == page && query.is_empty();
-        let label_t = crate::i18n::t(label);
-        let go = {
-            let (search, scroll) = (search.clone(), scroll.clone());
-            std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
-                open_page(pg, cx);
-                // (the pages share one scroll position: a new one starts at its top)
-                scroll.set_offset(Point::default());
-                search.update(cx, |s, cx| s.set_value("", window, cx));
-                window.refresh();
-            })
-        };
-        let a11y_go = go.clone();
-        let focus = stop_focus(("set-nav-stop", i), window, cx);
-        let item = crate::i18n::row()
+
+    fn entry(
+        &self,
+        i: usize,
+        &(page, icon, name, _): &(Page, L, &'static str, &'static str),
+        icons_only: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Stateful<Div> {
+        let (p, on, name) = (self.p, self.open == Some(page), crate::i18n::t(name));
+        let keyboard = stop_focus(("set-nav-stop", i), window, cx);
+        let (search, scroll) = (self.search.clone(), self.scroll.clone());
+        let el = crate::i18n::row()
             .id(("set-nav", i))
             .role(Role::Tab)
-            .aria_label(label_t)
+            .aria_label(name)
             .aria_selected(on)
             .aria_position_in_set(i + 1)
             .aria_size_of_set(pages().count())
-            .on_a11y_action(AccessibleAction::Click, move |_, window, cx| a11y_go(window, cx))
-            .h(px(36.))
-            .when(!strip, |d| d.px_3())
-            .when(strip, |d| d.justify_center().tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(label_t).build(w, cx)))
-            .gap_3()
-            .items_center()
-            .relative()
-            .rounded(theme::RADIUS_SM)
-            .text_sm()
-            .cursor_pointer()
-            .when(on, |d| {
-                let pill = div().absolute().top(px(8.)).bottom(px(8.)).w(px(3.)).rounded(px(1.5)).bg(p.accent);
-                d.bg(p.selection).child(if crate::i18n::rtl() { pill.right(px(0.)) } else { pill.left(px(0.)) })
+            .press(move |window, cx| {
+                search.update(cx, |search, cx| search.set_value("", window, cx));
+                // (the pages share one scroll position: a new one starts at its top)
+                scroll.set_offset(Point::default());
+                open_page(page, cx);
+                window.refresh();
             })
-            .when(!on, |d| d.hover(|s| s.bg(p.hover)))
-            .child(Icon::new(icon).size(px(16.)).text_color(if on { p.accent } else { p.text_secondary }))
-            .when(!strip, |d| d.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label_t)))
-            .on_click(move |_, window, cx| go(window, cx));
-        nav = nav.child(tab_stop(item, &focus, p, None, window));
-    }
-    let (title, rows): (String, Vec<Row>) = in_page(scroll, || {
-        if query.is_empty() {
-            (
-                PAGES.iter().find(|x| x.0 == page).map(|x| crate::i18n::t(x.2).to_string()).unwrap_or_default(),
-                build_page(page, p, &s, scroll, window, cx),
-            )
+            .relative()
+            .items_center()
+            .gap_3()
+            .h(px(36.))
+            .rounded(theme::RADIUS_SM)
+            .cursor_pointer()
+            .text_sm()
+            .child(Icon::new(icon).text_color(if on { p.accent } else { p.text_secondary }).size(px(16.)));
+        let el = if icons_only { el.justify_center().tip(name) } else { el.px_3().child(div().one_line().child(name)) };
+        let el = if on {
+            let mark = div().absolute().top(px(8.)).bottom(px(8.)).w(px(3.)).rounded(px(1.5)).bg(p.accent);
+            el.bg(p.selection).child(if crate::i18n::rtl() { mark.right_0() } else { mark.left_0() })
         } else {
-            let mut found: Vec<Row> = Vec::new();
-            for (pg, _, _, _) in pages() {
-                for row in build_page(*pg, p, &s, scroll, window, cx) {
-                    // (a setting that is on two pages shows once)
-                    let shown = found.iter().any(|f| f.title == row.title && f.desc == row.desc);
-                    if !row.section && !shown && matches(&row, &query) {
-                        found.push(row);
-                    }
-                }
-            }
-            if found.is_empty() {
-                found.push(Row {
-                    title: String::new(),
-                    desc: None,
-                    el: div().py_4().text_sm().text_color(p.text_secondary).child(t!("No setting matches")).into_any_element(),
-                    section: true,
-                });
-            }
-            (t!("Search results").to_string(), found)
-        }
-    });
-    crate::i18n::row()
-        .size_full()
-        .track_focus(&keys_focus)
-        // for what Tab does not stop at (notes, the list of libraries)
-        .on_key_down(page_keys(scroll))
-        .child(nav)
-        .child(
-            div().relative().flex_1().min_w_0().h_full().child(
-                div().id("settings-page").size_full().overflow_y_scroll().track_scroll(scroll).child(
-                    v_flex()
-                        .w_full()
-                        .max_w(px(980.))
-                        .px_6()
-                        .pt_5()
-                        .pb_8()
-                        .gap_2()
-                        .child(
-                            div()
-                                .id("settings-title")
-                                .role(Role::Heading)
-                                .aria_level(1)
-                                .aria_label(title.clone())
-                                .pb_2()
-                                .text_xl()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(title),
-                        )
-                        .children(rows.into_iter().map(|r| r.el)),
-                ),
-            ),
-        )
-        .into_any_element()
+            el.hover(|look| look.bg(p.hover))
+        };
+        tab_stop(el, &keyboard, p, None, window)
+    }
 }
 
 /// The Settings page in a pop-up over the window (`AS_POPUP`), the window dimmed under it as under
@@ -2646,74 +2382,26 @@ pub fn popup(
     cx: &mut Context<crate::workspace::Workspace>,
 ) -> AnyElement {
     use crate::workspace::OnPress as _;
-    let viewport = window.viewport_size();
-    let w = (f32::from(viewport.width) - 2. * POPUP_OUTER).clamp(320., POPUP_MAX_W);
-    let h = (f32::from(viewport.height) - 2. * POPUP_OUTER).max(300.);
-    let close = div()
-        .id("settings-close")
-        .role(Role::Button)
-        .aria_label(t!("Close"))
+    let close = icon_button("settings-close", p, L::X, t!("Close"), 32., 16.)
         .aria_keyshortcuts("Escape")
+        .tip(t!("Close"))
+        .on_press(cx, |ws, window, cx| ws.close_settings(window, cx))
         .absolute()
-        .top_2()
-        .size(px(32.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(theme::RADIUS_SM)
-        .text_color(p.text_secondary)
-        .hover(|st| st.bg(p.hover).text_color(p.text))
-        .cursor_pointer()
-        .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Close")).build(w, cx))
-        .child(Icon::new(L::X).size(px(16.)))
-        .on_press(cx, |ws, window, cx| ws.close_settings(window, cx));
+        .top_2();
     let close = if crate::i18n::rtl() { close.left_2() } else { close.right_2() };
-    let card = div()
-        .id("settings-card")
+    let size = dialog_size(window);
+    let card = dialog_card("settings-card", p, theme::popup_bg(p))
         .relative()
-        .w(px(w))
-        .h(px(h))
-        .rounded(theme::RADIUS)
-        .bg(theme::popup_bg(p))
-        .border_1()
-        .border_color(p.border)
-        .shadow_lg()
-        .overflow_hidden()
-        .text_color(p.text)
-        .occlude()
+        .w(size.width)
+        .h(size.height)
         .child(render_page(p, scroll, true, window, cx))
         .child(close);
-    div()
-        .id("settings-layer")
-        .role(Role::Dialog)
-        .aria_label(t!("Settings"))
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(hsla(0., 0., 0., POPUP_VEIL))
-        .occlude()
-        // (Tab stays in the pop-up: it went on to the status bar's buttons under it)
-        .focus_trap("settings-layer", focus)
-        .key_context("SettingsPopup")
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        // (an open list takes its Escape itself by a binding, the shortcut being recorded by `capture_key`)
-        .on_key_down(cx.listener(|ws, ev: &KeyDownEvent, window, cx| {
-            if ev.keystroke.key == "escape" && !ev.keystroke.modifiers.modified() {
-                cx.stop_propagation();
-                ws.close_settings(window, cx);
-            }
-        }))
-        .child(if theme::animate(cx) {
-            card.with_animation(
-                "settings-in",
-                Animation::new(std::time::Duration::from_millis(160)).with_easing(ease_out_quint()),
-                |el, t| el.opacity(t).mt(px(10. * (1. - t))),
-            )
-            .into_any_element()
-        } else {
-            card.into_any_element()
-        })
-        .into_any_element()
+    // (an open list takes its Escape itself by a binding, the shortcut being recorded by `capture_key`)
+    let keys = cx.listener(|ws, ev: &KeyDownEvent, window, cx| {
+        if ev.keystroke.key == "escape" && !ev.keystroke.modifiers.modified() {
+            cx.stop_propagation();
+            ws.close_settings(window, cx);
+        }
+    });
+    modal("settings-layer", t!("Settings"), "SettingsPopup", focus, card, keys, cx)
 }

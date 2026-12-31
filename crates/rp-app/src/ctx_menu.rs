@@ -8,7 +8,7 @@
 //! up to three levels (`LEVELS`): the menu button's menu, File in it, and Recent in that.
 //!
 //! Two ways to show it. On Windows each level is a popup window of its own (`MenuLevel`, GPUI's
-//! `WindowKind::PopUp`), as rustyfiles does it: the menu can reach past the window, and has its own
+//! `WindowKind::PopUp`): the menu can reach past the window, and has its own
 //! material (Mica, Mica Alt, Acrylic; `rp_win::popup` sets it, and keeps a click in the popup from
 //! taking the focus). Elsewhere, or with `RUSTYPAD_POPUP_MENUS=0`, the levels are drawn inside the
 //! window, over everything, in the material's solid colour (`theme::menu_bg`). Either way a layer
@@ -41,6 +41,7 @@ use gpui_kit::component::{Icon, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::controls::Look as _;
 use crate::document::Document;
 use crate::menu_metrics::{MenuMetrics, NAMED_BUTTONS};
 use crate::spelling::{AddToDictionary, IgnoreWord, ReplaceMisspelling};
@@ -834,13 +835,8 @@ impl ContextMenu {
         let m = self.m;
         let (label, icon, checked, enabled, hint, note, sub) = match item {
             Item::Separator => {
-                return div()
-                    .h(px(m.sep_h()))
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .child(div().h(px(1.)).flex_1().bg(p.divider))
-                    .into_any_element();
+                let rule = div().bg(p.divider).w_full().h(px(1.));
+                return div().flex().items_center().flex_shrink_0().h(px(m.sep_h())).child(rule).into_any_element();
             }
             Item::Label(text) => {
                 // (in line with the rows' labels, on the rows under it)
@@ -867,7 +863,6 @@ impl ContextMenu {
         let label = self.short.get(&label).cloned().unwrap_or(label);
         let highlighted = self.hl == Some((lv, ix)) || self.open.get(lv) == Some(&ix);
         let (hover, pressed) = (p.hover, p.pressed);
-        let chevron = if crate::i18n::rtl() { L::ChevronLeft } else { L::ChevronRight };
         div()
             .id(("cm-row", lv * 1000 + ix))
             .h(px(m.row_h))
@@ -887,31 +882,30 @@ impl ContextMenu {
                 let act = on_menu(me, via, move |m, window, cx| m.activate(lv, ix, window, cx));
                 d.on_click(move |_, window, cx| act(window, cx))
             })
-            .child(
-                crate::i18n::row()
-                    .h_full()
-                    .px(px(m.row_pad_x))
-                    .gap(px(m.row_gap))
-                    .text_size(px(m.label_text))
-                    .items_center()
-                    .text_color(if enabled { p.text } else { p.text_tertiary })
-                    // a tick in place of the icon of an item that is on; rows without an icon
-                    // (spelling suggestions, lists) keep the column, so all labels line up
-                    .child(
-                        div()
-                            .w(px(m.row_icon))
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .children(if checked { Some(L::Check) } else { icon }.map(|i| Icon::new(i).size(px(m.row_icon)))),
-                    )
-                    .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
-                    .children(hint.or(note).map(|h| div().flex_shrink_0().text_size(px(m.hint_text)).text_color(p.text_secondary).child(h)))
-                    .when(sub, |d| d.child(Icon::new(chevron).size(px(m.chevron)).text_color(p.text_secondary))),
-            )
+            // a tick in place of the icon of an item that is on
+            .child(row_face(&m, p, if checked { Some(L::Check) } else { icon }, label, hint.or(note), enabled).when(sub, |d| {
+                let chevron = if crate::i18n::rtl() { L::ChevronLeft } else { L::ChevronRight };
+                d.child(Icon::new(chevron).text_color(p.text_secondary).size(px(m.chevron)))
+            }))
             .into_any_element()
     }
+}
+
+/// What a row shows: its icon, its name, and at the end its shortcut or a note. Rows without an icon (spelling
+/// suggestions, lists) keep the icon's room, so that all names line up.
+fn row_face(m: &MenuMetrics, p: &Palette, icon: Option<L>, name: SharedString, end: Option<SharedString>, enabled: bool) -> Div {
+    let icon = icon.map(|icon| Icon::new(icon).size(px(m.row_icon)));
+    let end = end.map(|end| div().flex_shrink_0().text_color(p.text_secondary).text_size(px(m.hint_text)).child(end));
+    crate::i18n::row()
+        .items_center()
+        .h_full()
+        .gap(px(m.row_gap))
+        .px(px(m.row_pad_x))
+        .text_color(if enabled { p.text } else { p.text_tertiary })
+        .text_size(px(m.label_text))
+        .child(div().centred().flex_shrink_0().w(px(m.row_icon)).children(icon))
+        .child(div().flex_1().one_line().child(name))
+        .children(end)
 }
 
 impl ContextMenu {
@@ -956,29 +950,7 @@ impl ContextMenu {
                         });
                         d.on_click(move |_, window, cx| act(window, cx))
                     })
-                    .child(
-                        crate::i18n::row()
-                            .h_full()
-                            .px(px(m.row_pad_x))
-                            .gap(px(m.row_gap))
-                            .text_size(px(m.label_text))
-                            .items_center()
-                            .text_color(if enabled { p.text } else { p.text_tertiary })
-                            .child(
-                                div()
-                                    .w(px(m.row_icon))
-                                    .flex_shrink_0()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .children(icon.map(|i| Icon::new(i).size(px(m.row_icon)))),
-                            )
-                            .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label.clone()))
-                            .children(
-                                hint.clone()
-                                    .map(|k| div().flex_shrink_0().text_size(px(m.hint_text)).text_color(p.text_secondary).child(k)),
-                            ),
-                    ),
+                    .child(row_face(&m, p, *icon, label.clone(), hint.clone(), enabled)),
             );
         }
         row.into_any_element()
@@ -1238,6 +1210,15 @@ impl ContextMenu {
     }
 }
 
+/// A menu drawn inside the window comes as Windows' do: it fades in while it drops the last few pixels to its
+/// place, `top`.
+fn drops_in(panel: Stateful<Div>, lv: usize, top: f32) -> impl IntoElement {
+    const TIME: Duration = Duration::from_millis(140);
+    const DROP: f32 = 6.;
+    let comes = Animation::new(TIME).with_easing(ease_out_quint());
+    panel.with_animation(("cm-in", lv), comes, move |panel, part| panel.top(px(top - DROP * (1. - part))).opacity(part))
+}
+
 impl Render for ContextMenu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window, cx);
@@ -1257,31 +1238,19 @@ impl Render for ContextMenu {
                     .left(px(x))
                     .top(px(y))
                     .w(px(self.w(lv)))
-                    .rounded(px(self.m.panel_radius))
-                    .bg(bg)
-                    .border_1()
-                    // (the frame's look as the popup levels', see `DIVIDER_FRAME`)
-                    .border_color(if DIVIDER_FRAME { p.divider } else { p.border })
-                    .shadow_lg()
-                    .text_color(p.text)
                     .occlude()
+                    .raised(&p)
+                    .rounded(px(self.m.panel_radius))
+                    // (the frame's look as the popup levels', see `DIVIDER_FRAME`)
+                    .when(DIVIDER_FRAME, |d| d.border_color(p.divider))
+                    .bg(bg)
+                    .text_color(p.text)
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                     // (scrolling a menu does not close it, as scrolling elsewhere does)
                     .on_scroll(|_, _, cx| cx.stop_propagation())
                     .child(self.panel(&me, None, lv, h, full, &p));
-                // Fluent's flyout entrance: a short fade with a few pixels of drop (none with animations off)
-                panels.push(if animate {
-                    panel
-                        .with_animation(
-                            ("cm-in", lv),
-                            Animation::new(Duration::from_millis(140)).with_easing(ease_out_quint()),
-                            move |el, t| el.opacity(t).top(px(y - 6. * (1. - t))),
-                        )
-                        .into_any_element()
-                } else {
-                    panel.into_any_element()
-                });
+                panels.push(if animate { drops_in(panel, lv, y).into_any_element() } else { panel.into_any_element() });
             }
         }
         div()

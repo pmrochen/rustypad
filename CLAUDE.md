@@ -9,7 +9,7 @@ macOS ports (how Linux ships, what is left to build and to check, the macOS plan
 A Windows Notepad replacement in Rust that looks like the modern Notepad, adds syntax highlighting
 and basic developer features out of the box, and stays a **pure, fast text editor**. It is the
 companion of [rustyfiles](https://rustyfiles.com) (<https://github.com/gelenmedya/rustyfiles>) and
-follows it for UI, project layout, codebase style and workflow.
+follows it for the look of its UI. Its code is rustypad's own ("Code of rustyfiles", below).
 
 Goals, in order: **light** (fast start, responsive while running), **never lose text**, **feels like
 Notepad and like rustyfiles**.
@@ -29,13 +29,17 @@ Notepad and like rustyfiles**.
   syntax highlighting, indent guides, Markdown/CSV/JSON preview). Its source is
   `mods/notepad-pro.wh.cpp` in `ramensoftware/windhawk-mods` (windhawk.net is not reachable from
   the cloud sandbox; GitHub raw is).
-- UI, layout, code and workflow: rustyfiles. Options that exist in both apps must look the same
+- How the UI looks: rustyfiles (its look, not its code). Options that exist in both apps must look the same
   (icon, title, description wording, control): language, date format, size format, startup, theme, background material,
   accent colour, tabs as wide as their names, animations, compact tab strip
   (rustyfiles calls it Compact window), keyboard shortcuts, start with Windows, run in background,
   updates, beta versions, export/import/edit settings, About (with its link to buy the developer a coffee,
   `rp_core::DONATE_URL`; the same account is in `.github/FUNDING.yml` and the README's badges).
-  rustyfiles' source strings are Turkish; its English is in `crates/rf-app/src/i18n_en.rs`.
+- **Code of rustyfiles** (December 2026, the owner's wish): rustypad began with code, scripts and workflows adapted
+  from rustyfiles, which is MIT only (© Özer Güzel) and so could not be offered under Apache-2.0. All of it has been
+  written anew, and rustyfiles is no longer in THIRD_PARTY_NOTICES. Never copy or adapt anything from its repository
+  again: look at the running app, not at its source. What both have in common now is what a comparison by
+  tokens leaves: import lists, idioms of Rust and GPUI of a few lines, facts such as colours and sizes.
 
 ## Decisions made with the owner (keep them unless asked)
 
@@ -53,7 +57,7 @@ Notepad and like rustyfiles**.
 | Home page | since December 2026 (the owner's request, after rustyfiles' Home and VS Code's Welcome): a tab shown instead of an empty untitled document at a start with nothing to open (first start, no saved tabs, no files given), and with View › Home page. Quick setup (a setting may be added there only when asked for), Start, Recent files. "Home page", below |
 | Spelling | opt-in, off by default: Spell checking and Autocorrect (separate switches) with the system's own dictionaries — Windows' Spell Checking API (`ISpellChecker`) in `rp_win::spell`, nothing downloaded or shipped; the underlines from `Check`, Autocorrect from `ComprehensiveCheck` as Notepad's (the user's `default.acl`, the dictionary's built-in fixes and the corrections Windows is sure of: "recieve" → "receive", not "teh", which has several suggestions; a capital at the start is kept); prose and document formats (plain text, Markdown, LaTeX, HTML, reStructuredText, AsciiDoc, Org…) are checked throughout but for the code and markup in them (a Markdown code block is checked as code; LaTeX's commands and math and HTML's tags are not checked, HTML's text attributes such as `alt` and `title` are), programs, scripts and data files in their comments and documentation strings (Python's and Julia's docstrings, GraphQL's descriptions, Elixir's `@doc`, Clojure's and Lisp's), string literals only with Check strings in code (`spell_check_strings`, off by default; strings of two words or more, without escapes and placeholders) (`rp_core::spell`). Linux: the system's Hunspell dictionaries through `spellbook` (pure Rust, `rp_win::spell`'s `hunspell.rs`), added words in Enchant's personal list (`~/.config/enchant/<lang>.dic`, shared with GNOME's apps), no Autocorrect (no system list of corrections; PORTING.md). macOS: NSSpellChecker (planned) |
 | Versions | below 1.0.0 until the owner decides otherwise (start: 0.1.0) |
-| License | MIT OR Apache-2.0, at the user's option (since December 2026; MIT alone up to 0.8.1). What is adapted from rustyfiles stays MIT, © Özer Güzel. The notices of all that ships are kept up to date: "Licenses and notices" |
+| License | MIT OR Apache-2.0, at the user's option (since December 2026; MIT alone up to 0.8.1). Nothing in it is rustyfiles' any more ("Code of rustyfiles", above). The notices of all that ships are kept up to date: "Licenses and notices" |
 | Platforms | Windows x64 + ARM64; Linux x64 + ARM64 released (betas from 0.6.0-beta.1, the first stable release 0.8.0, December 2026); macOS planned, so keep code portable. What is not ported yet is hidden, not shown disabled. Details: PORTING.md |
 
 Ask the owner before any other major decision (new dependency of weight, changing a decision above,
@@ -74,9 +78,7 @@ crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings
                  (`markdown::html`), HTML of the other documents and what all of it shares (html.rs, with
                  page.css, source.css and data.css), freedesktop entries
                  (desktop_entry: the menu entry with its MIME types, autostart)
-crates/rp-win    Windows integration with the same API everywhere (stubs where not ported): tray (tray/windows.rs
-                 is our own since December 2026, written without rustyfiles' code at hand so that it is
-                 under both licenses: do not bring code of rustyfiles' tray back into it),
+crates/rp-win    Windows integration with the same API everywhere (stubs where not ported): tray,
                  file associations, Notepad (IFEO) redirect, start with Windows, accent/version (on
                  Linux the accent and reduced motion from the XDG settings portal), spell checking
                  (ISpellChecker on its own COM thread), HTML on the clipboard (clipboard.rs, for Copy and Cut:
@@ -187,6 +189,10 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       `EvaluateExpression` (Alt+=). "Math expressions", below
   src/home.rs         the Home page: Quick setup, Start, Recent files. "Home page", below
   src/evaluator.rs    the expression evaluator: a small window over any app (Ctrl+Alt+=). "Expression evaluator", below
+  src/controls.rs     the small controls that rustypad draws itself, for every page, bar and dialog: `Look` (centred, framed,
+                      raised, quiet…), `Act` (what a press does and what screen readers are told), icon buttons, the
+                      switch, the tick box, and `modal`, the dimmed layer that a dialog drawn in the window lies on.
+                      Use these for a new control before writing another
   src/menu_metrics.rs the menus' and the menu bar's sizes in one place: `LARGE` (rustyfiles' sizes) and
                       `COMPACT` (Appearance › Compact menus, `compact_menus`: bar 32 whatever Compact tab strip,
                       toolbar buttons 28 × 26, rows 26 with padding 8 (`row_spacing`, the gap between two rows: 4 large, 2 compact; `pair_gap`, between Undo and Redo side by side: 5 large, 4 compact), separators 6 + 1 + 6, panel padding 6,
@@ -238,9 +244,9 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/settings.rs     settings global: get / update (saves + applies) / update_quiet
   src/theme.rs        Palette (rustyfiles' Fluent values), backdrop, gpui-component theme sync
   src/i18n.rs         t!() / tf(), locale loading, RTL
-  src/installer.rs    Velopack: hooks, periodic checks, restart to update (same model as rustyfiles)
+  src/installer.rs    Velopack: hooks, periodic checks, restart to update
   src/update_splash.rs  the window shown while an update is applied on Windows (Restart and update, and
-                      a downloaded update at the next start), as rustyfiles': the
+                      a downloaded update at the next start): the
                       installer's splash.png with a running orange bar, from a copy of the exe in the
                       temporary folder (`--update-splash`), while Velopack applies the update silently
                       (its own `Update.exe apply` shows a plain progress box; its splash picture is only
@@ -282,7 +288,8 @@ tools/make-notices  writes THIRD_PARTY_NOTICES (see "Licenses and notices"): the
                  their sources, the rest from its notices.toml and texts/
 scripts/         i18n_source.py, i18n_check.py, i18n_merge.py; smoke_linux.sh (CI's start-up check on Linux);
                  linux_packages.sh (the .deb and .rpm, for release.yml and CI); release_notes.py (puts
-                 a tag's notes on its published GitHub release, keeping the VirusTotal links);
+                 a tag's notes on its published GitHub release, keeping the VirusTotal links); read_tag.sh (release.yml:
+                 the version and whether it is a beta, from the tag); virustotal.py (all that virustotal.yml does);
                  check_signatures.ps1 (release.yml and sign-test.yml: every Windows program in the
                  packages is signed and timestamped)
 .github/release-notes/  each release's notes, <tag>.md, written for it (see "Release workflow")
@@ -355,7 +362,7 @@ a separate single-instance group.
   frame in the accent colour, and scrolled into sight (gpui-kit's own scrolling to the focus does not know the page).
   A new control drawn here goes through `settings_view::stop`, which makes its keyboard handle itself, or, where a
   `Window` is at hand, `stop_focus` and `tab_stop` (the list of pages, the Actions page); the cards' builders
-  (`switch`, `button`, `number`, `link_row`, `expander`, `select_field`) do it already. `Frame::Around` is for what
+  (`switch`, `button`, `number`, `list`, `Face::link`, `Face::expander`) do it already. `Frame::Around` is for what
   has the accent colour itself (a switch that is on). A number is one stop: the arrows, + and - change it. Page Up and Page Down
   scroll the page. When a press takes the control away, the keyboard must go somewhere: Restore all gives it to the
   first command, and the update card's button and what stands in for it share one key (`Frame::Hidden`). A list's field
@@ -456,7 +463,7 @@ standing rule): every change to what ships comes with its notice in the same com
 
 1. Bump `version` in the root `Cargo.toml` (`[workspace.package]`, stays `0.x.y` for now).
 2. Write the release notes in `.github/release-notes/<tag>.md` (`v0.8.0.md`, `v0.8.1-beta.1.md`), in
-   the same commit. They are written for each release, as rustyfiles' are, not GitHub's generated list of pull
+   the same commit. They are written for each release, not GitHub's generated list of pull
    requests: for the people who use rustypad, not for its developers. The layout (see the files there):
    a beta starts with a `> **Beta.**` line (who gets it: Settings › About › Take beta versions too;
    everyone else stays on the last release); one bold sentence that sums up the release; then
@@ -467,8 +474,8 @@ standing rule): every change to what ships comes with its notice in the same com
    `### Not checked yet` (honestly: what was tried, where and on which architecture, and what was not),
    `### Downloads` (which file is which, with this release's names), and `### Thanks` when someone
    else contributed. A stable release after betas sums up everything since the last stable one. No
-   VirusTotal part: `virustotal.yml` adds it after the notes. Release builds stop at once if the file
-   is missing (`release.yml`'s first step), so the tag must be pushed after the commit with the notes.
+   VirusTotal part: `virustotal.py` adds it after the notes. Release builds stop at once if the file
+   is missing (`release.yml`'s job `tag`), so the tag must be pushed after the commit with the notes.
    vpk takes the file with `--releaseNotes`: it becomes the GitHub release's text and is stored in
    the update packages. To change the notes of a published release, edit the file and run
    `python3 scripts/release_notes.py <tag>` (or `--all`; it keeps the VirusTotal links, `--dry-run`
@@ -484,8 +491,9 @@ standing rule): every change to what ships comes with its notice in the same com
    `linux-aarch64` (`linux-x64` / `linux-arm64` up to 0.8.1-beta.2, whose AppImages don't see later
    releases): see PORTING.md. Every file built (not the
    `releases.*.json` feeds) gets a build provenance attestation (`actions/attest`, before it is
-   published; `gh attestation verify <file> --repo pmrochen/rustypad`). Then `virustotal.yml` (as
-   rustyfiles') sends the installers, portable zips, AppImages and archives to VirusTotal, adds the
+   published; `gh attestation verify <file> --repo pmrochen/rustypad`). Then `virustotal.yml` (all in
+   `scripts/virustotal.py`) looks the installers, portable zips, AppImages, archives, .deb and .rpm up on VirusTotal by
+   the SHA-256 that GitHub lists, sends it those that it does not know, adds the
    report links to the end of the release notes (after `<!-- virustotal -->`: keep that part when
    editing the notes) and shows the x64 installer's report under Deployments › VirusTotal. It needs
    the `VT_API_KEY` secret (without it the job does nothing) and can be run by hand for an older tag.
@@ -593,12 +601,11 @@ release build and a start-up check (PORTING.md).
     one would be built beside it: windows 0.62 with windows-registry 0.6, dirs 6 (7 changes nothing rustypad
     uses), ashpd 0.13, x11rb 0.13. They go up with GPUI. similar 2 goes up with gpui-component: 3 is up to 30
     times faster on heavily changed files, but adds 0.8 MB to the program (`fast` build), for the change markers only.
-  - `vendor/velopack` (1.2.161, the same copy as rustyfiles'): update checks trust the Windows
+  - `vendor/velopack` (1.2.161): update checks trust the Windows
     certificate store (ureq's platform verifier), so they work behind proxies and company networks
-    that add their own root certificate (rustyfiles issue 121). A delta's download progress is
+    that add their own root certificate. A delta's download progress is
     passed on instead of 0 % until it arrives. On Linux, UpdateNix runs from a copy outside the
-    AppImage's mount, so that the old version's mount can go (PORTING.md, "Self-update"; rustypad's
-    change only). Moving to a newer Velopack means vendoring it again
+    AppImage's mount, so that the old version's mount can go (PORTING.md, "Self-update"). Moving to a newer Velopack means vendoring it again
     with the same changes, keeping `VPK_VERSION` in `release.yml` in step.
   - `vendor/accesskit_windows` (0.34.0, through `gpui_platform_windows` 0.3.0, which asks for `^0.34`), two changes. 1)
     `keyboard_shortcut` and `access_key` reach UIA's AcceleratorKey and AccessKey properties, which
@@ -1080,8 +1087,7 @@ release build and a start-up check (PORTING.md).
   - *If it cannot wait*, two ways, each a new vendored crate (ask the owner): 1) vendor gpui-base
     and make `Inline` (`text/inline.rs`) split a paragraph into rows itself, breaks in reading
     order with GPUI's `LineWrapper`, each row shaped on its own, as gpui-base's editor and its
-    `InlineFlow` do; rustyfiles' DirectLook `rtl_markdown` plug-in (about 1,300 lines) does
-    something similar to borrow from. 2) vendor gpui and fix `compute_wrap_boundaries` and the
+    `InlineFlow` do. 2) vendor gpui and fix `compute_wrap_boundaries` and the
     rows it gives `paint_line` (as PRs 453 and 479 did), which fixes every wrapped `StyledText` but
     is a large crate to carry, and on Linux needs PR 484 too.
 - **Checked after the move to gpui-kit 1.0** (Windows 11 build 26300, 18 December 2026, release
