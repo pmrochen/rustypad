@@ -927,9 +927,15 @@ release build and a start-up check (PORTING.md).
   - *Start-up* (Linux sandbox, `--profile fast`, median of 10): drawn 291 ms after the start with six recent
     files, an empty document after 280 ms, the difference within the runs' spread.
   - An element takes `hover` and `active` only once: GPUI's debug assertion ends the app at the second one.
-  - *Checked* on Linux (x86_64, X11 in the sandbox, debug build, 31 December 2026): each switch, the recent files' ticks,
-    filter and removal, all ways to start above but the tray, the session, the keyboard alone, Light and Dark, 480 px wide,
-    Arabic. For Windows it was only compiled (`cargo check`). Not checked: screen readers, a real Linux desktop.
+  - *Places in a list* for screen readers: AccessKit counts from 0 and takes the count from the list, not from its
+    row (`aria_position_in_set(i)`, `aria_size_of_set` on the list). The tabs, Settings' pages, the menus and the command
+    palette still say "2 of 0" for the first one: older than this, not fixed yet.
+  - A recent file that is gone opens as an empty tab with its name, as from File › Recent.
+  - *Checked* on Linux (x86_64, X11 in the sandbox) and Windows 11 (build 26300, x64, 150 %, Polish regional format,
+    posted input and UI Automation on a hidden desktop), debug builds, 31 December 2026: each switch, the recent files'
+    ticks, filter and removal, the ways to start, the session, the keyboard alone, Light and Dark, 480 px wide; Arabic on
+    Linux only, Mica, Solid and the tray (its message) on Windows only. Not checked: a real sign-in with Start with
+    Windows on, Narrator and NVDA, other scalings, ARM64, a real Linux desktop.
 - **Postponed until after 1.0.0** (the owner's decision, 25 December 2026). Do not start on either
   before 1.0.0 is out, and ask the owner before starting then:
   - **Autocorrect on Linux.** Nothing technical is in the way: noticing a finished word and replacing

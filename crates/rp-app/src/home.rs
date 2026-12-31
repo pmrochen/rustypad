@@ -506,11 +506,19 @@ fn recent(p: &Palette, s: &Settings, home: &Home, w: f32, cx: &mut Context<Works
     let rows = shown.into_iter().enumerate().map(|(i, path)| {
         let gone = home.files.get(path).is_some_and(Option::is_none);
         let file = RecentFile { path, info: info(path), gone, opened: s.recent_opened.get(path).copied() };
-        recent_row(p, file, home.ticked.contains(path), (i, count), &columns, cx)
+        recent_row(p, file, home.ticked.contains(path), i, &columns, cx)
     });
     list.child(head.pt_3().pb_1().text_xs().text_color(p.text_secondary))
         .child(
-            v_flex().id("home-files").role(Role::List).aria_label(t!("Recent files")).w_full().text_sm().children(rows.collect::<Vec<_>>()),
+            // (AccessKit takes the count from the list, and counts the rows' places from 0)
+            v_flex()
+                .id("home-files")
+                .role(Role::List)
+                .aria_label(t!("Recent files"))
+                .aria_size_of_set(count)
+                .w_full()
+                .text_sm()
+                .children(rows.collect::<Vec<_>>()),
         )
         .into_any_element()
 }
@@ -545,14 +553,7 @@ struct RecentFile<'a> {
     opened: Option<i64>,
 }
 
-fn recent_row(
-    p: &Palette,
-    file: RecentFile,
-    ticked: bool,
-    (i, count): (usize, usize),
-    columns: &Columns,
-    cx: &mut Context<Workspace>,
-) -> AnyElement {
+fn recent_row(p: &Palette, file: RecentFile, ticked: bool, i: usize, columns: &Columns, cx: &mut Context<Workspace>) -> AnyElement {
     let path = PathBuf::from(file.path);
     let name = path.file_name().map_or_else(|| file.path.clone(), |n| n.to_string_lossy().to_string());
     let folder = path.parent().map(|d| d.display().to_string()).unwrap_or_default();
@@ -606,7 +607,7 @@ fn recent_row(
     let el = cells
         .id(("home-file", i))
         .role(Role::Link)
-        .aria_label(name)
+        .aria_label(name.clone())
         .aria_description(heard)
         .h_full()
         .cursor_pointer()
@@ -615,8 +616,8 @@ fn recent_row(
     crate::i18n::row()
         .id(("home-row", i))
         .role(Role::ListItem)
-        .aria_position_in_set(i + 1)
-        .aria_size_of_set(count)
+        .aria_label(name.clone())
+        .aria_position_in_set(i)
         .w_full()
         .h(px(ROW_H))
         .items_center()

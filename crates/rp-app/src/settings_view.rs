@@ -682,6 +682,8 @@ fn select_field_from(
                 .gap_2()
                 .items_center()
                 .text_sm()
+                // (the button's own is too low for Segoe UI: the label, cut at its edges, lost the tails of g and y)
+                .line_height(px(20.))
                 .text_color(p.text)
                 .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label.clone()))
                 .child(Icon::new(L::ChevronsUpDown).size(px(14.)).text_color(p.text_secondary)),
