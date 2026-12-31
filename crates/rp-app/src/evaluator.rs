@@ -10,14 +10,17 @@
 use std::time::Duration;
 
 use futures::StreamExt as _;
+use gpui_kit::assets::IconName;
 use gpui_kit::base::Root;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rp_core::calc;
 use rp_win::{hotkey, quick_window};
 
+use crate::settings_view::{self, Frame};
 use crate::t;
 use crate::theme::{self, Palette};
 use crate::workspace::OnPress as _;
@@ -30,10 +33,12 @@ const GAP: f32 = 112.;
 const SHADOW: f32 = 20.;
 /// The room beside its text.
 const EDGE: f32 = 20.;
+/// The room between its buttons and its edge.
+const BUTTON_EDGE: f32 = 8.;
 /// The room between the box's text and the window's edge with the close button: clear of the button, and of the one
 /// that Grammarly puts on Windows beside the end of every text box, which covered it.
 const CLOSE_ROOM: f32 = EDGE + 88.;
-/// How long the Copy button says that it has copied.
+/// How long the Copy button shows that it has copied.
 const COPIED: Duration = Duration::from_millis(1500);
 
 #[derive(Default)]
@@ -323,37 +328,54 @@ impl Evaluator {
             .when(failed, |d| d.text_base().text_color(p.danger))
             .child(words);
         let copy = matches!(self.outcome, Some(Ok(_))).then(|| {
-            let label = if self.copied.is_some() { t!("Copied") } else { t!("Copy") };
-            let view = cx.entity();
-            crate::settings_view::button("evaluator-copy", p, label, move |window, cx| {
-                view.update(cx, |this, cx| this.copy_and_stay(window, cx));
-            })
+            let (label, icon) = if self.copied.is_some() { (t!("Copied"), IconName::Check) } else { (t!("Copy"), IconName::Copy) };
+            let button = icon_button("evaluator-copy", label, icon, p)
+                .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+                .on_press(cx, Self::copy_and_stay);
+            settings_view::stop("evaluator-copy", p, Frame::Inside(theme::RADIUS_SM), button)
         });
-        crate::i18n::row().h(px(32.)).px(px(EDGE)).gap_3().items_center().child(text).children(copy.map(|c| div().flex_shrink_0().child(c)))
+        // (the button is under the close button)
+        let end = px(if copy.is_some() { BUTTON_EDGE } else { EDGE });
+        crate::i18n::row()
+            .h(px(32.))
+            .px(px(EDGE))
+            .map(|d| if crate::i18n::rtl() { d.pl(end) } else { d.pr(end) })
+            .gap_3()
+            .items_center()
+            .justify_between()
+            .child(text)
+            .children(copy)
     }
+}
+
+/// The close and the Copy button: the look of the Settings pop-up's close button.
+fn icon_button(id: &'static str, label: &'static str, icon: IconName, p: &Palette) -> Stateful<Div> {
+    let (hover, text) = (p.hover, p.text);
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .size(px(32.))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(theme::RADIUS_SM)
+        .text_color(p.text_secondary)
+        .hover(move |st| st.bg(hover).text_color(text))
+        .cursor_pointer()
+        .child(Icon::new(icon).size(px(16.)))
 }
 
 impl Render for Evaluator {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window, cx);
-        let close = div()
-            .id("evaluator-close")
-            .role(Role::Button)
-            .aria_label(t!("Close"))
+        let close = icon_button("evaluator-close", t!("Close"), IconName::X, &p)
             .aria_keyshortcuts("Escape")
             .absolute()
-            .top_2()
-            .size(px(32.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(theme::RADIUS_SM)
-            .text_color(p.text_secondary)
-            .hover(|st| st.bg(p.hover).text_color(p.text))
-            .cursor_pointer()
-            .child(Icon::new(gpui_kit::assets::IconName::X).size(px(16.)))
+            .top(px(BUTTON_EDGE))
+            .map(|d| if crate::i18n::rtl() { d.left(px(BUTTON_EDGE)) } else { d.right(px(BUTTON_EDGE)) })
             .on_press(cx, |this, window, _| this.close(window));
-        let close = if crate::i18n::rtl() { close.left_2() } else { close.right_2() };
         // (Windows cuts the corners and draws the frame and the shadow itself)
         let drawn = cfg!(not(windows));
         let card = v_flex()

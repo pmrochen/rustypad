@@ -455,7 +455,7 @@ fn tab_stop(el: Stateful<Div>, focus: &FocusHandle, p: &Palette, scroll: Option<
 
 /// Where the frame of a control that has the keyboard is drawn, and how round it is.
 #[derive(Clone, Copy)]
-enum Frame {
+pub enum Frame {
     /// On the control's edge: buttons, rows and cards.
     Inside(Pixels),
     /// Around it, for what has an edge or a filling of its own in the accent colour (a switch that is on).
@@ -511,7 +511,7 @@ struct Stop {
     p: Palette,
 }
 
-fn stop(key: impl Into<ElementId>, p: &Palette, frame: Frame, el: Stateful<Div>) -> AnyElement {
+pub fn stop(key: impl Into<ElementId>, p: &Palette, frame: Frame, el: Stateful<Div>) -> AnyElement {
     Stop { key: key.into(), el, frame, p: *p }.into_any_element()
 }
 

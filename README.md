@@ -49,7 +49,7 @@ heavier: no compiler, no terminal, no debugger.
 - **Expression evaluator**: press Ctrl+Alt+= in any app, or on the desktop, while rustypad is open or runs
   in the background, and a small window opens to calculate in. What it knows and its rules are those above.
   An expression on the clipboard is in its box already. The result shows as you type: Enter copies it and
-  closes the window, Copy only copies it; Esc, the × and a click elsewhere close the window without copying.
+  closes the window, the copy button only copies it; Esc, the × and a click elsewhere close the window without copying.
   Settings › Expression evaluator switches it off and changes the shortcut. On Linux it needs an X11
   session: Wayland does not let apps have such a shortcut.
 - **Markdown preview**: GitHub-flavoured Markdown with highlighted code blocks, tables and task lists;
