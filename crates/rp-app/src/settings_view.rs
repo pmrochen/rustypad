@@ -11,7 +11,7 @@ use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::base::LogicalStyledExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::NotificationType;
 use gpui_kit::component::{Icon, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -92,9 +92,9 @@ macro_rules! sub_row {
 
 /// A setting's words for screen readers where it has no control to carry them (an invisible node;
 /// a label's words are its value).
-fn words(id: impl Into<ElementId>) -> AnyElement {
+fn words(id: impl Into<ElementId>) -> Stateful<Div> {
     let (title, desc) = setting();
-    div().id(id).role(Role::Label).when_some(title, |d, t| d.aria_value(t)).when_some(desc, |d, t| d.aria_description(t)).into_any_element()
+    div().id(id).role(Role::Label).when_some(title, |d, t| d.aria_value(t)).when_some(desc, |d, t| d.aria_description(t))
 }
 
 /// Gives an element the setting's title as its name and its line as its description.
@@ -157,12 +157,22 @@ struct Ui {
     before_keys: Option<FocusHandle>,
     /// The control last scrolled into sight because Tab came to it (`tab_stop`).
     revealed: Option<FocusHandle>,
+    /// The page's scroll position, for the controls that Tab scrolls into sight (`Stop`).
+    scroll: Option<ScrollHandle>,
 }
 impl Global for Ui {}
 
 fn ui(cx: &mut App) -> &mut Ui {
     if !cx.has_global::<Ui>() {
-        cx.set_global(Ui { open: HashSet::new(), search: None, capturing: None, keys_focus: None, before_keys: None, revealed: None });
+        cx.set_global(Ui {
+            open: HashSet::new(),
+            search: None,
+            capturing: None,
+            keys_focus: None,
+            before_keys: None,
+            revealed: None,
+            scroll: None,
+        });
     }
     cx.global_mut::<Ui>()
 }
@@ -322,8 +332,9 @@ fn expander<C: Into<SubRow>>(
         window.refresh();
     };
     // (for screen readers a button that shows the rows under it)
+    let id = SharedString::from(format!("exp-{key}"));
     let body = div()
-        .id(SharedString::from(format!("exp-{key}")))
+        .id(id.clone())
         .role(Role::Button)
         .aria_label(title.to_string())
         .when_some(desc, |d, desc| d.aria_description(desc.to_string()))
@@ -346,7 +357,7 @@ fn expander<C: Into<SubRow>>(
         .child(card_body(p, icon, title, desc, Some(header)));
     let pp = *p;
     let el = shell(p)
-        .child(body)
+        .child(stop(id, p, Frame::Inside(theme::RADIUS), body))
         .when(open, |d| {
             d.child(div().h(px(1.)).bg(pp.divider))
                 .child(v_flex().py_1().children(children.into_iter().map(|r| sub(&pp, r.icon, &r.title, r.desc.as_deref(), r.control))))
@@ -385,35 +396,40 @@ fn link_row(p: &Palette, id: &'static str, icon: L, title: &str, desc: Option<&s
     Row {
         title: title.to_string(),
         desc: desc.map(str::to_string),
-        el: shell(p)
-            .id(id)
-            .role(Role::Link)
-            .aria_label(title.to_string())
-            .when_some(desc, |d, desc| d.aria_description(desc.to_string()))
-            .on_a11y_action(AccessibleAction::Click, {
-                let run = run.clone();
-                move |_, window, cx| run(window, cx)
-            })
-            .cursor_pointer()
-            .hover(|s| s.bg(p.pressed))
-            .on_click(move |_, window, cx| run(window, cx))
-            .child(card_body(
-                p,
-                icon,
-                title,
-                desc,
-                Some(Icon::new(L::SquareArrowOutUpRight).size(px(14.)).text_color(p.text_secondary).into_any_element()),
-            ))
-            .into_any_element(),
+        el: stop(
+            id,
+            p,
+            Frame::Inside(theme::RADIUS),
+            shell(p)
+                .id(id)
+                .role(Role::Link)
+                .aria_label(title.to_string())
+                .when_some(desc, |d, desc| d.aria_description(desc.to_string()))
+                .on_a11y_action(AccessibleAction::Click, {
+                    let run = run.clone();
+                    move |_, window, cx| run(window, cx)
+                })
+                .cursor_pointer()
+                .hover(|s| s.bg(p.pressed))
+                .on_click(move |_, window, cx| run(window, cx))
+                .child(card_body(
+                    p,
+                    icon,
+                    title,
+                    desc,
+                    Some(Icon::new(L::SquareArrowOutUpRight).size(px(14.)).text_color(p.text_secondary).into_any_element()),
+                )),
+        ),
         section: false,
     }
 }
 
 // ---------------------------------------------------------------- controls
 
-/// Room left above and below a control that Tab scrolls into sight: above it for its group's heading.
+/// Room left above and below a control that Tab scrolls into sight: above it for its group's heading, below it for
+/// the rest of its card.
 const REVEAL_ABOVE: f32 = 48.0;
-const REVEAL_BELOW: f32 = 16.0;
+const REVEAL_BELOW: f32 = 40.0;
 
 /// The keyboard's handle of the control `id`, a stop for Tab.
 fn stop_focus(id: impl Into<ElementId>, window: &mut Window, cx: &mut App) -> FocusHandle {
@@ -422,32 +438,84 @@ fn stop_focus(id: impl Into<ElementId>, window: &mut Window, cx: &mut App) -> Fo
 
 /// Makes a control drawn here a stop for Tab: Enter and Space press it (GPUI's own, for its click), a
 /// frame shows that it has the keyboard, and one out of sight is scrolled into it. gpui-kit's controls
-/// do all this themselves, but its scrolling knows only them.
+/// show it themselves, but its scrolling knows only its own scrolled areas.
 fn tab_stop(el: Stateful<Div>, focus: &FocusHandle, p: &Palette, scroll: Option<&ScrollHandle>, window: &Window) -> Stateful<Div> {
+    framed_stop(el, focus, Frame::Inside(theme::RADIUS_SM), p, scroll, window)
+}
+
+/// Where the frame of a control that has the keyboard is drawn, and how round it is.
+#[derive(Clone, Copy)]
+enum Frame {
+    /// On the control's edge: buttons, rows and cards.
+    Inside(Pixels),
+    /// Around it, for what has an edge or a filling of its own in the accent colour (a switch that is on).
+    Around(Pixels),
+    /// None, and no stop for Tab: it only holds the keyboard for the control it stands in for.
+    Hidden,
+}
+
+fn framed_stop(
+    el: Stateful<Div>,
+    focus: &FocusHandle,
+    frame: Frame,
+    p: &Palette,
+    scroll: Option<&ScrollHandle>,
+    window: &Window,
+) -> Stateful<Div> {
     let marked = focus.is_focused(window) && window.last_input_was_keyboard();
-    el.relative().track_focus(focus).when(marked, |d| {
-        d.child(div().absolute().inset_0().rounded(theme::RADIUS_SM).border_2().border_color(p.accent)).when_some(
-            scroll.cloned(),
-            |d, scroll| {
-                let focus = focus.clone();
-                let place = canvas(
-                    move |bounds, window, cx| {
-                        if ui(cx).revealed.as_ref() != Some(&focus) {
-                            ui(cx).revealed = Some(focus);
-                            window.defer(cx, move |window, _| reveal(&scroll, bounds, window));
-                        }
-                    },
-                    |_, _, _, _| {},
-                );
-                d.child(place.absolute().inset_0())
-            },
-        )
-    })
+    let line = match frame {
+        Frame::Inside(radius) => div().inset_0().rounded(radius),
+        Frame::Around(radius) => div().inset(px(-5.)).rounded(radius),
+        Frame::Hidden => return el.track_focus(&focus.clone().tab_stop(false)),
+    };
+    el.relative()
+        .track_focus(focus)
+        .when(marked, |d| d.child(line.absolute().border_2().border_color(p.accent)))
+        .when_some(scroll.filter(|_| marked), |d, scroll| d.child(reveal_once(focus, scroll)))
+}
+
+/// Scrolls the control it fills into sight, once each time Tab comes to it (`focus`).
+fn reveal_once(focus: &FocusHandle, scroll: &ScrollHandle) -> impl IntoElement {
+    let (focus, scroll) = (focus.clone(), scroll.clone());
+    canvas(
+        move |bounds, window, cx| {
+            if ui(cx).revealed.as_ref() != Some(&focus) {
+                ui(cx).revealed = Some(focus);
+                window.defer(cx, move |window, _| reveal(&scroll, bounds, window));
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// A control that is a stop for Tab (`tab_stop`) and makes its keyboard handle itself, as the pages' builders
+/// have no window at hand. `key` names the handle: a control drawn in the place of another under the
+/// same key takes the keyboard over from it.
+#[derive(IntoElement)]
+struct Stop {
+    key: ElementId,
+    el: Stateful<Div>,
+    frame: Frame,
+    p: Palette,
+}
+
+fn stop(key: impl Into<ElementId>, p: &Palette, frame: Frame, el: Stateful<Div>) -> AnyElement {
+    Stop { key: key.into(), el, frame, p: *p }.into_any_element()
+}
+
+impl RenderOnce for Stop {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focus = stop_focus(self.key, window, cx);
+        let scroll = ui(cx).scroll.clone();
+        framed_stop(self.el, &focus, self.frame, &self.p, scroll.as_ref(), window)
+    }
 }
 
 /// Scrolls the page just as far as `bounds` needs to be seen.
 fn reveal(scroll: &ScrollHandle, bounds: Bounds<Pixels>, window: &mut Window) {
-    let (page, mut offset) = (scroll.bounds(), scroll.offset());
+    let page = scroll.bounds();
     let above = page.top() + px(REVEAL_ABOVE) - bounds.top();
     let below = bounds.bottom() + px(REVEAL_BELOW) - page.bottom();
     let by = if above > px(0.) {
@@ -457,6 +525,12 @@ fn reveal(scroll: &ScrollHandle, bounds: Bounds<Pixels>, window: &mut Window) {
     } else {
         return;
     };
+    scroll_by(scroll, by, window);
+}
+
+/// Moves the page's content down by `by`, as far as it goes.
+fn scroll_by(scroll: &ScrollHandle, by: Pixels, window: &mut Window) {
+    let mut offset = scroll.offset();
     offset.y = (offset.y + by).clamp(-scroll.max_offset().y, px(0.));
     scroll.set_offset(offset);
     window.refresh();
@@ -480,19 +554,19 @@ pub fn switch_track(p: &Palette, on: bool) -> Div {
 
 /// A Windows 11 switch with its state word ("On"/"Off") on the left.
 fn switch(id: impl Into<ElementId>, p: &Palette, on: bool, toggle: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    let id = id.into();
     let toggle = std::rc::Rc::new(toggle);
     let a11y_toggle = toggle.clone();
-    let track = name_it(switch_track(p, on).id(id.into()).role(Role::Switch))
+    let track = name_it(switch_track(p, on).id(id.clone()).role(Role::Switch))
         .aria_toggled(if on { Toggled::True } else { Toggled::False })
         .on_a11y_action(AccessibleAction::Click, move |_, window, cx| a11y_toggle(window, cx))
-        .tab_index(0)
         .cursor_pointer()
         .on_click(move |_, window, cx| toggle(window, cx));
     h_flex()
         .gap_3()
         .items_center()
         .child(div().text_sm().text_color(p.text_secondary).child(if on { t!("On") } else { t!("Off") }))
-        .child(track)
+        .child(stop(id, p, Frame::Around(px(15.)), track))
         .into_any_element()
 }
 
@@ -544,12 +618,7 @@ fn dropdown<T: Copy + PartialEq + 'static>(
     })
 }
 
-fn select_field(
-    id: &'static str,
-    p: &Palette,
-    label: String,
-    build: impl Fn(gpui_kit::component::menu::PopupMenu) -> gpui_kit::component::menu::PopupMenu + 'static,
-) -> AnyElement {
+fn select_field(id: &'static str, p: &Palette, label: String, build: impl Fn(PopupMenu) -> PopupMenu + 'static) -> AnyElement {
     let field = Button::new(id)
         .role(None::<Role>)
         .ghost()
@@ -576,14 +645,35 @@ fn select_field(
     let shown = label.clone();
     let at = std::rc::Rc::new(std::cell::Cell::new(Bounds::default()));
     let seen = at.clone();
-    name_it(div().id(SharedString::from(format!("{id}-field"))).role(Role::ComboBox))
+    let el = name_it(div().id(SharedString::from(format!("{id}-field"))).role(Role::ComboBox))
         .aria_value(shown)
         .aria_expanded(false)
         .on_a11y_action(AccessibleAction::Expand, move |_, window, cx| press(at.get(), window, cx))
         .relative()
-        .child(field.dropdown_menu(move |menu, _, _| build(menu.scrollable(true).max_h(px(420.)))))
-        .child(canvas(move |bounds, _, _| seen.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-        .into_any_element()
+        .child(canvas(move |bounds, _, _| seen.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full());
+    Field { id, el, button: field, build: Box::new(build) }.into_any_element()
+}
+
+/// A list's field with its button, which shows itself that it has the keyboard but does not scroll into sight.
+#[derive(IntoElement)]
+struct Field {
+    id: &'static str,
+    el: Stateful<Div>,
+    button: Button,
+    build: Box<dyn Fn(PopupMenu) -> PopupMenu>,
+}
+
+impl RenderOnce for Field {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self { id, el, button, build } = self;
+        let focus = stop_focus(id, window, cx);
+        let scroll = ui(cx).scroll.clone().filter(|_| focus.is_focused(window) && window.last_input_was_keyboard());
+        // (the button has no node of its own for screen readers, so the field says that it has the keyboard; as
+        // one stop for Tab, not two)
+        el.track_focus(&focus.clone().tab_stop(false))
+            .child(button.track_focus(&focus).dropdown_menu(move |menu, _, _| build(menu.scrollable(true).max_h(px(420.)))))
+            .when_some(scroll, |d, scroll| d.child(reveal_once(&focus, &scroll)))
+    }
 }
 
 /// A click in the middle of `bounds`, as the mouse makes it (and as GPUI answers a screen
@@ -596,7 +686,7 @@ fn press(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
 }
 
 fn button(id: &'static str, p: &Palette, label: impl Into<SharedString>, run: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
-    button_drawn(id, p, label, run).tab_index(0).into_any_element()
+    stop(id, p, Frame::Inside(theme::RADIUS_SM), button_drawn(id, p, label, run))
 }
 
 /// A button without its place in Tab's order.
@@ -661,7 +751,7 @@ fn number(
     };
     // for screen readers a spin button with the value; the − and + it is drawn with are not in its tree
     let (down, up) = (value.saturating_sub(step).max(min), (value + step).min(max));
-    name_it(h_flex().id(id).role(Role::SpinButton))
+    let field = name_it(h_flex().id(id).role(Role::SpinButton))
         .aria_numeric_value(f64::from(value))
         .aria_min_numeric_value(f64::from(min))
         .aria_max_numeric_value(f64::from(max))
@@ -674,12 +764,26 @@ fn number(
                 cfg::update(cx, |s| set(s, v as u32))
             }
         })
+        // the keyboard is on the number, not on each of its buttons (which stand left and right in every language)
+        .on_key_down(move |ev, _, cx| {
+            let v = match ev.keystroke.key.as_str() {
+                "up" | "right" | "+" | "=" => up,
+                "down" | "left" | "-" => down,
+                _ => return,
+            };
+            // (+ needs Shift on most keyboards)
+            let held = ev.keystroke.modifiers;
+            if !held.control && !held.alt && !held.platform {
+                cx.stop_propagation();
+                cfg::update(cx, |s| set(s, v));
+            }
+        })
         .gap_2()
         .items_center()
-        .child(b(id_minus(id), "−", value.saturating_sub(step).max(min)))
+        .child(b(id_minus(id), "−", down))
         .child(div().min_w(px(64.)).text_center().text_sm().child(format!("{value}{suffix}")))
-        .child(b(id_plus(id), "+", (value + step).min(max)))
-        .into_any_element()
+        .child(b(id_plus(id), "+", up));
+    stop(id, p, Frame::Around(theme::RADIUS), field)
 }
 
 fn id_minus(id: &'static str) -> &'static str {
@@ -864,33 +968,31 @@ fn accent_card(p: &Palette, s: &Settings) -> Row {
         t!("The color of buttons, the selection and highlights: the desktop's, one of the presets, or a color you write.")
     };
     let group = named(title, Some(desc), || name_it(h_flex().id("accent").role(Role::Group)));
-    let mut row = group.flex_wrap().gap_2().items_center().justify_end().child(
-        chip("accent-windows", if cfg!(windows) { t!("Windows' color") } else { t!("System color") }, current.is_none(), p)
-            .on_click(|_, _, cx| cfg::update(cx, |s| s.accent_color.clear())),
-    );
+    let chip_frame = Frame::Around(theme::RADIUS);
+    let system = chip("accent-windows", if cfg!(windows) { t!("Windows' color") } else { t!("System color") }, current.is_none(), p)
+        .on_click(|_, _, cx| cfg::update(cx, |s| s.accent_color.clear()));
+    let mut row = group.flex_wrap().gap_2().items_center().justify_end().child(stop("accent-windows", p, chip_frame, system));
     for (i, c) in ACCENT_CHOICES.into_iter().enumerate() {
         let on = current == Some(c);
-        row = row.child(
-            div()
-                .id(("accent-choice", i))
-                // (a preset has no name of its own: screen readers say its color)
-                .role(Role::Button)
-                .aria_label(format!("#{c:06X}"))
-                .aria_toggled(if on { Toggled::True } else { Toggled::False })
-                .size(px(24.))
-                .rounded_full()
-                .bg(rgb(c))
-                .border_2()
-                .border_color(if on { p.text } else { transparent_black() })
-                .cursor_pointer()
-                .on_click(move |_, _, cx| cfg::update(cx, move |s| s.accent_color = format!("#{c:06X}"))),
-        );
+        let choice = div()
+            .id(("accent-choice", i))
+            // (a preset has no name of its own: screen readers say its color)
+            .role(Role::Button)
+            .aria_label(format!("#{c:06X}"))
+            .aria_toggled(if on { Toggled::True } else { Toggled::False })
+            .size(px(24.))
+            .rounded_full()
+            .bg(rgb(c))
+            .border_2()
+            .border_color(if on { p.text } else { transparent_black() })
+            .cursor_pointer()
+            .on_click(move |_, _, cx| cfg::update(cx, move |s| s.accent_color = format!("#{c:06X}")));
+        row = row.child(stop(("accent-choice", i), p, Frame::Around(px(17.)), choice));
     }
     let custom = current.is_some_and(|c| !ACCENT_CHOICES.contains(&c));
     let shown = s.accent_color.clone();
-    row = row.child(
-        chip("accent-own", t!("My own color…"), custom, p).on_click(move |_, window, cx| own_color_dialog(shown.clone(), window, cx)),
-    );
+    let own = chip("accent-own", t!("My own color…"), custom, p).on_click(move |_, window, cx| own_color_dialog(shown.clone(), window, cx));
+    row = row.child(stop("accent-own", p, chip_frame, own));
     card(p, L::Palette, title, Some(desc), row.into_any_element())
 }
 
@@ -1995,7 +2097,7 @@ fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
     // only the Linux program has these two in it
     .filter(|(name, _)| cfg!(target_os = "linux") || !matches!(*name, "spellbook" | "FreeType"))
     .enumerate()
-    .map(|(i, (n, l))| (n.to_string(), Some(l.to_string()), named(n, Some(l), || words(("lib", i)))))
+    .map(|(i, (n, l))| (n.to_string(), Some(l.to_string()), named(n, Some(l), || words(("lib", i)).into_any_element())))
     .collect();
     let mut v = vec![
         about_wordmark(p),
@@ -2105,11 +2207,12 @@ fn update_card(p: &Palette) -> Row {
     let (title, desc) = (t!("Updates"), text);
     let control = named(title, Some(&desc), || match state {
         State::NotInstalled => {
-            button("upd-web", p, t!("Releases page"), |_, _| rp_win::system::open_url(&format!("{}/releases", rp_core::REPO_URL)))
+            button("upd", p, t!("Releases page"), |_, _| rp_win::system::open_url(&format!("{}/releases", rp_core::REPO_URL)))
         }
-        State::Ready(_) => button("upd-restart", p, t!("Restart and update"), |_, cx| crate::installer::restart_to_update(cx)),
-        State::InOtherApp | State::Checking | State::Downloading(..) => words("upd-words"),
-        _ => button("upd-check", p, t!("Check for updates"), |window, cx| {
+        State::Ready(_) => button("upd", p, t!("Restart and update"), |_, cx| crate::installer::restart_to_update(cx)),
+        // (in the button's place, so that the keyboard is on the button again when it is back)
+        State::InOtherApp | State::Checking | State::Downloading(..) => stop("upd", p, Frame::Hidden, words("upd-words")),
+        _ => button("upd", p, t!("Check for updates"), |window, cx| {
             crate::installer::check_now(cx);
             window.refresh();
         }),
@@ -2163,6 +2266,7 @@ pub fn render(p: &Palette, scroll: &ScrollHandle, window: &mut Window, cx: &mut 
 /// The page, in a tab or in the pop-up (`in_popup`: more room at the window's side of the list).
 fn render_page(p: &Palette, scroll: &ScrollHandle, in_popup: bool, window: &mut Window, cx: &mut App) -> AnyElement {
     let page = current_page(cx);
+    ui(cx).scroll = Some(scroll.clone());
     let s = cfg::get(cx).clone();
     let search = match ui(cx).search.clone() {
         Some(e) => e,
@@ -2291,6 +2395,22 @@ fn render_page(p: &Palette, scroll: &ScrollHandle, in_popup: bool, window: &mut 
     crate::i18n::row()
         .size_full()
         .track_focus(&keys_focus)
+        // for what Tab does not stop at (notes, the list of libraries)
+        .on_key_down({
+            let scroll = scroll.clone();
+            move |ev, window, cx| {
+                let page = scroll.bounds().size.height * 0.9;
+                let by = match ev.keystroke.key.as_str() {
+                    "pageup" => page,
+                    "pagedown" => -page,
+                    _ => return,
+                };
+                if !ev.keystroke.modifiers.modified() {
+                    cx.stop_propagation();
+                    scroll_by(&scroll, by, window);
+                }
+            }
+        })
         .child(nav)
         .child(
             div().relative().flex_1().min_w_0().h_full().child(
