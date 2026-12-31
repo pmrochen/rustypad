@@ -893,6 +893,9 @@ release build and a start-up check (PORTING.md).
     when a desktop only borrows the keyboard. Enter, Esc and the × give the keyboard back to the app before.
   - *Text from the clipboard* (`calc::only_line`) is any one line with a result, a plain number too, and is
     selected, so that typing takes its place. Enter without a result does nothing.
+  - *Screen readers on Windows*: `quick_window::tell_active` says once more that the window is in front, without which UI
+    Automation named the window as focused, not the box. Then Grammarly sees the box as well and puts its button
+    beside its right end, for which there is room (`CLOSE_ROOM`), as it covered the ×.
   - *Where*: the lower middle of the screen that has the pointer. On Windows a second monitor of another DPI is
     likely wrong (as the menus' windows). With X11 and a compositor that knows `_GTK_FRAME_EXTENTS` (xfwm4, Mutter,
     KWin) it has round corners and a shadow of its own, otherwise square ones. Wayland and macOS: hidden (PORTING.md).
@@ -900,7 +903,7 @@ release build and a start-up check (PORTING.md).
     one monitor, Polish layout, real keys and UI Automation, 31 December 2026): all of this, Light and Dark, in the
     background with unsaved text, a shortcut another app has; Arabic on Linux only. On Windows the window is there
     20 ms after the key and drawn after 40 to 60 ms (debug build); once its first frame had only the frame and the
-    shadow. Grammarly's floating button can cover the ×. Not checked: a second monitor, other scalings, ARM64, other
+    shadow. Not checked: a second monitor, other scalings, ARM64, other
     keyboard layouts, Narrator and NVDA, real Linux desktops.
 - **Postponed until after 1.0.0** (the owner's decision, 25 December 2026). Do not start on either
   before 1.0.0 is out, and ask the owner before starting then:

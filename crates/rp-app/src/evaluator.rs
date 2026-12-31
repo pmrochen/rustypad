@@ -30,6 +30,9 @@ const GAP: f32 = 112.;
 const SHADOW: f32 = 20.;
 /// The room beside its text.
 const EDGE: f32 = 20.;
+/// The room between the box's text and the window's edge with the close button: clear of the button, and of the one
+/// that Grammarly puts on Windows beside the end of every text box, which covered it.
+const CLOSE_ROOM: f32 = EDGE + 88.;
 /// How long the Copy button says that it has copied.
 const COPIED: Duration = Duration::from_millis(1500);
 
@@ -377,8 +380,7 @@ impl Render for Evaluator {
             .child(
                 div()
                     .px(px(EDGE))
-                    // (clear of the close button)
-                    .map(|d| if crate::i18n::rtl() { d.pl(px(EDGE + 32.)) } else { d.pr(px(EDGE + 32.)) })
+                    .map(|d| if crate::i18n::rtl() { d.pl(px(CLOSE_ROOM)) } else { d.pr(px(CLOSE_ROOM)) })
                     .child(Input::new(&self.input).appearance(false).aria_label(t!("Expression")).px_0().text_xl()),
             )
             .child(self.render_outcome(&p, cx))
