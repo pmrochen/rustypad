@@ -40,6 +40,8 @@ enum WindowMenuBy {
 
 pub enum TabKind {
     Doc(Entity<Document>),
+    /// The Home page (`crate::home`), once in a window.
+    Home,
     Settings,
 }
 
@@ -51,7 +53,7 @@ impl Tab {
     pub fn doc(&self) -> Option<&Entity<Document>> {
         match &self.kind {
             TabKind::Doc(d) => Some(d),
-            TabKind::Settings => None,
+            TabKind::Home | TabKind::Settings => None,
         }
     }
 }
@@ -60,7 +62,10 @@ impl Tab {
 pub enum WindowInit {
     Session(WindowSession),
     Files(Vec<OpenRequest>, Option<TextEncoding>),
+    /// An empty untitled document (New window).
     Empty,
+    /// The Home page: a start with nothing to open or bring back.
+    Home,
     Settings,
 }
 
@@ -176,6 +181,7 @@ pub struct Workspace {
     pub title_w: f32,
     autosave_serial: u64,
     pub settings_scroll: ScrollHandle,
+    pub home: crate::home::Home,
     /// Settings is open in its pop-up over the window (`settings_view::AS_POPUP`).
     settings_open: bool,
     /// The pop-up's focus, which keeps the keyboard out of the editor under it.
@@ -305,6 +311,7 @@ impl Workspace {
             title_w: 1000.,
             autosave_serial: 0,
             settings_scroll: ScrollHandle::new(),
+            home: Default::default(),
             settings_open: false,
             settings_focus: cx.focus_handle(),
             palette_view: None,
@@ -323,16 +330,18 @@ impl Workspace {
             opening: Vec::new(),
             _subs: subs,
         };
+        let document = matches!(init, WindowInit::Files(..) | WindowInit::Empty);
         match init {
             WindowInit::Session(ws) => this.restore(ws, window, cx),
             WindowInit::Files(files, enc) => {
                 this.open_files(files.into_iter().map(|f| OpenFile::asked(f, enc)), window, cx);
             }
             WindowInit::Settings => this.open_settings(window, cx),
-            WindowInit::Empty => {}
+            WindowInit::Empty | WindowInit::Home => {}
         }
         if this.tabs.is_empty() {
-            this.new_tab(window, cx);
+            // (files still being read take the empty document's place)
+            if document { this.new_tab(window, cx) } else { this.open_home(window, cx) }
         }
         this
     }
@@ -394,6 +403,7 @@ impl Workspace {
         if let Some(d) = self.active_doc().cloned() {
             self.check_disk(&d, window, cx);
         }
+        self.look_at_recent_files(cx);
         self.update_title(window, cx);
         crate::app::session_dirty(cx);
         cx.notify();
@@ -424,6 +434,23 @@ impl Workspace {
             }
             _ => window.focus(&self.focus, cx),
         }
+    }
+
+    /// The Home page: its tab, or a new one.
+    pub fn open_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.tabs.iter().position(|t| matches!(t.kind, TabKind::Home)) {
+            Some(ix) => self.activate(ix, window, cx),
+            None => self.insert_tab(Tab { kind: TabKind::Home }, true, window, cx),
+        }
+    }
+
+    pub fn on_home(&self) -> bool {
+        matches!(self.tabs.get(self.active).map(|t| &t.kind), Some(TabKind::Home))
+    }
+
+    /// The keyboard to the window itself, for a control on the Home page that goes away as it is pressed.
+    pub fn focus_window(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.focus, cx);
     }
 
     pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -552,6 +579,7 @@ impl Workspace {
                 let d = d.read(cx);
                 format!("{}{} - rustypad", if d.dirty { "*" } else { "" }, d.title())
             }
+            Some(TabKind::Home) => format!("{} - rustypad", t!("Home")),
             Some(TabKind::Settings) => format!("{} - rustypad", t!("Settings")),
             None => "rustypad".into(),
         };
@@ -637,7 +665,7 @@ impl Workspace {
                         d.go_to(l, c, window, cx);
                     }
                 });
-                crate::settings::update_quiet(cx, |s| s.note_recent(&path.display().to_string()));
+                crate::settings::update_quiet(cx, |s| s.note_recent(&path.display().to_string(), rp_core::recent::now()));
                 self.replace_or_insert(doc, batch, window, cx);
             }
             Err(e) => self.error(
@@ -691,6 +719,10 @@ impl Workspace {
     fn restore(&mut self, ws: WindowSession, window: &mut Window, cx: &mut Context<Self>) {
         let store = Backups::default_store();
         for tab in &ws.tabs {
+            if tab.home {
+                self.tabs.push(Tab { kind: TabKind::Home });
+                continue;
+            }
             let file = tab.path.as_ref().and_then(|p| document::read_file(std::path::Path::new(p), tab.dirty.then_some(tab.encoding)).ok());
             let backup = if tab.dirty || tab.path.is_none() { store.as_ref().and_then(|s| s.read(tab.id)) } else { None };
             // a file that is gone and had no unsaved text: nothing to bring back
@@ -724,6 +756,11 @@ impl Workspace {
                     active = tabs.len();
                 }
                 tabs.push(d.session_entry(cx));
+            } else if matches!(t.kind, TabKind::Home) {
+                if i == self.active {
+                    active = tabs.len();
+                }
+                tabs.push(TabSession::home());
             }
         }
         // files still being read open from their paths next time
@@ -859,6 +896,7 @@ impl Workspace {
             if let Some(d) = self.active_doc().cloned() {
                 self.check_disk(&d, window, cx);
             }
+            self.look_at_recent_files(cx);
         } else {
             let docs: Vec<_> = self.tabs.iter().filter_map(Tab::doc).cloned().collect();
             for d in docs {
@@ -1383,6 +1421,7 @@ impl Workspace {
                     let preview = d.preview_kind().filter(|_| preview_fits).map(|_| d.preview_on);
                     (d.title(), doc_icon(&d.language), d.dirty, d.path.clone(), preview)
                 }
+                TabKind::Home => (t!("Home").to_string(), L::House, false, None, None),
                 TabKind::Settings => (t!("Settings").to_string(), L::Settings, false, None, None),
             };
             let tab_w = if s.tabs_fit_names {
@@ -1775,6 +1814,7 @@ impl Render for Workspace {
                     el.child(if crate::i18n::rtl() { bar.left_4() } else { bar.right(px(24.)) })
                 })
                 .into_any_element(),
+            Some(TabKind::Home) => crate::home::render(&p, self, window, cx),
             Some(TabKind::Settings) => crate::settings_view::render(&p, &self.settings_scroll, window, cx),
             None => div().into_any_element(),
         };
@@ -1786,6 +1826,8 @@ impl Render for Workspace {
             .relative()
             .key_context(keys_in.as_str())
             .track_focus(&self.focus)
+            // (the Home page has the keyboard itself only once Tab went to it)
+            .when(self.on_home() && !self.covered(), |d| d.on_key_down(self.home.page_keys()))
             .size_full()
             .bg(p.window_bg)
             .text_color(p.text)
@@ -1939,6 +1981,13 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &UnfoldAll, window, cx| {
                 this.with_doc(window, cx, |d, _, cx| d.editor.update(cx, |e, cx| e.unfold_all(cx)))
             }))
+            .on_action(cx.listener(|this, _: &OpenHome, window, cx| this.open_home(window, cx)))
+            .on_action(cx.listener(|this, _: &crate::ShowQuickSetup, window, cx| {
+                crate::settings::update(cx, |s| s.quick_setup = true);
+                this.settings_open = false;
+                this.home.to_top();
+                this.open_home(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| {
                 let n = this.tabs.len();
@@ -1989,7 +2038,7 @@ impl Render for Workspace {
                     .w_full()
                     // the status bar's line, between the document and the bar above it (the menu bar, or
                     // the tabs while that is off); it takes its pixel from the document, not from the bars
-                    .when(on_doc, |d| d.border_t(px(DIVIDER)).border_color(p.divider))
+                    .when(on_doc || self.on_home(), |d| d.border_t(px(DIVIDER)).border_color(p.divider))
                     .child(body),
             )
             .when(s.status_bar && on_doc, |d| d.child(crate::status_bar::render(&p, self, cx)))

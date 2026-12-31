@@ -19,6 +19,7 @@ use gpui_kit::*;
 use rp_core::autosave::AutoSaveMode;
 use rp_core::calc::PowerRules;
 use rp_core::encoding::{Eol, TextEncoding};
+use rp_core::formats::{DateFormat, SizeFormat};
 use rp_core::settings::{
     AnimPref, BackdropPref, LINE_SPACING_DEFAULT, LINE_SPACING_MAX, LINE_SPACING_MIN, LINE_SPACING_NOTEPAD, LineNumberHighlight,
     MenuMaterial, MinimapClick, OpenFilesIn, Settings, StartupPref, ThemePref, WebSearch,
@@ -39,10 +40,25 @@ use crate::theme::{self, Palette};
 thread_local! {
     /// The title and the description of the setting whose control is being made.
     static SETTING: std::cell::RefCell<(Option<SharedString>, Option<SharedString>)> = const { std::cell::RefCell::new((None, None)) };
+    /// The scroll position of the page whose controls are being made (`in_page`).
+    static PAGE: std::cell::RefCell<Option<ScrollHandle>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Makes the controls of a page (`make`), which Tab then scrolls into sight there. (Settings can be open over
+/// the Home page, each with its own.)
+pub fn in_page<T>(scroll: &ScrollHandle, make: impl FnOnce() -> T) -> T {
+    let before = PAGE.replace(Some(scroll.clone()));
+    let made = make();
+    PAGE.set(before);
+    made
+}
+
+fn page_scroll() -> Option<ScrollHandle> {
+    PAGE.with_borrow(|s| s.clone())
 }
 
 /// Makes a setting's control (`make`), whose parts screen readers then call `title`.
-fn named<T>(title: &str, desc: Option<&str>, make: impl FnOnce() -> T) -> T {
+pub fn named<T>(title: &str, desc: Option<&str>, make: impl FnOnce() -> T) -> T {
     let words = (Some(SharedString::from(title.to_string())), desc.map(|d| SharedString::from(d.to_string())));
     let before = SETTING.replace(words);
     let made = make();
@@ -113,6 +129,7 @@ pub enum Page {
     Actions,
     Advanced,
     About,
+    Help,
 }
 
 const PAGES: &[(Page, L, &str, &str)] = &[
@@ -124,6 +141,7 @@ const PAGES: &[(Page, L, &str, &str)] = &[
     (Page::Actions, L::Keyboard, "Actions", "actions"),
     (Page::Advanced, L::Wrench, "Advanced", "advanced"),
     (Page::About, L::Info, "About", "about"),
+    (Page::Help, L::Lightbulb, "Help and tips", "help"),
 ];
 
 /// The pages there are here: the expression evaluator needs a shortcut that works in every app.
@@ -167,22 +185,12 @@ struct Ui {
     before_keys: Option<FocusHandle>,
     /// The control last scrolled into sight because Tab came to it (`tab_stop`).
     revealed: Option<FocusHandle>,
-    /// The page's scroll position, for the controls that Tab scrolls into sight (`Stop`).
-    scroll: Option<ScrollHandle>,
 }
 impl Global for Ui {}
 
 fn ui(cx: &mut App) -> &mut Ui {
     if !cx.has_global::<Ui>() {
-        cx.set_global(Ui {
-            open: HashSet::new(),
-            search: None,
-            capturing: None,
-            keys_focus: None,
-            before_keys: None,
-            revealed: None,
-            scroll: None,
-        });
+        cx.set_global(Ui { open: HashSet::new(), search: None, capturing: None, keys_focus: None, before_keys: None, revealed: None });
     }
     cx.global_mut::<Ui>()
 }
@@ -484,6 +492,13 @@ fn framed_stop(
         .when_some(scroll.filter(|_| marked), |d, scroll| d.child(reveal_once(focus, scroll)))
 }
 
+/// Lets a control be scrolled into sight again when the keyboard comes back to it. For each page as it is drawn.
+pub fn forget_revealed(window: &Window, cx: &mut App) {
+    if ui(cx).revealed.as_ref().is_some_and(|f| !f.is_focused(window)) {
+        ui(cx).revealed = None;
+    }
+}
+
 /// Scrolls the control it fills into sight, once each time Tab comes to it (`focus`).
 fn reveal_once(focus: &FocusHandle, scroll: &ScrollHandle) -> impl IntoElement {
     let (focus, scroll) = (focus.clone(), scroll.clone());
@@ -509,17 +524,17 @@ struct Stop {
     el: Stateful<Div>,
     frame: Frame,
     p: Palette,
+    scroll: Option<ScrollHandle>,
 }
 
 pub fn stop(key: impl Into<ElementId>, p: &Palette, frame: Frame, el: Stateful<Div>) -> AnyElement {
-    Stop { key: key.into(), el, frame, p: *p }.into_any_element()
+    Stop { key: key.into(), el, frame, p: *p, scroll: page_scroll() }.into_any_element()
 }
 
 impl RenderOnce for Stop {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let focus = stop_focus(self.key, window, cx);
-        let scroll = ui(cx).scroll.clone();
-        framed_stop(self.el, &focus, self.frame, &self.p, scroll.as_ref(), window)
+        framed_stop(self.el, &focus, self.frame, &self.p, self.scroll.as_ref(), window)
     }
 }
 
@@ -544,6 +559,23 @@ fn scroll_by(scroll: &ScrollHandle, by: Pixels, window: &mut Window) {
     offset.y = (offset.y + by).clamp(-scroll.max_offset().y, px(0.));
     scroll.set_offset(offset);
     window.refresh();
+}
+
+/// Page Up and Page Down for a page of settings, wherever on it the keyboard is.
+pub fn page_keys(scroll: &ScrollHandle) -> impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static {
+    let scroll = scroll.clone();
+    move |ev, window, cx| {
+        let page = scroll.bounds().size.height * 0.9;
+        let by = match ev.keystroke.key.as_str() {
+            "pageup" => page,
+            "pagedown" => -page,
+            _ => return,
+        };
+        if !ev.keystroke.modifiers.modified() {
+            cx.stop_propagation();
+            scroll_by(&scroll, by, window);
+        }
+    }
 }
 
 /// A Windows 11 switch as it is drawn (the Print dialog has one too).
@@ -581,7 +613,7 @@ fn switch(id: impl Into<ElementId>, p: &Palette, on: bool, toggle: impl Fn(&mut 
 }
 
 /// A switch bound to a boolean setting.
-fn sw(id: &'static str, p: &Palette, on: bool, set: fn(&mut Settings, bool)) -> AnyElement {
+pub fn sw(id: &'static str, p: &Palette, on: bool, set: fn(&mut Settings, bool)) -> AnyElement {
     switch(id, p, on, move |_, cx| cfg::update(cx, |s| set(s, !on)))
 }
 
@@ -629,17 +661,30 @@ fn dropdown<T: Copy + PartialEq + 'static>(
 }
 
 fn select_field(id: &'static str, p: &Palette, label: String, build: impl Fn(PopupMenu) -> PopupMenu + 'static) -> AnyElement {
+    select_field_from(180., id, p, label, build)
+}
+
+/// A field at least `min_w` wide (inside its padding).
+fn select_field_from(
+    min_w: f32,
+    id: &'static str,
+    p: &Palette,
+    label: String,
+    build: impl Fn(PopupMenu) -> PopupMenu + 'static,
+) -> AnyElement {
     let field = Button::new(id)
         .role(None::<Role>)
         .ghost()
         .child(
             h_flex()
-                .min_w(px(180.))
+                .min_w(px(min_w))
                 .max_w(px(320.))
                 .h(px(30.))
                 .gap_2()
                 .items_center()
                 .text_sm()
+                // (the button's own is too low for Segoe UI: the label, cut at its edges, lost the tails of g and y)
+                .line_height(px(20.))
                 .text_color(p.text)
                 .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label.clone()))
                 .child(Icon::new(L::ChevronsUpDown).size(px(14.)).text_color(p.text_secondary)),
@@ -661,7 +706,7 @@ fn select_field(id: &'static str, p: &Palette, label: String, build: impl Fn(Pop
         .on_a11y_action(AccessibleAction::Expand, move |_, window, cx| press(at.get(), window, cx))
         .relative()
         .child(canvas(move |bounds, _, _| seen.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full());
-    Field { id, el, button: field, build: Box::new(build) }.into_any_element()
+    Field { id, el, button: field, build: Box::new(build), scroll: page_scroll() }.into_any_element()
 }
 
 /// A list's field with its button, which shows itself that it has the keyboard but does not scroll into sight.
@@ -671,13 +716,14 @@ struct Field {
     el: Stateful<Div>,
     button: Button,
     build: Box<dyn Fn(PopupMenu) -> PopupMenu>,
+    scroll: Option<ScrollHandle>,
 }
 
 impl RenderOnce for Field {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { id, el, button, build } = self;
+        let Self { id, el, button, build, scroll } = self;
         let focus = stop_focus(id, window, cx);
-        let scroll = ui(cx).scroll.clone().filter(|_| focus.is_focused(window) && window.last_input_was_keyboard());
+        let scroll = scroll.filter(|_| focus.is_focused(window) && window.last_input_was_keyboard());
         // (the button has no node of its own for screen readers, so the field says that it has the keyboard; as
         // one stop for Tab, not two)
         el.track_focus(&focus.clone().tab_stop(false))
@@ -823,6 +869,49 @@ fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
     });
     vec![
         card!(p, L::Languages, t!("Language"), None, lang_field),
+        // (rustyfiles' two, there on its page Language and region)
+        card!(
+            p,
+            L::CalendarClock,
+            t!("Date format"),
+            Some(if cfg!(windows) {
+                t!(
+                    "Application: recent times as \"5 min ago\", older ones in Windows' format; System: always Windows' date and time format; Universal: 2026-11-05 13:45"
+                )
+            } else {
+                t!(
+                    "Application: recent times as \"5 min ago\", older ones in the system's format; System: always the system's date and time format; Universal: 2026-11-05 13:45"
+                )
+            }),
+            dropdown(
+                "date-format",
+                p,
+                s.date_format,
+                vec![
+                    (DateFormat::Application, t!("Application").into()),
+                    (DateFormat::System, t!("System").into()),
+                    (DateFormat::Universal, t!("Universal").into()),
+                ],
+                |s, v| s.date_format = v,
+            ),
+        ),
+        card!(
+            p,
+            L::HardDrive,
+            t!("Size format"),
+            None,
+            dropdown(
+                "size-format",
+                p,
+                s.size_format,
+                vec![
+                    (SizeFormat::Binary, t!("Binary (1 KB = 1024 bytes)").into()),
+                    (SizeFormat::Iec, t!("Binary, IEC names (1 KiB = 1024 bytes)").into()),
+                    (SizeFormat::Decimal, t!("Decimal (1 KB = 1000 bytes)").into()),
+                ],
+                |s, v| s.size_format = v,
+            ),
+        ),
         card!(
             p,
             L::Power,
@@ -832,7 +921,10 @@ fn general(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
                 "startup",
                 p,
                 s.startup,
-                vec![(StartupPref::Continue, t!("Continue where you left off").into()), (StartupPref::NewTab, t!("Open a new tab").into())],
+                vec![
+                    (StartupPref::Continue, t!("Continue where you left off").into()),
+                    (StartupPref::NewTab, t!("Open the Home page").into())
+                ],
                 |s, v| s.startup = v,
             ),
         ),
@@ -1040,28 +1132,34 @@ fn own_color_dialog(current: String, window: &mut Window, cx: &mut App) {
     });
 }
 
-fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
-    let mut v = vec![
-        card!(
-            p,
-            L::SunMoon,
-            t!("Theme"),
-            None,
-            dropdown(
-                "theme",
-                p,
-                s.theme,
-                vec![
-                    (ThemePref::System, t!("Use system setting").into()),
-                    (ThemePref::Light, t!("Light").into()),
-                    (ThemePref::Dark, t!("Dark").into()),
-                    (ThemePref::Black, t!("Black (OLED)").into()),
-                ],
-                |s, v| s.theme = v,
-            ),
-        ),
-        accent_card(p, s),
+/// The list of themes (Quick setup has it too, in a narrower field).
+pub fn theme_field(id: &'static str, min_w: f32, p: &Palette, s: &Settings) -> AnyElement {
+    let themes = [
+        (ThemePref::System, t!("Use system setting")),
+        (ThemePref::Light, t!("Light")),
+        (ThemePref::Dark, t!("Dark")),
+        (ThemePref::Black, t!("Black (OLED)")),
     ];
+    let current = s.theme;
+    let label = themes.iter().find(|(v, _)| *v == current).map(|(_, l)| l.to_string()).unwrap_or_default();
+    select_field_from(min_w, id, p, label, move |menu| {
+        themes.iter().fold(menu, |menu, &(v, l)| {
+            menu.item(PopupMenuItem::new(l).checked(v == current).on_click(move |_, _, cx| cfg::update(cx, |s| s.theme = v)))
+        })
+    })
+}
+
+/// Turns Compact menus on or off, for Appearance and Quick setup.
+pub fn set_compact_menus(s: &mut Settings, on: bool) {
+    s.compact_menus = on;
+    // (the large buttons on top of the right-click menu go off with it: they are not made for the compact rows)
+    if on {
+        s.large_context_menu_buttons = false;
+    }
+}
+
+fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
+    let mut v = vec![card!(p, L::SunMoon, t!("Theme"), None, theme_field("theme", 180., p, s),), accent_card(p, s)];
     // window and menu materials are Windows' (Mica, Acrylic); elsewhere the window is solid
     if cfg!(windows) {
         v.splice(v.len() - 1..v.len() - 1, [backdrop_card(p, s), menu_material_card(p, s)]);
@@ -1146,13 +1244,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
         Some(t!(
             "The menu bar, its buttons and the menus get smaller, with less space around their items. Text and icons stay the same size."
         )),
-        // (the large buttons on top of the right-click menu go off with it: they are not made for the compact rows)
-        sw("compact-menus", p, s.compact_menus, |s, v| {
-            s.compact_menus = v;
-            if v {
-                s.large_context_menu_buttons = false;
-            }
-        }),
+        sw("compact-menus", p, s.compact_menus, set_compact_menus),
     ));
     // (off and grayed out while the menus are compact, which says why under the line)
     let compact = s.compact_menus;
@@ -2093,7 +2185,14 @@ fn advanced(p: &Palette, s: &Settings, _cx: &mut App) -> Vec<Row> {
         t!("Reset all settings"),
         Some(t!("Every setting goes back to its default. Open tabs and unsaved text are kept.")),
         button("reset-all", p, t!("Reset"), |_, cx| {
-            cfg::update(cx, |s| *s = Settings { recent_files: s.recent_files.clone(), window: s.window, ..Settings::default() })
+            cfg::update(cx, |s| {
+                *s = Settings {
+                    recent_files: s.recent_files.clone(),
+                    recent_opened: s.recent_opened.clone(),
+                    window: s.window,
+                    ..Settings::default()
+                }
+            })
         }),
     ));
     v.push(link_row(
@@ -2278,6 +2377,16 @@ fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Row> {
     v
 }
 
+fn help(p: &Palette) -> Vec<Row> {
+    vec![card!(
+        p,
+        L::WandSparkles,
+        t!("Quick setup"),
+        Some(t!("At the top of the Home page, a few settings to start with.")),
+        button("quick-setup", p, t!("Show on Home"), |window, cx| window.dispatch_action(Box::new(crate::ShowQuickSetup), cx)),
+    )]
+}
+
 fn update_card(p: &Palette) -> Row {
     use crate::installer::State;
     let state = crate::installer::state();
@@ -2341,6 +2450,7 @@ fn build_page(page: Page, p: &Palette, s: &Settings, scroll: &ScrollHandle, wind
         Page::Actions => actions_page(p, s, scroll, window, cx),
         Page::Advanced => advanced(p, s, cx),
         Page::About => about(p, s, cx),
+        Page::Help => help(p),
     }
 }
 
@@ -2358,7 +2468,6 @@ pub fn render(p: &Palette, scroll: &ScrollHandle, window: &mut Window, cx: &mut 
 /// The page, in a tab or in the pop-up (`in_popup`: more room at the window's side of the list).
 fn render_page(p: &Palette, scroll: &ScrollHandle, in_popup: bool, window: &mut Window, cx: &mut App) -> AnyElement {
     let page = current_page(cx);
-    ui(cx).scroll = Some(scroll.clone());
     let s = cfg::get(cx).clone();
     let search = match ui(cx).search.clone() {
         Some(e) => e,
@@ -2388,9 +2497,7 @@ fn render_page(p: &Palette, scroll: &ScrollHandle, in_popup: bool, window: &mut 
     if ui(cx).capturing.is_some() && window.is_window_active() && !keys_focus.is_focused(window) {
         ui(cx).capturing = None;
     }
-    if ui(cx).revealed.as_ref().is_some_and(|f| !f.is_focused(window)) {
-        ui(cx).revealed = None;
-    }
+    forget_revealed(window, cx);
     let query = search.read(cx).value().trim().to_string();
     let pane_w = f32::from(window.viewport_size().width);
     let strip = pane_w < NAV_STRIP_BELOW;
@@ -2466,51 +2573,39 @@ fn render_page(p: &Palette, scroll: &ScrollHandle, in_popup: bool, window: &mut 
             .on_click(move |_, window, cx| go(window, cx));
         nav = nav.child(tab_stop(item, &focus, p, None, window));
     }
-    let (title, rows): (String, Vec<Row>) = if query.is_empty() {
-        (
-            PAGES.iter().find(|x| x.0 == page).map(|x| crate::i18n::t(x.2).to_string()).unwrap_or_default(),
-            build_page(page, p, &s, scroll, window, cx),
-        )
-    } else {
-        let mut found: Vec<Row> = Vec::new();
-        for (pg, _, _, _) in pages() {
-            for row in build_page(*pg, p, &s, scroll, window, cx) {
-                // (a setting that is on two pages shows once)
-                let shown = found.iter().any(|f| f.title == row.title && f.desc == row.desc);
-                if !row.section && !shown && matches(&row, &query) {
-                    found.push(row);
+    let (title, rows): (String, Vec<Row>) = in_page(scroll, || {
+        if query.is_empty() {
+            (
+                PAGES.iter().find(|x| x.0 == page).map(|x| crate::i18n::t(x.2).to_string()).unwrap_or_default(),
+                build_page(page, p, &s, scroll, window, cx),
+            )
+        } else {
+            let mut found: Vec<Row> = Vec::new();
+            for (pg, _, _, _) in pages() {
+                for row in build_page(*pg, p, &s, scroll, window, cx) {
+                    // (a setting that is on two pages shows once)
+                    let shown = found.iter().any(|f| f.title == row.title && f.desc == row.desc);
+                    if !row.section && !shown && matches(&row, &query) {
+                        found.push(row);
+                    }
                 }
             }
+            if found.is_empty() {
+                found.push(Row {
+                    title: String::new(),
+                    desc: None,
+                    el: div().py_4().text_sm().text_color(p.text_secondary).child(t!("No setting matches")).into_any_element(),
+                    section: true,
+                });
+            }
+            (t!("Search results").to_string(), found)
         }
-        if found.is_empty() {
-            found.push(Row {
-                title: String::new(),
-                desc: None,
-                el: div().py_4().text_sm().text_color(p.text_secondary).child(t!("No setting matches")).into_any_element(),
-                section: true,
-            });
-        }
-        (t!("Search results").to_string(), found)
-    };
+    });
     crate::i18n::row()
         .size_full()
         .track_focus(&keys_focus)
         // for what Tab does not stop at (notes, the list of libraries)
-        .on_key_down({
-            let scroll = scroll.clone();
-            move |ev, window, cx| {
-                let page = scroll.bounds().size.height * 0.9;
-                let by = match ev.keystroke.key.as_str() {
-                    "pageup" => page,
-                    "pagedown" => -page,
-                    _ => return,
-                };
-                if !ev.keystroke.modifiers.modified() {
-                    cx.stop_propagation();
-                    scroll_by(&scroll, by, window);
-                }
-            }
-        })
+        .on_key_down(page_keys(scroll))
         .child(nav)
         .child(
             div().relative().flex_1().min_w_0().h_full().child(

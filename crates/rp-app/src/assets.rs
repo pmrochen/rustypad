@@ -93,6 +93,7 @@ gpui_kit::assets::icon_assets!(
         FolderOpen,
         Gauge,
         GitCompare,
+        HardDrive,
         Highlighter,
         ListIndentIncrease,
         Info,
@@ -186,7 +187,10 @@ gpui_kit::assets::icon_assets!(
         Lightbulb,
         MessageSquareWarning,
         TriangleAlert,
-        OctagonAlert
+        OctagonAlert,
+        // the Home page
+        House,
+        FilePlus
     ]
 );
 

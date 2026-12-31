@@ -400,7 +400,7 @@ pub fn choice_items(choices: Vec<Choice>) -> Vec<Item> {
 /// opens (the menus are built then), from the editor's text without copying it.
 #[derive(Default)]
 pub struct DocState {
-    /// A document is shown (not Settings).
+    /// A document is shown (not the Home page or Settings).
     pub doc: bool,
     pub file: bool,
     /// Save would write something: unsaved changes, no file yet, or a file changed on disk meanwhile.
@@ -531,7 +531,7 @@ fn file_items(b: &Build, ws: &WeakEntity<Workspace>, st: &DocState) -> Vec<Item>
             enabled: true,
             hint: None,
             note: None,
-            run: Rc::new(|_, cx| crate::settings::update_quiet(cx, |s| s.recent_files.clear())),
+            run: Rc::new(|_, cx| crate::settings::update_quiet(cx, |s| s.remove_recent(|_| true))),
         });
     }
     let mut items = vec![
@@ -669,6 +669,7 @@ fn view_items(b: &Build, ws: &WeakEntity<Workspace>, st: &DocState) -> Vec<Item>
         sub_if(t!("Encoding"), L::Binary, choice_items(encoding_choices(ws, false, cx)), st.doc),
         list_sub_if(t!("Line ending"), L::CornerDownLeft, choice_items(eol_choices(ws, cx)), st.doc),
         Item::Separator,
+        b.cmd(t!("Home page"), L::House, a(OpenHome)),
         b.cmd(t!("Command palette"), L::Command, a(CommandPalette)),
         b.cmd(t!("Full screen"), L::Maximize, a(ToggleFullScreen)),
     ]

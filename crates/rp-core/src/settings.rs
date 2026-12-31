@@ -51,7 +51,7 @@ pub enum StartupPref {
     /// The tabs of the last session come back, unsaved text included (Notepad's default).
     #[default]
     Continue,
-    /// A new, empty tab.
+    /// The Home page. (An empty tab until December 2026, whose name in settings.toml stays.)
     NewTab,
 }
 
@@ -162,6 +162,9 @@ pub struct Settings {
     // ---------------------------------------------------------------- General
     /// "system" or a locale code ("pl-PL", "en").
     pub language: String,
+    /// How times and sizes of files are written (the Home page).
+    pub date_format: crate::formats::DateFormat,
+    pub size_format: crate::formats::SizeFormat,
     pub startup: StartupPref,
     /// Unsaved changes and untitled tabs come back after a restart, without asking at close
     /// (Notepad's "continue where you left off" behaviour). Off: closing asks to save.
@@ -171,6 +174,9 @@ pub struct Settings {
     pub web_search: WebSearch,
     pub focus_new_tab: bool,
     pub recent_files_max: u32,
+    /// Quick setup is at the top of the Home page, until it is closed there. Settings › Help and tips
+    /// brings it back.
+    pub quick_setup: bool,
 
     // ---------------------------------------------------------------- Appearance
     pub theme: ThemePref,
@@ -284,6 +290,9 @@ pub struct Settings {
     // ---------------------------------------------------------------- remembered state
     pub window: Option<WindowGeom>,
     pub recent_files: Vec<String>,
+    /// When each of the recent files was last opened or saved (ms since 1970). Beside the list, not in
+    /// it, so that older versions go on reading that; they, and files from before December 2026, have none.
+    pub recent_opened: BTreeMap<String, i64>,
     /// Zoom of the editor text in percent (Ctrl+Plus / Ctrl+Minus / Ctrl+0).
     pub zoom: u16,
     pub find_match_case: bool,
@@ -301,12 +310,15 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             language: "system".into(),
+            date_format: Default::default(),
+            size_format: Default::default(),
             startup: StartupPref::Continue,
             recover_unsaved: true,
             open_files_in: OpenFilesIn::NewTab,
             web_search: WebSearch::Google,
             focus_new_tab: true,
             recent_files_max: 20,
+            quick_setup: true,
 
             theme: ThemePref::System,
             backdrop: BackdropPref::Mica,
@@ -377,6 +389,7 @@ impl Default for Settings {
 
             window: None,
             recent_files: Vec::new(),
+            recent_opened: BTreeMap::new(),
             zoom: 100,
             find_match_case: false,
             find_whole_word: false,
@@ -504,11 +517,34 @@ impl Settings {
         (self.font_size * self.zoom as f32 / 100.0).clamp(2.0, 200.0)
     }
 
-    /// Puts `path` first in the recent files list.
-    pub fn note_recent(&mut self, path: &str) {
+    /// Puts `path` first in the recent files list; `now`: ms since 1970.
+    pub fn note_recent(&mut self, path: &str, now: i64) {
         self.recent_files.retain(|p| !p.eq_ignore_ascii_case(path));
         self.recent_files.insert(0, path.to_string());
         self.recent_files.truncate(self.recent_files_max as usize);
+        self.recent_opened.insert(path.to_string(), now);
+        self.forget_recent_times();
+    }
+
+    /// Takes files off the recent files list.
+    pub fn remove_recent(&mut self, remove: impl Fn(&str) -> bool) {
+        self.recent_files.retain(|p| !remove(p));
+        self.forget_recent_times();
+    }
+
+    /// Drops the times of files that are no longer in the list.
+    fn forget_recent_times(&mut self) {
+        let files = &self.recent_files;
+        self.recent_opened.retain(|p, _| files.contains(p));
+    }
+
+    /// Whether rustypad starts with the system and stays in the background, which Quick setup switches together.
+    pub fn always_running(&self) -> bool {
+        self.start_with_windows && self.run_in_background
+    }
+
+    pub fn set_always_running(&mut self, on: bool) {
+        (self.start_with_windows, self.run_in_background) = (on, on);
     }
 }
 
@@ -630,12 +666,19 @@ mod tests {
     #[test]
     fn recent_files_are_unique_and_bounded() {
         let mut s = Settings { recent_files_max: 2, ..Default::default() };
-        s.note_recent("a");
-        s.note_recent("b");
-        s.note_recent("A");
+        s.note_recent("a", 1);
+        s.note_recent("b", 2);
+        s.note_recent("A", 3);
         assert_eq!(s.recent_files, ["A", "b"]);
-        s.note_recent("c");
+        s.note_recent("c", 4);
         assert_eq!(s.recent_files, ["c", "A"]);
+        // the times are those of the files in the list, and come back from the file
+        assert_eq!(s.recent_opened, BTreeMap::from([("A".to_string(), 3), ("c".to_string(), 4)]));
+        s.note_recent("C:\\Notes\\a \"b\".txt", 5);
+        assert_eq!(Settings::parse_lenient(&s.to_toml()), s);
+        s.remove_recent(|p| p == "c");
+        s.remove_recent(|p| p.starts_with('C'));
+        assert!(s.recent_files.is_empty() && s.recent_opened.is_empty());
     }
 
     #[test]
