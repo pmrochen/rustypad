@@ -504,6 +504,7 @@
  "Universal": "通用",
  "Unsaved changes": "未儲存的變更",
  "Unsaved text and untitled tabs are kept and come back after a restart, without asking at close. Off: closing asks to save.": "未儲存的文字與未命名的索引標籤會保留，重新啟動後還原，關閉時不再詢問。關閉此選項：關閉時會詢問是否儲存。",
+ "Unsaved text that was kept in another app's storage is back, in new tabs.": "存放在其他應用程式儲存空間中的未儲存文字已在新的索引標籤中還原。",
  "Untitled": "未命名",
  "Updates": "更新",
  "Updates come from GitHub.": "更新來自 GitHub。",

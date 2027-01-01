@@ -504,6 +504,7 @@
  "Universal": "Uniwersalny",
  "Unsaved changes": "Niezapisane zmiany",
  "Unsaved text and untitled tabs are kept and come back after a restart, without asking at close. Off: closing asks to save.": "Niezapisany tekst i karty bez nazwy są przechowywane i wracają po ponownym uruchomieniu, bez pytania przy zamykaniu. Wyłączone: zamknięcie pyta o zapis.",
+ "Unsaved text that was kept in another app's storage is back, in new tabs.": "Niezapisany tekst, który był w magazynie innej aplikacji, wrócił w nowych kartach.",
  "Untitled": "Bez tytułu",
  "Updates": "Aktualizacje",
  "Updates come from GitHub.": "Aktualizacje pochodzą z GitHub.",

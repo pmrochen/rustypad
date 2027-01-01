@@ -504,6 +504,7 @@
  "Universal": "Universal",
  "Unsaved changes": "Perubahan yang belum disimpan",
  "Unsaved text and untitled tabs are kept and come back after a restart, without asking at close. Off: closing asks to save.": "Teks yang belum disimpan dan tab tanpa judul dipertahankan dan kembali setelah memulai ulang, tanpa bertanya saat menutup. Nonaktif: saat menutup Anda diminta untuk menyimpan.",
+ "Unsaved text that was kept in another app's storage is back, in new tabs.": "Teks yang belum disimpan di penyimpanan aplikasi lain telah kembali, di tab baru.",
  "Untitled": "Tanpa judul",
  "Updates": "Pembaruan",
  "Updates come from GitHub.": "Pembaruan berasal dari GitHub.",

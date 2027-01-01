@@ -180,6 +180,7 @@ fn after_next_layout(
 }
 
 /// What a file read gives.
+#[derive(Clone)]
 pub struct Loaded {
     pub text: String,
     pub encoding: TextEncoding,
@@ -1176,23 +1177,22 @@ impl Document {
         let serial = self.edit_serial;
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(1500)).await;
-            let Some(job) = this
-                .update(cx, |this, cx| {
-                    (this.edit_serial == serial && this.backup_written != serial)
-                        .then(|| (this.id, this.dirty, this.text(cx), Turn::next()))
-                })
-                .ok()
-                .flatten()
-            else {
-                return;
-            };
-            let written = cx
-                .background_executor()
-                .spawn(async move {
-                    let (id, dirty, text, turn) = job;
-                    write_backup(id, dirty.then_some(&text), turn)
-                })
-                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.edit_serial == serial && this.backup_written != serial {
+                    this.back_up(cx).detach();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Writes the recovery copy in the background; whether it is on the disk.
+    pub fn back_up(&mut self, cx: &mut Context<Self>) -> Task<bool> {
+        let (id, serial, turn) = (self.id, self.edit_serial, Turn::next());
+        let text = self.dirty.then(|| self.text(cx));
+        let write = cx.background_spawn(async move { write_backup(id, text.as_ref(), turn) });
+        cx.spawn(async move |this, cx| {
+            let written = write.await;
             let _ = this.update(cx, |this, cx| {
                 // (only now: a quit while the copy is on its way to the disk writes it itself, as the
                 // process would end under this one)
@@ -1201,8 +1201,8 @@ impl Document {
                 }
                 crate::app::session_dirty(cx);
             });
+            written
         })
-        .detach();
     }
 
     /// Writes the recovery copy now (on quit), when it is behind.

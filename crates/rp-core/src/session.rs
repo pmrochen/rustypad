@@ -118,14 +118,23 @@ impl Session {
     /// * It is gone: the same.
     /// * It is all right, but a copy is newer: the process ended between writing the copy and the session.
     pub fn recover(file: &Path, backup_dir: &Path) -> Self {
-        let (mut session, written) = match std::fs::read(file) {
+        let (mut session, written) = Self::read(file, || {
+            if let Err(e) = std::fs::copy(file, file.with_file_name("session.damaged.json")) {
+                log::warn!("keeping the damaged session: {e}");
+            }
+        });
+        session.adopt(Backups::new(backup_dir.to_path_buf()).list(written));
+        session
+    }
+
+    /// What `file` holds, and when it was written if it is all right. `damaged` is called when it is not.
+    fn read(file: &Path, damaged: impl FnOnce()) -> (Self, Option<SystemTime>) {
+        match std::fs::read(file) {
             Ok(bytes) => match serde_json::from_slice::<Self>(&bytes) {
                 Ok(session) => (session, std::fs::metadata(file).and_then(|m| m.modified()).ok()),
                 Err(e) => {
                     log::error!("{} is damaged ({e}): the tabs are made from the recovery copies", file.display());
-                    if let Err(e) = std::fs::copy(file, file.with_file_name("session.damaged.json")) {
-                        log::warn!("keeping the damaged session: {e}");
-                    }
+                    damaged();
                     (Self::salvage(&bytes), None)
                 }
             },
@@ -135,9 +144,26 @@ impl Session {
                 }
                 (Self::default(), None)
             }
-        };
-        session.adopt(Backups::new(backup_dir.to_path_buf()).list(written));
-        session
+        }
+    }
+
+    /// The tabs with unsaved text of a session that is not this copy's own, in `folder` with its recovery copies, and
+    /// the file with each one's text. Only reads.
+    pub fn unsaved_in(folder: &Path) -> Vec<(TabSession, PathBuf)> {
+        let store = Backups::new(folder.join("backup"));
+        let copies = store.list(None);
+        if copies.is_empty() {
+            return Vec::new();
+        }
+        let (mut session, written) = Self::read(&folder.join("session.json"), || {});
+        session.adopt(store.list(written));
+        let tabs = session.windows.into_iter().flat_map(|w| w.tabs);
+        tabs.filter(|t| (t.dirty || t.path.is_none()) && copies.contains(&t.id))
+            .map(|tab| {
+                let copy = store.file(tab.id);
+                (tab, copy)
+            })
+            .collect()
     }
 
     /// What can be read of a session that is JSON, but not as this version writes it: every tab, without

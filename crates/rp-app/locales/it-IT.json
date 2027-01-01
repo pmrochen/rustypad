@@ -504,6 +504,7 @@
  "Universal": "Universale",
  "Unsaved changes": "Modifiche non salvate",
  "Unsaved text and untitled tabs are kept and come back after a restart, without asking at close. Off: closing asks to save.": "Il testo non salvato e le schede senza titolo vengono conservati e tornano dopo un riavvio, senza domande alla chiusura. Disattivato: alla chiusura viene chiesto se salvare.",
+ "Unsaved text that was kept in another app's storage is back, in new tabs.": "Il testo non salvato che si trovava nell’archivio di un’altra app è tornato, in nuove schede.",
  "Untitled": "Senza titolo",
  "Updates": "Aggiornamenti",
  "Updates come from GitHub.": "Gli aggiornamenti arrivano da GitHub.",

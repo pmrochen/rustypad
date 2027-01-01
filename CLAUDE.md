@@ -100,7 +100,9 @@ crates/rp-win    Windows integration with the same API everywhere (stubs where n
                  window on Wayland with an XDG activation token (activation.rs), spell checking with the system's Hunspell
                  dictionaries (spell/hunspell.rs: spellbook, Enchant's personal word list)
 crates/rp-app    the GPUI app (binary `rustypad`)
-  src/lib.rs          start-up order: Velopack hooks → elevated helper → single instance → GPUI
+  src/lib.rs          start-up order: out of another app's package → elevated helper → Velopack hooks → single instance → GPUI
+  src/other_packages.rs  a start from inside another app's package goes on outside it, and unsaved text left in a
+                      package's storage comes back ("Started from inside another app's package", below)
   src/app.rs          windows, session saving, settings side effects, quit/background
   src/workspace.rs    a window: tab strip (rustyfiles' look), commands, file open/save, close logic. Files
                       opened together (`open_files`: one command line, drop or Open dialog) are read at the
@@ -609,29 +611,35 @@ release build and a start-up check (PORTING.md).
   to half size, then wraps; "Scale" keeps the size and wraps. The header and footer keep the
   editor's size × 0.85 whatever the scale. Two-sided printing on paper is not checked yet. Printing
   on Linux (CUPS and Save to PDF, December 2026; not on macOS yet): PORTING.md, "Printing".
-- **Known issue: unsaved text can end up in another app's private storage** (found December 2026, not
-  fixed). A program inside an MSIX package (seen with the Claude desktop app) can start rustypad inside
-  that package. Windows can then redirect what rustypad writes under `%LOCALAPPDATA%` and `%APPDATA%`
-  to `%LOCALAPPDATA%\Packages\<package>\LocalCache\Local` and `…\Roaming`, which only processes in that
-  package see. rustypad keeps `session.json` and the recovery copies (`backup\`) in
-  `%LOCALAPPDATA%\rustypad` and the settings in `%APPDATA%\rustypad` (`rp_core::paths`).
-  - *Effect*: tabs and unsaved text of such a run are missing at the next ordinary start (and the other
-    way round), and the settings can differ. The text is not deleted, it is in the package's folder; it
-    would go with that app's data if the app is uninstalled or reset. Later launches are handed to the
-    running instance, so files opened from Explorer meanwhile are in the same session.
-  - *Seen*: `Packages\Claude_pzs8sxrjxfjjc\LocalCache` had `Local\rustypad` (`session.json`,
-    `backup\1.txt`, the log) and `Roaming\rustypad\settings.toml`, all of 7 December 2026.
-  - *When*: in a test with a dummy folder, files were redirected when the package's storage already had
+- **Started from inside another app's package** (Windows; January 2027, `other_packages.rs` in rp-app and rp-core,
+  `rp_win::package`). A program inside an MSIX package (the Claude desktop app) can start rustypad inside that
+  package. Windows then turns new files under `%LOCALAPPDATA%` and `%APPDATA%` to `%LOCALAPPDATA%\Packages\<package>\
+  LocalCache\Local` and `…\Roaming`, which only that package sees and which go with that app. Up to 0.9.0-beta.2 the
+  session, the recovery copies and the settings of such a run ended up there, missing at the next ordinary start.
+  - *Leaving* (`leave`): first thing in `main`, before the log file is opened, rustypad starts itself again outside
+    (`PROC_THREAD_ATTRIBUTE_DESKTOP_APP_POLICY`, breakaway on) with the same command line, folder and environment, and
+    ends. So its process id is another one than the launch's, and a program that waits for the launch goes on at once.
+    The helpers, `--export` and Velopack's hooks stay, as somebody waits for them and they keep no session.
+    `RUSTYPAD_PACKAGE_STARTS` counts the tries; after two it stays in the package and says so in the log. Set it to 2 to
+    keep a test copy in the package.
+  - *Text from before* (`bring_back`): with the first window there, `Packages\*\LocalCache\Local\rustypad` is looked
+    through in the background. Each unsaved text gets a new tab at the end, and a notice says so. A file that is open
+    already is not opened twice: its text comes as an untitled tab. Settings and tabs without unsaved text are left.
+  - *Never change or delete anything in the packages' folders.* What has come back is noted in
+    `%LOCALAPPDATA%\rustypad\other-packages.json` by time and size, only once this copy's own session and recovery
+    store have it, so a text comes back once, and again only when it has changed there.
+  - To try it on any system: `<RUSTYPAD_CONFIG_DIR>/Packages/x/LocalCache/Local/rustypad` with `session.json` and
+    `backup/1.txt` (`rp_core::paths::packages_dir`).
+  - *When Windows redirects*: in a test with a dummy folder, files were redirected when the package's storage already had
     a folder of that name, and not when only the real one existed. A child process stays in the package
     only if its parent's process tree prevents breakaway; by default it leaves.
-  - *Idea, not tried in rustypad*: at start-up, before the single-instance check, a process for which
-    `rp_win::package::is_packaged()` is true starts itself again outside the package, with the same
-    arguments and working directory, and ends: `CreateProcessW` with
-    `PROC_THREAD_ATTRIBUTE_DESKTOP_APP_POLICY` =
-    `PROCESS_CREATION_DESKTOP_APP_BREAKAWAY_ENABLE_PROCESS_TREE` (1). A child started that way by a
-    small test program was outside Claude's package. It needs a guard against starting itself for ever,
-    and a decision about text that is already in a package's folder.
-  - *Updates* had the same cause and are handled: inside a package none is checked for, downloaded or
+  - *Checked* on Windows 11 (build 26300, x64, debug build, 1 January 2027) with `Invoke-CommandInDesktopPackage
+    -PreventBreakaway` and the Claude package, which keeps a start in there: one new process is enough, the first one ends
+    after 40 ms; Polish and relative paths, a second launch, `--export`'s exit codes, an untitled text back once. The
+    search takes about 65 ms for 149 packages, in the background. Edited files and open ones on Linux only. Not checked:
+    files that Windows really redirected, a start by the Claude app itself, whether the window comes to the
+    front, a release build, ARM64, Narrator and NVDA.
+  - *Updates*: inside a package none is checked for, downloaded or
     applied (`installer::applies_at_start`, `State::InOtherApp`), because it could delete the installed
     `current` and put the new one in the package's folder (rustyfiles issue 2022).
 - **Vendored crates (temporary)**: `vendor/` holds patched copies of five crates.io crates, used

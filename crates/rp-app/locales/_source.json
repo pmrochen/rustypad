@@ -504,6 +504,7 @@
  "Universal",
  "Unsaved changes",
  "Unsaved text and untitled tabs are kept and come back after a restart, without asking at close. Off: closing asks to save.",
+ "Unsaved text that was kept in another app's storage is back, in new tabs.",
  "Untitled",
  "Updates",
  "Updates come from GitHub.",

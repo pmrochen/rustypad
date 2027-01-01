@@ -504,6 +504,7 @@
  "Universal": "通用",
  "Unsaved changes": "未保存的更改",
  "Unsaved text and untitled tabs are kept and come back after a restart, without asking at close. Off: closing asks to save.": "未保存的文本和无标题的标签页会被保留，重启后恢复，关闭时不再询问。关闭此选项：关闭时会询问是否保存。",
+ "Unsaved text that was kept in another app's storage is back, in new tabs.": "保存在其他应用存储中的未保存文本已在新标签页中恢复。",
  "Untitled": "无标题",
  "Updates": "更新",
  "Updates come from GitHub.": "更新来自 GitHub。",

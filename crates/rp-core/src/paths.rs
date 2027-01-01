@@ -132,6 +132,17 @@ pub fn backup_dir() -> Option<PathBuf> {
     Some(local_dir()?.join("backup"))
 }
 
+/// Windows: the folder with the private storage of every installed app package (`other_packages`). With a settings
+/// folder of its own it is in there (for tests); a portable copy has none, as its data is not under `%LOCALAPPDATA%`.
+pub fn packages_dir() -> Option<PathBuf> {
+    let base = match override_dir() {
+        Some(own) => own,
+        None if cfg!(windows) && !is_portable() => dirs::data_local_dir()?,
+        None => return None,
+    };
+    Some(base.join("Packages"))
+}
+
 pub fn log_file() -> Option<PathBuf> {
     Some(local_dir()?.join("rustypad.log"))
 }

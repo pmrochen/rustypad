@@ -504,6 +504,7 @@
  "Universal": "Universell",
  "Unsaved changes": "Ungespeicherte Änderungen",
  "Unsaved text and untitled tabs are kept and come back after a restart, without asking at close. Off: closing asks to save.": "Ungespeicherter Text und unbenannte Tabs werden aufbewahrt und kommen nach einem Neustart zurück, ohne Nachfrage beim Schließen. Aus: Beim Schließen wird nach dem Speichern gefragt.",
+ "Unsaved text that was kept in another app's storage is back, in new tabs.": "Ungespeicherter Text, der im Speicher einer anderen App lag, ist in neuen Tabs wieder da.",
  "Untitled": "Unbenannt",
  "Updates": "Updates",
  "Updates come from GitHub.": "Updates kommen von GitHub.",

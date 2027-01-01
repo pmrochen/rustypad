@@ -504,6 +504,7 @@
  "Universal": "Phổ quát",
  "Unsaved changes": "Thay đổi chưa lưu",
  "Unsaved text and untitled tabs are kept and come back after a restart, without asking at close. Off: closing asks to save.": "Văn bản chưa lưu và các tab chưa đặt tên được giữ lại và quay lại sau khi khởi động lại, không hỏi khi đóng. Tắt: khi đóng sẽ hỏi có lưu không.",
+ "Unsaved text that was kept in another app's storage is back, in new tabs.": "Văn bản chưa lưu nằm trong bộ nhớ của ứng dụng khác đã trở lại, trong các tab mới.",
  "Untitled": "Chưa đặt tên",
  "Updates": "Cập nhật",
  "Updates come from GitHub.": "Bản cập nhật đến từ GitHub.",
