@@ -100,6 +100,18 @@ mod undo_history;
 mod value_mapping;
 mod virtual_list;
 
+/// rustypad: how strong a selection is in a window that is not active, of its color in an active one.
+const INACTIVE_SELECTION: f32 = 0.5;
+
+/// rustypad: `color`, in which a selection of `window` is painted, paler while the window is not active.
+pub(crate) fn selection_color(color: gpui::Hsla, window: &gpui::Window) -> gpui::Hsla {
+    if window.is_window_active() {
+        color
+    } else {
+        color.opacity(INACTIVE_SELECTION)
+    }
+}
+
 pub use accordion::{Accordion, AccordionHeader, AccordionItem, AccordionPanel, AccordionTrigger};
 pub use alert_dialog::{
     AlertDialog, AlertDialogAction, AlertDialogBackdrop, AlertDialogCancel, AlertDialogClose,

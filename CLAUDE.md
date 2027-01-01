@@ -479,7 +479,9 @@ a separate single-instance group.
   through `a11y_synthetic_children(|b| b.parent_node().set_disabled())`. A `Role::Label`'s words are
   its value (`aria_value`), not its label. Text that changes and should be heard (the find bar's
   count, warnings) is a live region (`set_live(Live::Polite)` the same way); a message in the window's
-  corner goes through `workspace::notice`, which says it once from the window's own live region. In Settings a control is
+  corner goes through `workspace::notice`, which says it once from the window's own live region. A place in a
+  list ("3 of 12"): AccessKit counts places from 0 and takes the count from the list, not from its row, so
+  `aria_position_in_set(i)` on the row and `aria_size_of_set` on the list. In Settings a control is
   named by its card: build cards with `card!` / `card_with_notes!` / `expander!` / `sub_row!`, or
   `named(title, desc, || control)` for a control made earlier.
 
@@ -705,13 +707,15 @@ release build and a start-up check (PORTING.md).
     with the five changes. Up to 1.1.0 there
     was another, one background highlighting pass at a time; 1.2.0 highlights only what an edit changed
     ("After the move to gpui-kit 1.2").
-  - `vendor/gpui-base` (1.2.0, through gpui-kit, the editor), one change in `src/input`: word wrap no longer freezes the
+  - `vendor/gpui-base` (1.2.0, through gpui-kit, the editor), three changes. 1) Word wrap no longer freezes the
     window after a large edit (a paste, Sort lines, another letter case) or with a line of several megabytes (a minified
     file). An edit wraps its first 64 KB, the lines after that wait for the next frames as after a new width, and a
     line of 64 KB or more is wrapped in pieces (`text_wrapper/long_lines.rs`). Until then their rows are estimated, as
     under "Wrapping over frames" below. Opening a line of 3.4 MB froze the window for 420 ms, now 10 ms; sorting
-    250,000 lines 2.6 s, now 0.66 s (Windows, `fast`; more in its `VENDORED.md`). The copy goes once gpui-kit
-    does this itself; without it nothing breaks, it is only slower.
+    250,000 lines 2.6 s, now 0.66 s (Windows, `fast`; more in its `VENDORED.md`). 2) A selection stays in sight, paler, in a
+    window that is not active: in the editor, the small boxes and the Markdown preview. 3) `EditorState::can_undo` and
+    `can_redo`, for the menus and the toolbar. Without the copy, give `DocState` and the toolbar another answer for these
+    two (it does not build otherwise), and the editor its paler selection (commit `6027f63` has it as a decoration).
 - Testing the UI on Windows from a script: when the desktop is locked, SendInput and screen capture
   are refused, but UI Automation still works. The app exposes its tree (title-bar Close, menu bar,
   menu items, the editor); the app's questions (`question.rs`, drawn in the window) and the Print
@@ -735,7 +739,8 @@ release build and a start-up check (PORTING.md).
   base dialog, so Go to line was an unnamed dialog (its box is named); 1.0 names a dialog by a
   plain-text `title`: Go to line is now a dialog named "Go to line" (checked with a UIA client,
   December 2026);
-  the items of its dropdown menus (Settings' lists) have no Invoke (the keyboard works); a Settings
+  the items of its dropdown menus (Settings' lists) have no Invoke (the keyboard works), and their places no count,
+  as it is set on the item (`menu_item.rs`; "1" instead of "1 of 3", January 2027); a Settings
   list opens for a screen reader by `settings_view::press`, a click where the button is drawn, as
   GPUI does for a Click without a handler. The command palette keeps the keyboard in its box, so the
   chosen entry is announced through a live region rather than as the focus. A question (`question.rs`)
@@ -758,18 +763,16 @@ release build and a start-up check (PORTING.md).
   the printed tree and the exported one are made from a `Value` of our own, which keeps everything as written. A
   child's path has its key escaped as in a JSON Pointer (`Child::step`).
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
-- **Selection in an inactive window** (December 2026): gpui-base paints an input's selection only while
-  its window is active, with no option for it. In the editor rustypad draws it itself as a range
-  decoration, at half strength (`INACTIVE_SELECTION`). Text selected in a small box (the find bar, the
-  Settings search) still loses its highlight: those have no decorations, so that needs a change in
-  gpui-base.
-  gpui-base. Text selected in the Markdown preview keeps its highlight at full strength:
-  gpui-component's `TextViewStyle` has no selection colour (gpui-base's has).
+- **Selection in an inactive window** (December 2026; January 2027 in the small boxes and the Markdown preview too): at
+  half strength everywhere, from the vendored gpui-base (`selection_color`), which paints none otherwise. Without the
+  copy it is gone from the editor as well.
 - A **debug build** ends when a Markdown preview opens (seen with one test file, December 2026): GPUI
   asserts that no two accessibility nodes share an id, and a release build leaves the second one out.
   The duplicate node is not looked into yet.
-- Undo and Redo are never grayed out, and Unfold all only when nothing can fold: gpui-base (0.11 to
-  1.2) keeps its undo history and the folded ranges private (`undo_manager`, `display_map`).
+- **Undo, Redo, Fold all and Unfold all** are grayed out when they would do nothing (`DocState`, the toolbar): the first
+  two ask the vendored gpui-base (`can_undo`, `can_redo`), the others `display_map().folded_ranges()`. Folded blocks come
+  back with the session (`TabSession::folds`) unless the file changed meanwhile; in a text over 64 KB the highlighter finds
+  what can be folded only after the text shows, so the text at the top is put back once more (`Document::settle_folds`).
 - **Preview timings** (December 2026, Linux sandbox, `--profile fast`, software rendering; a desktop
   is likely faster). Time from a keystroke to the frame that shows it, with the preview off: 2–7 ms.
   - Before: the Markdown view was not virtualised and was laid out in full every frame (35 ms at
@@ -941,7 +944,7 @@ release build and a start-up check (PORTING.md).
     when Enter would put it in place (`line_to_resolve` decides both), so also for `=42`. Escape hides it and
     leaves Enter to the editor until the text changes, on every line (`Offer::dismissed`). A click puts the
     result in place without the new line that Enter starts. Undo brings such a line back with the cursor at its
-    end, not selected as the editor's undo leaves things (`undone`; the owner's choice), so that a second Enter
+    end, not selected (the owner's choice; since January 2027 as every edit made by rustypad, `Document::apply_edit`), so that a second Enter
     evaluates it again instead of deleting it; so it does a line evaluated by the command.
   - *`1,500`* is 1.5 or 1500: as another number of the expression tells (`1,500+2,5`, `1,500*2.5`), else by the
     system's decimal separator (`rp_win::system::decimal_comma`; the owner's choice). On Windows that is the
@@ -1012,9 +1015,6 @@ release build and a start-up check (PORTING.md).
   - *Start-up* (Linux sandbox, `--profile fast`, median of 10): drawn 291 ms after the start with six recent
     files, an empty document after 280 ms, the difference within the runs' spread.
   - An element takes `hover` and `active` only once: GPUI's debug assertion ends the app at the second one.
-  - *Places in a list* for screen readers: AccessKit counts from 0 and takes the count from the list, not from its
-    row (`aria_position_in_set(i)`, `aria_size_of_set` on the list). The tabs, Settings' pages, the menus and the command
-    palette still say "2 of 0" for the first one: older than this, not fixed yet.
   - A recent file that is gone opens as an empty tab with its name, as from File › Recent.
   - *Checked* on Linux (x86_64, X11 in the sandbox) and Windows 11 (build 26300, x64, 150 %, Polish regional format,
     posted input and UI Automation on a hidden desktop), debug builds, 31 December 2026: each switch, the recent files'
@@ -1056,8 +1056,7 @@ release build and a start-up check (PORTING.md).
   Windows 11 (build 26300, 18 December 2026; debug build, en-US and pl-PL dictionaries, nothing in
   `default.acl`), typing with SendInput: `teh recieve adn becuase thier seperate accross ` gives
   `teh receive adn because their separate across `, as Notepad does; one Ctrl+Z after a correction
-  brings the typed word back (it is left selected, as the editor's undo selects what it puts back, so
-  the next key replaces it); "Recieve" and "Thier" at the start of a line become "Receive" and
+  brings the typed word back (selected then; since January 2027 the cursor is where it was); "Recieve" and "Thier" at the start of a line become "Receive" and
   "Their" (Windows is sure only of the word in small letters, so `Service::replacement` asks again
   with a small first letter, only for a word Windows flags, so "Paris" stays); in pl-PL "wogóle" becomes "w ogóle" and "Wogóle" "W ogóle"; a
   paragraph with nine typos typed at 21 to 1,400 characters a second is corrected in order, and is

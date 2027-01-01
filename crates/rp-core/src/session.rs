@@ -45,6 +45,9 @@ pub struct TabSession {
     /// The text at the top of the editor (None: a session from before it was kept, or a tab that was
     /// never drawn; `scroll_y` decides).
     pub top: Option<TopRow>,
+    /// The lines (from 0) whose block is folded away.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub folds: Vec<usize>,
     pub word_wrap: Option<bool>,
     /// The preview is on for this tab (None: a session from before tabs had their own switch, or a
     /// file still being opened; the setting for newly opened documents decides).
@@ -363,6 +366,7 @@ mod tests {
                     path: Some("b.md".into()),
                     preview: Some(true),
                     top: Some(TopRow { line: 12, column: 80, past: 0.5 }),
+                    folds: vec![0, 7],
                     ..Default::default()
                 },
             ],

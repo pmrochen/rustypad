@@ -1020,6 +1020,7 @@ impl ContextMenu {
             // (Tab stays in the menu, also in a list of the Print dialog: it went on to the editor under it)
             .focus_trap("cm-a11y", &self.focus)
             .role(Role::Menu)
+            .aria_size_of_set(places(self.level(0)))
             .when_some(self.name.clone(), |d, name| d.aria_label(name));
         let Some(&(x0, y0, h0, _)) = levels.first() else { return root.into_any_element() };
         let bounds = gpui_kit::accesskit::Rect {
@@ -1071,16 +1072,12 @@ impl ContextMenu {
         // (a level that scrolls: the rows move with it)
         let scrolled = f32::from(self.scroll[lv].offset().y);
         let scrollbar = if levels.get(lv).is_some_and(|l| scrolls(l.2, l.3)) { scrollbar_room(&self.m) } else { 0. };
-        // "3 of 12": the items, without separators and headings
-        let count = items
-            .iter()
-            .map(|i| match i {
-                Item::Action { .. } | Item::Sub { .. } => 1,
-                Item::Pair(_) => 2,
-                _ => 0,
-            })
-            .sum::<usize>();
+        // each item's place among those that `places` counts (AccessKit counts them from 0)
         let mut pos = 0;
+        let mut next_place = || {
+            pos += 1;
+            pos - 1
+        };
         // (a heading is not reached with the arrows: the first item under it says it)
         let mut heading: Option<SharedString> = None;
         let mut out = Vec::new();
@@ -1103,7 +1100,6 @@ impl ContextMenu {
                     let w = (self.w(lv) - 2. * m.pad - scrollbar - m.pair_gap) / 2.;
                     for (h, half) in pair.iter().enumerate() {
                         let Item::Action { label, enabled, hint, .. } = half else { continue };
-                        pos += 1;
                         let x = if (h == 1) != rtl { left + w + m.pair_gap } else { left };
                         let node = div()
                             .id(("cm-a11y-pair", ix * 2 + h))
@@ -1115,8 +1111,7 @@ impl ContextMenu {
                             .when(self.hl == Some((lv, ix)) && self.half == h, |d| d.aria_active_descendant())
                             .role(Role::MenuItem)
                             .aria_label(label.clone())
-                            .aria_position_in_set(pos)
-                            .aria_size_of_set(count)
+                            .aria_position_in_set(next_place())
                             .when_some(hint.clone(), |d, k| d.aria_keyshortcuts(k));
                         let node = if *enabled {
                             let act = on_menu(me, None, move |m, window, cx| {
@@ -1136,8 +1131,7 @@ impl ContextMenu {
                     row.role(Role::Label).aria_label(text.clone())
                 }
                 Item::Action { label, checked, enabled, hint, note, .. } => {
-                    pos += 1;
-                    let mut row = row.role(Role::MenuItem).aria_label(label.clone()).aria_position_in_set(pos).aria_size_of_set(count);
+                    let mut row = row.role(Role::MenuItem).aria_label(label.clone()).aria_position_in_set(next_place());
                     let description = match (heading.take(), note) {
                         (Some(h), Some(n)) => Some(SharedString::from(format!("{n}, {h}"))),
                         (h, n) => h.or(n.clone()),
@@ -1160,17 +1154,13 @@ impl ContextMenu {
                         row.a11y_synthetic_children(|b| b.parent_node().set_disabled())
                     }
                 }
-                Item::Sub { label, enabled: false, .. } => {
-                    pos += 1;
-                    row.role(Role::MenuItem)
-                        .aria_label(label.clone())
-                        .aria_position_in_set(pos)
-                        .aria_size_of_set(count)
-                        .aria_expanded(false)
-                        .a11y_synthetic_children(|b| b.parent_node().set_disabled())
-                }
+                Item::Sub { label, enabled: false, .. } => row
+                    .role(Role::MenuItem)
+                    .aria_label(label.clone())
+                    .aria_position_in_set(next_place())
+                    .aria_expanded(false)
+                    .a11y_synthetic_children(|b| b.parent_node().set_disabled()),
                 Item::Sub { label, .. } => {
-                    pos += 1;
                     let open = self.open.get(lv) == Some(&ix);
                     let expand = on_menu(me, None, move |m, window, cx| m.activate(lv, ix, window, cx));
                     let click = on_menu(me, None, move |m, window, cx| m.activate(lv, ix, window, cx));
@@ -1182,8 +1172,7 @@ impl ContextMenu {
                     });
                     row.role(Role::MenuItem)
                         .aria_label(label.clone())
-                        .aria_position_in_set(pos)
-                        .aria_size_of_set(count)
+                        .aria_position_in_set(next_place())
                         .aria_expanded(open)
                         .on_a11y_action(AccessibleAction::Expand, move |_, window, cx| expand(window, cx))
                         .on_a11y_action(AccessibleAction::Collapse, move |_, window, cx| collapse(window, cx))
@@ -1199,6 +1188,7 @@ impl ContextMenu {
                                     .h(px(h1))
                                     .role(Role::Menu)
                                     .aria_label(label.clone())
+                                    .aria_size_of_set(places(self.level(lv + 1)))
                                     .children(self.a11y_rows(me, lv + 1, point(0., 0.), levels)),
                             )
                         })
@@ -1588,6 +1578,17 @@ fn row_top(m: &MenuMetrics, items: &[Item], ix: usize, quick_h: f32) -> f32 {
     top_room(m, quick_h) + (0..=ix).map(|i| gap_before(m, items, i)).sum::<f32>() + items.iter().take(ix).map(|i| item_h(m, i)).sum::<f32>()
 }
 
+/// How many items a level has for screen readers ("3 of 12"): without separators and headings. It is set on the
+/// menu, as AccessKit takes the count from there and not from the item.
+fn places(items: &[Item]) -> usize {
+    let each = items.iter().map(|item| match item {
+        Item::Action { .. } | Item::Sub { .. } => 1,
+        Item::Pair(_) => 2,
+        Item::Separator | Item::Label(_) => 0,
+    });
+    each.sum()
+}
+
 fn selectable(item: &Item) -> bool {
     match item {
         Item::Pair(pair) => pair.iter().any(selectable),
@@ -1740,8 +1741,8 @@ fn open_editor_menu_at(
     ];
     let look = QuickLook::from_settings(MenuMetrics::get(cx), cx);
     if !look.named {
-        quick.push(quick_button(L::Undo2, t!("Undo"), Box::new(ed::Undo), true));
-        quick.push(quick_button(L::Redo2, t!("Redo"), Box::new(ed::Redo), true));
+        quick.push(quick_button(L::Undo2, t!("Undo"), Box::new(ed::Undo), st.undo));
+        quick.push(quick_button(L::Redo2, t!("Redo"), Box::new(ed::Redo), st.redo));
     }
     let action = |label: &str, icon: Option<L>, command: &str, a: Box<dyn Action>, enabled: bool| Item::Action {
         label: label.to_string().into(),
@@ -1781,13 +1782,12 @@ fn open_editor_menu_at(
         items.push(action(t!("Ignore"), Some(L::EyeOff), "", Box::new(IgnoreWord(word)), true));
         items.push(Item::Separator);
     }
-    // (never grayed out: gpui-base keeps its undo history private)
     // side by side on one row, or one above the other when either name would be cut short
     // (with icon-only buttons they are among the buttons)
     if look.named {
         let (undo, redo) = (
-            action(t!("Undo"), Some(L::Undo2), "Undo", Box::new(ed::Undo), true),
-            action(t!("Redo"), Some(L::Redo2), "Redo", Box::new(ed::Redo), true),
+            action(t!("Undo"), Some(L::Undo2), "Undo", Box::new(ed::Undo), st.undo),
+            action(t!("Redo"), Some(L::Redo2), "Redo", Box::new(ed::Redo), st.redo),
         );
         // (in the width the menu will have: wider buttons on top leave more room for the pair)
         let menu_w = first_level_w(&quick, &[], look, window);

@@ -7,10 +7,9 @@ use std::time::Duration;
 use futures::FutureExt as _;
 use futures::channel::oneshot;
 use futures::future::Shared;
-use gpui_kit::component::Theme;
 use gpui_kit::component::input::{
     DisplayPoint, EditorState, GutterDecoration, GutterDecorationCollection, InputEvent, Position, RangeDecoration,
-    RangeDecorationCollection, RangeDecorationStyle, TextDecoration, TextDecorationCollection,
+    RangeDecorationCollection, RangeDecorationStyle, TabSize, TextDecoration, TextDecorationCollection,
 };
 use gpui_kit::*;
 use rp_core::encoding::{self, Eol, TextEncoding};
@@ -40,9 +39,6 @@ pub enum DocEvent {
 const WORDS_AT_ONCE: usize = 256 * 1024;
 /// The pause after the last change before a large text is counted again.
 const WORDS_DELAY: Duration = Duration::from_millis(300);
-
-/// How strong the selection is while the window is inactive, of its colour in an active one.
-const INACTIVE_SELECTION: f32 = 0.5;
 
 /// The end of a save: it comes when the file is written, or could not be.
 pub type Saving = Shared<oneshot::Receiver<()>>;
@@ -116,9 +112,6 @@ pub struct Document {
     markers: Option<GutterDecorationCollection>,
     /// The find bar's highlights of every match.
     find_marks: Option<RangeDecorationCollection>,
-    /// The selection's paler highlight while the window is inactive (`mark_inactive_selection`),
-    /// and its colour.
-    inactive_marks: Option<(RangeDecorationCollection, Hsla)>,
     /// Wavy underlines of misspelled words, and the words with the system's suggestions: `None`
     /// until the right-click menu opens on the word (`suggestions_wanted`), as asking for them
     /// costs 7–11 ms a word (Windows) or 10–200 ms (Hunspell); a correction from the user's list
@@ -163,6 +156,9 @@ pub struct Document {
     /// The position in pixels being restored for a session from before the text at the top was kept
     /// (`settle_old_scroll`).
     old_scroll: Option<f64>,
+    /// The folded lines of the last session, until the highlighter has found what can be folded, with the text
+    /// at the top of the editor then (`settle_folds`).
+    restoring_folds: Option<(Vec<usize>, Option<TopRow>)>,
     /// What the preview shows (the Markdown view, the parsed table or JSON), while it shows (`crate::preview`).
     pub preview: Option<crate::preview::Preview>,
     /// The result of the selected expression, shown over it (`crate::calc`).
@@ -251,7 +247,8 @@ impl Document {
                 .auto_close(s.auto_close_brackets)
                 .smart_indent(s.smart_indent)
                 .show_whitespaces(s.show_whitespace)
-                .scroll_beyond_last_line(beyond_rows(s.scroll_beyond_last_line));
+                .scroll_beyond_last_line(beyond_rows(s.scroll_beyond_last_line))
+                .tab_size(TabSize { tab_size: s.tab_size.into(), hard_tabs: !s.insert_spaces });
             crate::scrollbar::in_editor(&mut editor);
             crate::control_signs::in_editor(&mut editor);
             editor
@@ -264,6 +261,7 @@ impl Document {
             }),
             // (the editor has no event for a selection that changed: it only notifies)
             cx.observe_in(&editor, window, |this: &mut Self, _, window, cx| {
+                this.settle_folds(cx);
                 let restoring = this.restoring_top.is_some() || this.old_scroll.is_some();
                 if restoring && !this.settling_top && this.editor.read(cx).line_height().is_some() {
                     this.settling_top = true;
@@ -274,12 +272,8 @@ impl Document {
                     }
                 }
                 this.recount_selection(cx);
-                this.mark_inactive_selection(window, cx);
                 crate::calc::look(this, cx);
             }),
-            cx.observe_window_activation(window, |this: &mut Self, window, cx| this.mark_inactive_selection(window, cx)),
-            // (the theme can change while the window is inactive)
-            cx.observe_global_in::<Theme>(window, |this: &mut Self, window, cx| this.mark_inactive_selection(window, cx)),
         ];
         Self {
             id,
@@ -309,7 +303,6 @@ impl Document {
             preview_on: s.preview,
             markers: None,
             find_marks: None,
-            inactive_marks: None,
             spell_marks: None,
             misspellings: Vec::new(),
             spell_lang: None,
@@ -329,6 +322,7 @@ impl Document {
             restoring_top: None,
             settling_top: false,
             old_scroll: None,
+            restoring_folds: None,
             preview: None,
             offer: Default::default(),
             backup_written: 0,
@@ -398,11 +392,14 @@ impl Document {
         self.word_count = None;
         // (when the file is out of reach now: whether it is the same is asked before it is written over)
         self.file_stamp = (tab.file_mtime_ms, tab.file_len);
+        let mut same_text = true;
         if let Some(f) = file {
             self.read_from(&f);
             self.baseline = f.text;
             // the file changed while rustypad was closed: its text is the new baseline; unsaved edits stay a conflict
             self.conflict = tab.dirty && f.stamp != (tab.file_mtime_ms, tab.file_len) && tab.file_mtime_ms != 0;
+            // (the lines of another text)
+            same_text = tab.dirty || f.stamp == (tab.file_mtime_ms, tab.file_len);
             self.file_stamp = if tab.dirty { (tab.file_mtime_ms, tab.file_len) } else { f.stamp };
             if !tab.dirty {
                 self.encoding = f.encoding;
@@ -424,6 +421,11 @@ impl Document {
         match &tab.language {
             Some(l) => self.set_language(l.clone(), true, cx),
             None => self.detect_language(cx),
+        }
+        if same_text && !tab.folds.is_empty() && crate::settings::get(cx).folding {
+            self.editor.update(cx, |e, cx| e.set_initial_folded_lines(tab.folds.iter().copied(), cx));
+            self.restoring_folds = Some((tab.folds.clone(), tab.top));
+            self.settle_folds(cx);
         }
         self.backup_written = 0;
         self.refresh_dirty(cx);
@@ -474,13 +476,13 @@ impl Document {
         self.edit_serial += 1;
         self.restoring_top = None;
         self.old_scroll = None;
+        self.restoring_folds = None;
         self.refresh_dirty(cx);
         self.schedule_markers(cx);
         self.schedule_backup(cx);
         self.auto_correct(window, cx);
         self.recheck_spelling(cx);
         self.recount_words(cx);
-        crate::calc::undone(self, cx);
         crate::calc::look(self, cx);
         cx.emit(DocEvent::Changed);
     }
@@ -605,7 +607,7 @@ impl Document {
     fn set_tab_size(&mut self, tabs: bool, width: u8, cx: &mut Context<Self>) {
         self.indent_tabs = tabs;
         self.indent_width = width.clamp(1, 16);
-        let size = gpui_kit::component::input::TabSize { tab_size: self.indent_width as usize, hard_tabs: tabs };
+        let size = TabSize { tab_size: self.indent_width as usize, hard_tabs: tabs };
         self.editor.update(cx, |e, cx| e.set_tab_size(size, cx));
         cx.emit(DocEvent::Meta);
     }
@@ -906,43 +908,6 @@ impl Document {
                 self.find_marks = Some(m);
             }
         }
-    }
-
-    // ------------------------------------------------------------ selection in an inactive window
-
-    /// The editor paints the selection only while its window is active (gpui-base's
-    /// `input/base/element.rs`). While it is not, the selection is drawn as a decoration, paler, so
-    /// that it stays in sight, as in other editors. Only what the editor would show itself: with
-    /// the keyboard elsewhere (the find bar), it shows no selection in an active window either.
-    fn mark_inactive_selection(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let inactive = !window.is_window_active();
-        if !inactive && self.inactive_marks.is_none() {
-            return;
-        }
-        let mut ranges = Vec::new();
-        if inactive && self.editor.read(cx).has_selection_focus(window, cx) {
-            ranges = self.editor.read(cx).selections().into_iter().map(|(r, _)| r).filter(|r| !r.is_empty()).collect();
-        }
-        let color = Theme::global(cx).selection.opacity(INACTIVE_SELECTION);
-        // Nothing changed: leave the marks alone. Setting them notifies the editor, whose every
-        // notification comes back here.
-        let same = match &self.inactive_marks {
-            Some((m, c)) => m.get_ranges(cx) == ranges && (ranges.is_empty() || *c == color),
-            None => ranges.is_empty(),
-        };
-        if same {
-            return;
-        }
-        let marks: Vec<RangeDecoration> =
-            ranges.into_iter().map(|r| RangeDecoration::new(r).with_style(RangeDecorationStyle::Fill).with_color(color)).collect();
-        let m = match self.inactive_marks.take() {
-            Some((m, _)) => {
-                m.set(marks, cx);
-                m
-            }
-            None => self.editor.update(cx, |e, cx| e.create_range_decorations_collection(marks, cx)),
-        };
-        self.inactive_marks = Some((m, color));
     }
 
     // ------------------------------------------------------------ saving
@@ -1267,6 +1232,10 @@ impl Document {
             // (a tab that was not drawn since the start has not scrolled there yet)
             scroll_y: self.old_scroll.unwrap_or_else(|| e.scroll_y_f64()),
             top: self.top_row(cx),
+            folds: match &self.restoring_folds {
+                Some((lines, _)) => lines.clone(),
+                None => e.display_map().folded_ranges().iter().map(|fold| fold.start_line).collect(),
+            },
             word_wrap: self.word_wrap,
             preview: Some(self.preview_on),
             dirty: self.dirty,
@@ -1279,11 +1248,11 @@ impl Document {
 
     // ------------------------------------------------------------ editing helpers
 
-    /// Applies a line operation as one undo step.
+    /// Applies a line operation as one undo step. What is selected stays so for the edit itself, so that Undo
+    /// brings the cursor and the selection back as they were.
     pub fn apply_edit(&mut self, edit: rp_core::text_ops::Edit, window: &mut Window, cx: &mut Context<Self>) {
         self.editor.update(cx, |e, cx| {
-            e.set_selected_range(edit.range.clone(), cx);
-            e.replace(edit.replacement, window, cx);
+            e.replace_ranges([(edit.range, edit.replacement)], window, cx);
             e.set_selected_range(edit.selection, cx);
         });
     }
@@ -1346,6 +1315,24 @@ impl Document {
         } else {
             self.restoring_top = None;
             self.settling_top = false;
+        }
+    }
+
+    /// The last session's folds come once the highlighter has found what can be folded, which is after the text
+    /// shows in a large one. They take rows away above the text at the top of the editor, so that is put there again.
+    fn settle_folds(&mut self, cx: &mut Context<Self>) {
+        if self.restoring_folds.is_none() {
+            return;
+        }
+        if self.editor.read(cx).fold_candidates().is_empty() {
+            let now = self.top_row(cx);
+            if let (Some((_, top)), Some(now)) = (&mut self.restoring_folds, now) {
+                *top = Some(now);
+            }
+            return;
+        }
+        if let Some((_, Some(top))) = self.restoring_folds.take() {
+            self.restoring_top = Some(top);
         }
     }
 

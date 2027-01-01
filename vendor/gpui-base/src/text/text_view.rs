@@ -2772,6 +2772,9 @@ mod tests {
         });
         let cx: &mut VisualTestContext = cx;
         cx.run_until_parked();
+        // rustypad: in a window that is not active the selection is paler
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
 
         let mut underlines = cx.update(|window, _| {
