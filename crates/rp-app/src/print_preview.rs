@@ -52,6 +52,8 @@ pub struct Built {
     /// The cursor's place, as the blocks' `at`; `None` when it is not known (JSON), so there is no
     /// current page.
     pub cursor: Option<usize>,
+    /// It has more rows than the preview shows, which are not in the document made here either.
+    pub cut: bool,
 }
 
 impl Content {
@@ -108,7 +110,7 @@ impl Content {
             return Err(t!("The document is too large to preview.").into());
         }
         // the preview shows no more rows than this; an export then takes the text, which has them all
-        let cut = |rows: usize, max: usize| self.toggled.is_none() && rows >= max;
+        let refused = |cut: bool| cut && self.toggled.is_none();
         let look = look(&self.palette);
         let block = |kind| rich::Doc { blocks: vec![Block { at: None, kind }], look };
         match self.kind {
@@ -120,27 +122,26 @@ impl Content {
                 if blocks.is_empty() {
                     return Err(t!("Nothing to show.").into());
                 }
-                Ok(Built { doc: rich::Doc { blocks, look }, cursor: Some(prepared.place(cursor)) })
+                Ok(Built { doc: rich::Doc { blocks, look }, cursor: Some(prepared.place(cursor)), cut: false })
             }
             PreviewKind::Csv | PreviewKind::Tsv => {
+                let (rows, cut) = preview::records(&self.text, preview::delimiter(self.kind, &self.text));
                 let rows: Vec<(usize, Vec<String>)> =
-                    preview::records(&self.text, if self.kind == PreviewKind::Csv { b',' } else { b'\t' })
-                        .iter()
-                        .map(|r| (r.position().map_or(0, |p| p.byte() as usize), r.iter().map(str::to_string).collect()))
-                        .collect();
+                    rows.iter().map(|r| (r.position().map_or(0, |p| p.byte() as usize), r.iter().map(str::to_string).collect())).collect();
                 if rows.is_empty() {
                     return Err(t!("Nothing to show.").into());
                 }
-                if cut(rows.len(), preview::MAX_ROWS) {
+                if refused(cut) {
                     return Err(t!("The document is too large to preview.").into());
                 }
-                Ok(Built { doc: block(Kind::Grid(rows)), cursor: Some(cursor) })
+                Ok(Built { doc: block(Kind::Grid(rows)), cursor: Some(cursor), cut })
             }
             PreviewKind::Json => {
                 let value: rp_core::json::Value =
                     self.text.parse().map_err(|e: String| crate::i18n::tf("Not valid JSON: {error}", &[("error", &e)]))?;
                 let rows = preview::json_rows(self.doc_id, &value, self.toggled.as_ref());
-                if cut(rows.len(), preview::MAX_NODES) {
+                let cut = rows.len() >= preview::MAX_NODES;
+                if refused(cut) {
                     return Err(t!("The document is too large to preview.").into());
                 }
                 let rows = rows
@@ -153,7 +154,7 @@ impl Content {
                         open: r.open,
                     })
                     .collect();
-                Ok(Built { doc: block(Kind::Tree(rows)), cursor: None })
+                Ok(Built { doc: block(Kind::Tree(rows)), cursor: None, cut })
             }
         }
     }

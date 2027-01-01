@@ -121,6 +121,8 @@ pub struct PrintDialog {
     scroll_acc: f32,
     /// The background task asking the printer what it can do (a newer one replaces it).
     caps_task: Option<Task<()>>,
+    /// Another printer was chosen, and what it can do is not known yet: the choices may still be the one's before.
+    asking_printer: bool,
     margins_task: Option<Task<()>>,
     /// The preview being made ready, and its pages being laid out (a newer one replaces it).
     build_task: Option<Task<()>>,
@@ -322,6 +324,7 @@ impl PrintDialog {
             sheet_ix: 0,
             scroll_acc: 0.,
             caps_task: None,
+            asking_printer: false,
             margins_task: None,
             build_task: None,
             pages_task: None,
@@ -369,6 +372,7 @@ impl PrintDialog {
         }
         self.prefs.printer = name.clone();
         self.copies = self.copies.min(self.max_copies());
+        self.asking_printer = true;
         self.caps_task = Some(cx.spawn(async move |this, cx| {
             let caps = cx.background_spawn(async move { rp_win::print::capabilities(&name) }).await;
             let _ = this.update(cx, |this, cx| this.set_caps(caps, cx));
@@ -377,6 +381,7 @@ impl PrintDialog {
     }
 
     fn set_caps(&mut self, caps: Option<Capabilities>, cx: &mut Context<Self>) {
+        self.asking_printer = false;
         if let Some(c) = &caps {
             if !c.papers.iter().any(|p| p.id == self.prefs.paper) {
                 self.prefs.paper = c.default_paper;
@@ -621,7 +626,7 @@ impl PrintDialog {
     }
 
     fn can_print(&self) -> bool {
-        self.can_export() && !self.sheets.is_empty() && !self.busy()
+        self.can_export() && !self.sheets.is_empty() && !self.busy() && !self.asking_printer
     }
 
     fn can_export(&self) -> bool {
@@ -720,8 +725,8 @@ impl PrintDialog {
         // the job runs on after the dialog has gone (a long document, a slow printer)
         cx.spawn(async move |_, cx| {
             if let Err(e) = printing.await {
-                let msg = crate::i18n::tf("Couldn't print: {error}", &[("error", &e.to_string())]);
-                log::warn!("{msg}");
+                let msg = crate::i18n::tf("Couldn't print: {error}", &[("error", &crate::formats::problem(&e))]);
+                log::warn!("{msg} ({e:#})");
                 let _ = handle.update(cx, |_, window, cx| {
                     notice(NotificationType::Error, msg, window, cx);
                 });
@@ -1301,7 +1306,11 @@ impl PrintDialog {
             let on = self.shows_preview();
             let problem = self.built.as_ref().and_then(|b| b.as_ref().err()).cloned();
             let (enabled, name) = (problem.is_none(), t!("Print the preview"));
-            let about = problem.unwrap_or_else(|| t!("Print what the preview shows instead of the text.").to_string());
+            let cut = matches!(&self.built, Some(Ok(built)) if built.cut && on);
+            let about = problem.unwrap_or_else(|| match cut {
+                true => crate::preview::only_first(),
+                false => t!("Print what the preview shows instead of the text.").to_string(),
+            });
             let texts = v_flex().min_w_0().flex_1().text_sm().child(words().child(name)).child(words().quiet(p).child(about.clone()));
             let track = switch_track(p, on, true);
             let line = row()

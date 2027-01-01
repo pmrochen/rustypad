@@ -50,7 +50,7 @@ pub fn run(asked: Result<Export, String>) -> i32 {
             // (a script may have closed the output: the files matter)
             Ok(()) => _ = writeln!(std::io::stdout(), "{}", to.display()),
             Err(e) => {
-                complain(&format!("{file}: {e}"));
+                complain(&format!("{file}: {}", crate::formats::problem(&e)));
                 code = 1;
             }
         }

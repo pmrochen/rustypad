@@ -1566,7 +1566,7 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Entry> {
                     std::env::current_exe().map_err(anyhow::Error::from).and_then(|exe| rp_win::assoc::register(&exe, &exts, t!("A fast text editor with syntax highlighting")))
                 };
                 if let Err(e) = result {
-                    crate::workspace::notice(NotificationType::Error, e.to_string(), window, cx);
+                    crate::workspace::notice(NotificationType::Error, crate::formats::problem(&e), window, cx);
                 }
                 window.refresh();
             }))
@@ -1634,7 +1634,7 @@ fn confirm_remove_appimage(image: std::path::PathBuf, window: &mut Window, cx: &
                     // outside this window's update: quitting goes through every window
                     cx.defer(crate::quit_all);
                 }
-                Err(e) => crate::workspace::notice(NotificationType::Error, e.to_string(), window, cx),
+                Err(e) => crate::workspace::notice(NotificationType::Error, crate::formats::problem(&e), window, cx),
             });
         })
         .detach();

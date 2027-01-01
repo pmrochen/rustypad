@@ -35,6 +35,8 @@ csv = "1"
 data-url = "0.3"
 # the editor's text (the same version gpui-base uses)
 ropey = "=2.0.0-beta.1"
+# the signs of control characters are inlay hints of the editor, which takes them in these types (the same version)
+lsp-types = "0.97"
 
 # a printed preview's pictures as the Print dialog shows them, and the window's icon on X11 (decoded
 # from assets/rustypad.png); already in the build through GPUI
