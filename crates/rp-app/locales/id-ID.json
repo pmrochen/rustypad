@@ -386,6 +386,7 @@
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "Menyimpan file dengan sendirinya, seperti di VS Code: setelah jeda, saat Anda beralih ke tab atau aplikasi lain, atau saat jendela kehilangan fokus. Tab tanpa judul disimpan oleh pemulihan sebagai gantinya.",
  "Saving": "Penyimpanan",
  "Saving writes other characters in their place, which can damage the file.": "Penyimpanan menulis karakter lain sebagai gantinya, yang dapat merusak file.",
+ "Saving {name}": "Menyimpan {name}",
  "Scale": "Skala",
  "Scripting": "Skrip",
  "Scroll beyond the last line": "Gulir melewati baris terakhir",

@@ -398,6 +398,9 @@ a separate single-instance group.
   endings of a text are only mentioned, at the first edit. Another encoding or line ending chosen for a file is an
   unsaved change, for the next start too (`TabSession::file_encoding`). GB18030 is used for what chardetng calls GBK,
   as GBK lacks the rarer characters; not when the file has GBK's one-byte euro sign.
+- **A save is written in the background** (January 2027, `Document::save_to`), so its document is unsaved until the
+  file is there, and what is typed meanwhile is unsaved after it. While `Document::saving` is set, the next save,
+  closing the tab or the window and quitting wait for it. A `tasks::Progress` keeps the process until then.
 - **Never block the UI thread** with file or network I/O: use `cx.background_spawn` /
   `cx.spawn_in(window, …)` and come back with `update_in`.
 - **Overlapping saves** (`rp_core::latest`): the session, the recovery copies and the settings are written

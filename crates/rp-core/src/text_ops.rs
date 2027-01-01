@@ -237,7 +237,8 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 enum NaturalPart<'a> {
     Sign(char),
     Number(usize, &'a str),
-    Letter(String),
+    /// In small letters, of which one capital can give up to three.
+    Letter([char; 3]),
 }
 
 fn natural_parts(text: &str) -> impl Iterator<Item = NaturalPart<'_>> {
@@ -254,7 +255,10 @@ fn natural_parts(text: &str) -> impl Iterator<Item = NaturalPart<'_>> {
             }
             // (signs that ASCII has before the digits: a space, a full stop, a hyphen)
             ..'0' => NaturalPart::Sign(first),
-            _ => NaturalPart::Letter(first.to_lowercase().collect()),
+            _ => {
+                let mut small = first.to_lowercase();
+                NaturalPart::Letter(std::array::from_fn(|_| small.next().unwrap_or('\0')))
+            }
         })
     })
 }

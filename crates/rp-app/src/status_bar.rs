@@ -32,9 +32,14 @@ pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
     // line and column from the rope (no copy of the text)
     let line = text.byte_to_line_idx(cursor.min(text.len()), ropey::LineType::LF);
     let line_start = text.line_to_byte_idx(line, ropey::LineType::LF);
-    let col = text.slice(line_start..cursor.min(text.len())).chars().count() + 1;
+    // (the rope knows its counts: a selection of 100 MB is not gone through on every frame)
+    let count = |range: std::ops::Range<usize>| {
+        let (start, end) = (range.start.min(text.len()), range.end.min(text.len()));
+        text.byte_to_char_idx(end) - text.byte_to_char_idx(start)
+    };
+    let col = count(line_start..cursor) + 1;
     let chars = text.len_chars();
-    let selected = if sel.is_empty() { 0 } else { text.slice(sel.start.min(text.len())..sel.end.min(text.len())).chars().count() };
+    let selected = count(sel);
     let zoom = crate::settings::get(cx).zoom;
     let (eol, enc, lang, lossy, conflict) = (d.eol, d.encoding, d.language.clone(), d.lossy, d.conflict);
     // (counted by the document when the text changes, not here on every frame)

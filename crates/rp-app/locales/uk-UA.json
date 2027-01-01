@@ -386,6 +386,7 @@
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "Зберігає файли сам, як VS Code: після затримки, під час переходу на іншу вкладку чи програму, або коли вікно втрачає фокус. Вкладки без назви зберігає відновлення.",
  "Saving": "Збереження",
  "Saving writes other characters in their place, which can damage the file.": "Під час збереження на їхнє місце буде записано інші символи, що може пошкодити файл.",
+ "Saving {name}": "Збереження: {name}",
  "Scale": "Масштаб",
  "Scripting": "Скриптові",
  "Scroll beyond the last line": "Прокручування за останній рядок",

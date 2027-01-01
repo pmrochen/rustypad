@@ -37,6 +37,8 @@ const FREE_WITHIN: Duration = Duration::from_millis(200);
 
 /// Set by `quitting`: the app's instance stops handling launches and answers `retry`.
 static APP_QUITTING: AtomicBool = AtomicBool::new(false);
+/// Set by `release`: the name is given up.
+static APP_RELEASED: AtomicBool = AtomicBool::new(false);
 
 /// The name the running copy listens under: one for each user of the computer, and for each settings folder of its own
 /// (`RUSTYPAD_CONFIG_DIR`: tests, copies side by side).
@@ -198,16 +200,37 @@ pub fn quitting() {
     APP_QUITTING.store(true, Ordering::SeqCst);
 }
 
+/// Gives up the name, when everything is saved and only the end of the process is left: a launch then starts at once.
+/// With a busy processor and the graphics driver to take down, that end can take seconds.
+pub fn release() {
+    quitting();
+    release_on(name(), &APP_RELEASED);
+}
+
+fn release_on(name: String, released: &AtomicBool) {
+    released.store(true, Ordering::SeqCst);
+    // (the thread that listens looks at the flag when somebody connects; not waited for)
+    std::thread::spawn(move || {
+        if let Ok(ns) = name.to_ns_name::<GenericNamespaced>() {
+            drop(Stream::connect(ns));
+        }
+    });
+}
+
 pub fn is_quitting() -> bool {
     APP_QUITTING.load(Ordering::SeqCst)
 }
 
 /// Serves later launches on a thread; each one arrives on the returned channel.
 pub fn serve(listener: Listener) -> futures::channel::mpsc::UnboundedReceiver<Launch> {
-    serve_with(listener, &APP_QUITTING)
+    serve_with(listener, &APP_QUITTING, &APP_RELEASED)
 }
 
-fn serve_with(listener: Listener, quitting: &'static AtomicBool) -> futures::channel::mpsc::UnboundedReceiver<Launch> {
+fn serve_with(
+    listener: Listener,
+    quitting: &'static AtomicBool,
+    released: &'static AtomicBool,
+) -> futures::channel::mpsc::UnboundedReceiver<Launch> {
     let (tx, rx) = futures::channel::mpsc::unbounded();
     std::thread::Builder::new()
         .name("rp-instance".into())
@@ -216,7 +239,11 @@ fn serve_with(listener: Listener, quitting: &'static AtomicBool) -> futures::cha
                 let Ok(conn) = conn else { continue };
                 let mut reader = BufReader::new(conn);
                 let mut line = String::new();
-                if reader.read_line(&mut line).is_err() {
+                let read = reader.read_line(&mut line);
+                if line.is_empty() && released.load(Ordering::SeqCst) {
+                    return;
+                }
+                if read.is_err() {
                     continue;
                 }
                 let answer = if quitting.load(Ordering::SeqCst) {
@@ -239,6 +266,9 @@ fn serve_with(listener: Listener, quitting: &'static AtomicBool) -> futures::cha
                 };
                 // the launch may have gone (an older rustypad does not wait for the answer)
                 let _ = reader.get_mut().write_all(answer);
+                if released.load(Ordering::SeqCst) {
+                    return;
+                }
             }
         })
         .expect("spawn instance thread");
@@ -320,7 +350,7 @@ mod tests {
             .collect();
         // the first instance's start-up (settings, GPUI) before it serves
         std::thread::sleep(Duration::from_millis(500));
-        let rx = serve_with(listener, flag());
+        let rx = serve_with(listener, flag(), flag());
         let (done_tx, done_rx) = mpsc::channel();
         std::thread::spawn(move || {
             let got: Vec<_> = futures::executor::block_on_stream(rx)
@@ -347,7 +377,7 @@ mod tests {
     fn quitting_instance_answers_retry() {
         let name = test_name("quit");
         let quitting = flag();
-        let rx = serve_with(listen(&name).unwrap(), quitting);
+        let rx = serve_with(listen(&name).unwrap(), quitting, flag());
         let mut rx = futures::executor::block_on_stream(rx);
         let send = |id: &'static str| {
             let name = name.clone();
@@ -387,6 +417,20 @@ mod tests {
         let role = claim_on(&name, &launch("x"));
         ending.join().unwrap();
         assert!(matches!(role, Role::Primary(_)));
+    }
+
+    /// The name is free as soon as the quitting instance gives it up, while its process goes on.
+    #[test]
+    fn released_name_is_free_before_the_process_ends() {
+        let name = test_name("release");
+        let (quitting, released) = (flag(), flag());
+        let _rx = serve_with(listen(&name).unwrap(), quitting, released);
+        quitting.store(true, Ordering::SeqCst);
+        assert_eq!(send_to(&name, &launch("early")), Sent::Retry);
+        release_on(name.clone(), released);
+        let begin = Instant::now();
+        assert!(matches!(claim_on(&name, &launch("x")), Role::Primary(_)));
+        assert!(begin.elapsed() < Duration::from_secs(5));
     }
 
     /// An instance that ends just as a launch has connected, without answering it, is replaced

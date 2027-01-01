@@ -386,6 +386,7 @@
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "שומר קבצים בעצמו, כמו VS Code: לאחר השהיה, כשעוברים לכרטיסייה או לאפליקציה אחרת, או כשהחלון מאבד את המוקד. כרטיסיות ללא שם נשמרות במקום זאת בשחזור.",
  "Saving": "שמירה",
  "Saving writes other characters in their place, which can damage the file.": "השמירה כותבת במקומם תווים אחרים, והדבר עלול לפגום בקובץ.",
+ "Saving {name}": "{name} נשמר",
  "Scale": "קנה מידה",
  "Scripting": "סקריפטים",
  "Scroll beyond the last line": "גלילה מעבר לשורה האחרונה",

@@ -386,6 +386,7 @@
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "像 VS Code 一样自动保存文件：延迟后、切换到其他标签页或应用时，或窗口失去焦点时。无标题的标签页改由恢复功能保留。",
  "Saving": "保存",
  "Saving writes other characters in their place, which can damage the file.": "保存时会在这些位置写入其他字符，可能会损坏文件。",
+ "Saving {name}": "正在保存 {name}",
  "Scale": "缩放",
  "Scripting": "脚本",
  "Scroll beyond the last line": "滚动超过最后一行",

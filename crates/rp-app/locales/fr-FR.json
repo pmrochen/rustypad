@@ -386,6 +386,7 @@
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "Enregistre les fichiers tout seul, comme VS Code : après un délai, quand vous passez à un autre onglet ou une autre application, ou quand la fenêtre perd le focus. Les onglets sans titre sont conservés par la récupération.",
  "Saving": "Enregistrement",
  "Saving writes other characters in their place, which can damage the file.": "L'enregistrement écrit d'autres caractères à leur place, ce qui peut endommager le fichier.",
+ "Saving {name}": "Enregistrement de {name}",
  "Scale": "Échelle",
  "Scripting": "Script",
  "Scroll beyond the last line": "Défiler au-delà de la dernière ligne",

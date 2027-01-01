@@ -386,6 +386,7 @@
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "VS Code のようにファイルを自動で保存します: 一定時間後、別のタブやアプリに切り替えたとき、またはウィンドウがフォーカスを失ったとき。無題のタブは代わりに復元機能で保持されます。",
  "Saving": "保存",
  "Saving writes other characters in their place, which can damage the file.": "保存するとその場所に別の文字が書き込まれ、ファイルが壊れる可能性があります。",
+ "Saving {name}": "{name} を保存しています",
  "Scale": "倍率",
  "Scripting": "スクリプト",
  "Scroll beyond the last line": "最後の行より先までスクロール",

@@ -4,6 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use futures::FutureExt as _;
+use futures::channel::oneshot;
+use futures::future::Shared;
 use gpui_kit::component::Theme;
 use gpui_kit::component::input::{
     DisplayPoint, EditorState, GutterDecoration, GutterDecorationCollection, InputEvent, Position, RangeDecoration,
@@ -15,6 +18,7 @@ use rp_core::latest::Turn;
 use rp_core::session::{Backups, TabSession, TopRow};
 
 use crate::t;
+use crate::workspace::Saved;
 
 /// How often a restored scroll position is corrected at most (`Document::settle_top`); once or twice
 /// is enough, unless the text no longer reaches that far.
@@ -39,6 +43,28 @@ const WORDS_DELAY: Duration = Duration::from_millis(300);
 
 /// How strong the selection is while the window is inactive, of its colour in an active one.
 const INACTIVE_SELECTION: f32 = 0.5;
+
+/// The end of a save: it comes when the file is written, or could not be.
+pub type Saving = Shared<oneshot::Receiver<()>>;
+
+/// A file as a save left it.
+struct Written {
+    path: PathBuf,
+    real_path: Option<PathBuf>,
+    text: String,
+    encoding: TextEncoding,
+    eol: Eol,
+    stamp: (i64, u64),
+    /// The document's `edit_serial` for this text.
+    serial: u64,
+}
+
+impl Written {
+    fn new(path: PathBuf, text: String, encoding: TextEncoding, eol: Eol, serial: u64) -> Self {
+        let (real_path, stamp) = (path.canonicalize().ok(), rp_core::session::file_stamp(&path));
+        Self { path, real_path, text, encoding, eol, stamp, serial }
+    }
+}
 
 pub struct Document {
     pub id: u64,
@@ -128,6 +154,8 @@ pub struct Document {
     selection_busy: bool,
     /// Bumped on every edit; the delayed jobs (markers, recovery copy, Auto Save) check it.
     edit_serial: u64,
+    /// A save on its way to the disk.
+    saving: Option<Saving>,
     /// The text being brought back to the top of the editor (`settle_top`), and whether that has begun
     /// (it waits for the first layout, which a tab in the background gets when it is shown).
     restoring_top: Option<TopRow>,
@@ -291,6 +319,7 @@ impl Document {
             selection_job: None,
             selection_busy: false,
             edit_serial: 0,
+            saving: None,
             restoring_top: None,
             settling_top: false,
             old_scroll: None,
@@ -390,6 +419,11 @@ impl Document {
         }
         self.backup_written = 0;
         self.refresh_dirty(cx);
+        if tab.dirty && !self.dirty && self.conflict {
+            // (the process ended between the file and the session: the file has the text already)
+            self.conflict = false;
+            self.file_stamp = self.path.as_deref().map(rp_core::session::file_stamp).unwrap_or_default();
+        }
         if tab.dirty && !self.dirty && self.mixed_eol {
             // (all there was to save: one line ending for a file with several kinds, which is the one most of
             // its lines have)
@@ -905,67 +939,133 @@ impl Document {
 
     // ------------------------------------------------------------ saving
 
-    /// The bytes to write, after the save-time clean-ups (trim, final newline). The second value:
-    /// characters the encoding cannot hold.
-    fn bytes_for_save(&mut self, typing: bool, window: &mut Window, cx: &mut Context<Self>) -> (Vec<u8>, bool) {
+    /// The text made ready for the file by the settings (spaces at the ends of lines, a line break at the end).
+    fn tidy(&mut self, typing: bool, window: &mut Window, cx: &mut Context<Self>) {
         let s = crate::settings::get(cx);
         let (trim, newline) = (s.trim_trailing_whitespace, s.insert_final_newline);
-        let mut text = self.text(cx);
+        if !trim && !newline {
+            return;
+        }
+        let text = self.text(cx);
         let e = self.editor.read(cx);
         let (sel, scroll) = (e.selected_range(), e.scroll_y_f64());
         if let Some(edit) = rp_core::text_ops::tidy_for_save(&text, sel.start..sel.end, trim, newline, typing) {
-            text.replace_range(edit.range.clone(), &edit.replacement);
             self.apply_edit(edit, window, cx);
             self.editor.update(cx, |e, cx| e.set_scroll_y_f64(scroll, cx));
         }
-        encoding::encode(&text, self.encoding, self.eol)
     }
 
-    /// Writes the document to `path` (its own file when `None`). Returns an error message. `typing`: it is
-    /// Auto Save, in a pause between two words.
-    pub fn save_to(&mut self, path: Option<PathBuf>, typing: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        let target = path.clone().or_else(|| self.path.clone()).ok_or_else(|| t!("The document has no file yet.").to_string())?;
-        let (bytes, replaced) = self.bytes_for_save(typing, window, cx);
-        if replaced {
-            log::warn!("{}: some characters cannot be written in {}", target.display(), self.encoding);
-        }
-        let text = self.text(cx);
-        let written = if crate::settings::is_file(&target) {
-            let read = (self.path.as_ref() == Some(&target)).then_some(self.baseline.as_str());
-            crate::settings::write_edited(read, &text, cx, || rp_win::files::save(&target, &bytes))
-        } else {
-            rp_win::files::save(&target, &bytes)
+    /// Writes the document to `path` (its own file when `None`), in the background: a large text or a slow drive
+    /// does not hold up the window, and the process does not end under it. The task gives an error message; the
+    /// document counts as saved only once its file is written, and what was typed meanwhile is unsaved then.
+    /// Not to be called during another save (`saving`). `typing`: it is Auto Save, in a pause between two words.
+    pub fn save_to(
+        &mut self,
+        path: Option<PathBuf>,
+        typing: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<Saved, String>> {
+        let Some(target) = path.or_else(|| self.path.clone()) else {
+            return Task::ready(Err(t!("The document has no file yet.").to_string()));
         };
-        written.map_err(|e| e.to_string())?;
-        let renamed = self.path.as_ref() != Some(&target);
-        self.path = Some(target.clone());
-        self.real_path = target.canonicalize().ok();
+        self.tidy(typing, window, cx);
+        let (encoding, eol, serial) = (self.encoding, self.eol, self.edit_serial);
+        // (rustypad's own settings are read from it in the same step)
+        if crate::settings::is_file(&target) {
+            let text = self.text(cx);
+            let bytes = encoding::encode(&text, encoding, eol).0;
+            let read = (self.path.as_ref() == Some(&target)).then_some(self.baseline.as_str());
+            let written = crate::settings::write_edited(read, &text, cx, || rp_win::files::save(&target, &bytes));
+            return Task::ready(written.map_err(|e| e.to_string()).map(|()| {
+                self.written(Written::new(target, text, encoding, eol, serial), cx);
+                Saved::Done
+            }));
+        }
+        let text = self.editor.read(cx).text().clone();
+        let name = target.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let title = crate::i18n::tf("Saving {name}", &[("name", &name)]);
+        let progress = crate::tasks::begin(title, String::new(), |_, _| String::new(), cx);
+        let job = cx.background_spawn(async move {
+            let text = text.to_string();
+            let (bytes, replaced) = encoding::encode(&text, encoding, eol);
+            if replaced {
+                log::warn!("{}: some characters cannot be written in {encoding}", target.display());
+            }
+            if progress.cancelled() {
+                return Ok(None);
+            }
+            rp_win::files::save(&target, &bytes).map_err(|e| e.to_string())?;
+            Ok(Some((Written::new(target, text, encoding, eol, serial), progress)))
+        });
+        let (ended, saving) = oneshot::channel();
+        self.saving = Some(saving.shared());
+        let (tell, result) = oneshot::channel();
+        // (detached: the file is written also when the tab is gone by then)
+        cx.spawn(async move |this, cx| {
+            let end = match job.await {
+                // (the process must not end before the document knows it is saved)
+                Ok(Some((written, _progress))) => this.update(cx, |this, cx| this.written(written, cx)).map(|()| Saved::Done),
+                Ok(None) => Ok(Saved::Cancelled),
+                Err(e) => {
+                    let _ = tell.send(Err(e));
+                    let _ = this.update(cx, |this, _| this.saving = None);
+                    return;
+                }
+            };
+            let _ = this.update(cx, |this, _| this.saving = None);
+            let _ = tell.send(Ok(end.unwrap_or(Saved::Done)));
+            let _ = ended.send(());
+        })
+        .detach();
+        cx.background_spawn(async move { result.await.unwrap_or(Ok(Saved::Cancelled)) })
+    }
+
+    /// The end of the save that is going on, if there is one.
+    pub fn saving(&self) -> Option<Saving> {
+        self.saving.clone()
+    }
+
+    /// The document's text, as it was when the save began, is in the file.
+    fn written(&mut self, file: Written, cx: &mut Context<Self>) {
+        let renamed = self.path.as_ref() != Some(&file.path);
+        self.real_path = file.real_path;
         self.untitled = 0;
-        self.baseline = text;
-        self.file_encoding = self.encoding;
-        self.file_eol = Some(self.eol);
+        self.baseline = file.text;
+        self.file_encoding = file.encoding;
+        self.file_eol = Some(file.eol);
         self.lossy = false;
         self.mixed_eol = false;
         self.autosave_notice_given = false;
-        // (written as codes: the file's text is not the one shown)
-        self.dirty = false;
         self.conflict = false;
-        self.file_stamp = rp_core::session::file_stamp(&target);
-        if let Some(store) = Backups::default_store() {
+        self.file_stamp = file.stamp;
+        crate::settings::update_quiet(cx, |s| s.note_recent(&file.path.display().to_string(), rp_core::recent::now()));
+        self.path = Some(file.path);
+        if self.edit_serial == file.serial {
+            self.dirty = self.encoding != file.encoding || self.eol != file.eol;
+            self.clear_markers(cx);
+        } else {
+            self.refresh_dirty(cx);
+            self.schedule_markers(cx);
+        }
+        if !self.dirty
+            && let Some(store) = Backups::default_store()
+        {
             store.remove(self.id, Turn::next());
         }
         if renamed {
             self.detect_language(cx);
         }
-        self.clear_markers(cx);
-        crate::settings::update_quiet(cx, |s| s.note_recent(&target.display().to_string(), rp_core::recent::now()));
         cx.emit(DocEvent::Meta);
-        Ok(())
     }
 
     /// Reloads the file from disk (Revert, or an outside change while there are no unsaved edits).
     pub fn reload(&mut self, forced: Option<TextEncoding>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let path = self.path.clone().ok_or_else(|| t!("The document has no file yet.").to_string())?;
+        // (the file is being written with the text shown here)
+        if self.saving.is_some() {
+            return Ok(());
+        }
         let loaded = read_file(&path, forced.or(self.encoding_forced.then_some(self.file_encoding)))?;
         let sel = self.editor.read(cx).selected_range();
         let scroll = self.editor.read(cx).scroll_y_f64();
@@ -982,6 +1082,9 @@ impl Document {
 
     /// Whether the file changed on disk since it was read or saved.
     pub fn changed_on_disk(&self) -> bool {
+        if self.saving.is_some() {
+            return false;
+        }
         match &self.path {
             Some(p) => {
                 let now = rp_core::session::file_stamp(p);

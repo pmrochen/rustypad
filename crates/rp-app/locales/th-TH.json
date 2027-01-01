@@ -386,6 +386,7 @@
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "บันทึกไฟล์เองโดยอัตโนมัติ เหมือนใน VS Code: หลังจากหน่วงเวลา เมื่อคุณสลับไปยังแท็บหรือแอปอื่น หรือเมื่อหน้าต่างเสียโฟกัส แท็บที่ไม่มีชื่อจะถูกเก็บไว้โดยการกู้คืนแทน",
  "Saving": "การบันทึก",
  "Saving writes other characters in their place, which can damage the file.": "การบันทึกจะเขียนอักขระอื่นแทนที่ ซึ่งอาจทำให้ไฟล์เสียหาย",
+ "Saving {name}": "กำลังบันทึก {name}",
  "Scale": "มาตราส่วน",
  "Scripting": "ภาษาสคริปต์",
  "Scroll beyond the last line": "เลื่อนเลยบรรทัดสุดท้าย",

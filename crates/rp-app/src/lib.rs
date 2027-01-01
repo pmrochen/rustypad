@@ -633,6 +633,16 @@ fn window_failed(id: u64, cx: &mut App) {
 /// Exit from the menu or the tray: the session is saved (with unsaved text when recovery is on),
 /// otherwise each window asks about its unsaved documents.
 pub fn quit_all(cx: &mut App) {
+    let saves: Vec<_> = app::workspaces(cx).iter().flat_map(|w| w.read(cx).saves(cx)).collect();
+    if !saves.is_empty() {
+        // (a file on its way to the disk: its document counts as unsaved until then)
+        cx.spawn(async move |cx| {
+            futures::future::join_all(saves).await;
+            cx.update(quit_all);
+        })
+        .detach();
+        return;
+    }
     if settings::get(cx).recover_unsaved {
         app::save_session_now(cx);
         app::quit_when_done(cx);
