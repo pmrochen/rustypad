@@ -1131,6 +1131,7 @@ impl Workspace {
 
     fn on_activation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if window.is_window_active() {
+            crate::settings::look(cx);
             if let Some(d) = self.active_doc().cloned() {
                 self.check_disk(&d, window, cx);
             }

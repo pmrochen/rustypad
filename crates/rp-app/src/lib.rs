@@ -108,13 +108,13 @@ pub fn main() {
         single_instance::Role::Forwarded => return,
         single_instance::Role::Primary(l) => l,
     };
-    let loaded = rp_core::settings::Settings::load();
+    let loaded = settings::load();
     // GPUI's default ends the app with its last window (except on macOS); rustypad decides itself
     // in `app::last_window_closed`, so "Keep running in the background" can keep the process
     gpui_kit::application().with_assets(assets::AppAssets).with_quit_mode(QuitMode::Explicit).run(move |cx| {
         gpui_kit::init(cx);
-        settings::init(loaded, cx);
-        i18n::activate(&settings::get(cx).language);
+        i18n::activate(&loaded.settings().language);
+        settings::init(&loaded, cx);
         apply_layout_direction(cx);
         actions::bind_keys(cx);
         cx.on_action(|_: &actions::Quit, cx| quit_all(cx));
@@ -596,6 +596,7 @@ fn window_ready(handle: WindowHandle<gpui_kit::base::Root>, ws: Entity<Workspace
     background::sync(cx);
     // (it was only finishing its work, and is in use again)
     app::state(cx).leaving = false;
+    let _ = handle.update(cx, |_, window, cx| settings::tell_mistakes(window, cx));
     let Some(w) = waiting else { return };
     if w.activate {
         let _ = handle.update(cx, |_, window, _| window.activate_window());

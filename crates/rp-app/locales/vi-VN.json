@@ -237,6 +237,7 @@
  "Line operations": "Thao tác dòng",
  "Line spacing": "Giãn dòng",
  "Line {line} of {name} has bytes that are not text. They are shown as �.": "Dòng {line} của {name} có những byte không phải là văn bản. Chúng được hiển thị là �.",
+ "Lines of settings.toml that can't be read and were left out: {lines}. The file as it was is kept as settings.damaged.toml.": "Các dòng trong settings.toml không đọc được và đã bị bỏ qua: {lines}. Tệp ban đầu được giữ lại dưới tên settings.damaged.toml.",
  "Ln {line}, Col {col}": "Dòng {line}, Cột {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "Dòng dài tiếp tục ở hàng tiếp theo thay vì cuộn ngang. Mỗi tab có thể thay đổi điều này (Alt+Z).",
  "Looking for printers…": "Đang tìm máy in…",

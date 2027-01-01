@@ -237,6 +237,7 @@
  "Line operations": "줄 작업",
  "Line spacing": "줄 간격",
  "Line {line} of {name} has bytes that are not text. They are shown as �.": "{name}의 {line}번째 줄에 텍스트가 아닌 바이트가 있습니다. �로 표시됩니다.",
+ "Lines of settings.toml that can't be read and were left out: {lines}. The file as it was is kept as settings.damaged.toml.": "settings.toml에서 읽을 수 없어 제외한 줄: {lines}. 원래 파일은 settings.damaged.toml로 보관됩니다.",
  "Ln {line}, Col {col}": "줄 {line}, 열 {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "긴 줄을 옆으로 스크롤하지 않고 다음 줄에 이어서 표시합니다. 탭마다 바꿀 수 있습니다(Alt+Z).",
  "Looking for printers…": "프린터를 찾는 중…",

@@ -237,6 +237,7 @@
  "Line operations": "Операції з рядками",
  "Line spacing": "Міжрядковий інтервал",
  "Line {line} of {name} has bytes that are not text. They are shown as �.": "У рядку {line} файлу {name} є байти, які не є текстом. Їх показано як �.",
+ "Lines of settings.toml that can't be read and were left out: {lines}. The file as it was is kept as settings.damaged.toml.": "Рядки settings.toml, які не вдалося прочитати й пропущено: {lines}. Початковий файл збережено як settings.damaged.toml.",
  "Ln {line}, Col {col}": "Рд {line}, Ст {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "Довгі рядки продовжуються нижче замість прокручування вбік. Кожна вкладка може це змінити (Alt+Z).",
  "Looking for printers…": "Пошук принтерів…",

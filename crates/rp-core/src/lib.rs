@@ -20,6 +20,7 @@ pub mod print;
 pub mod recent;
 pub mod session;
 pub mod settings;
+pub mod settings_file;
 pub mod spell;
 pub mod text_ops;
 pub mod words;

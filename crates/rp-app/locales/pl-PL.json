@@ -237,6 +237,7 @@
  "Line operations": "Operacje na wierszach",
  "Line spacing": "Odstęp między wierszami",
  "Line {line} of {name} has bytes that are not text. They are shown as �.": "Wiersz {line} pliku {name} zawiera bajty, które nie są tekstem. Są widoczne jako �.",
+ "Lines of settings.toml that can't be read and were left out: {lines}. The file as it was is kept as settings.damaged.toml.": "Wiersze pliku settings.toml, których nie można odczytać i które pominięto: {lines}. Plik w poprzedniej postaci zachowano jako settings.damaged.toml.",
  "Ln {line}, Col {col}": "Wrs {line}, Kol {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "Długie wiersze są kontynuowane poniżej zamiast przewijania w bok. Każda karta może to zmienić (Alt+Z).",
  "Looking for printers…": "Wyszukiwanie drukarek…",

@@ -237,6 +237,7 @@
  "Line operations": "Opérations sur les lignes",
  "Line spacing": "Interligne",
  "Line {line} of {name} has bytes that are not text. They are shown as �.": "La ligne {line} de {name} contient des octets qui ne sont pas du texte. Ils sont affichés comme �.",
+ "Lines of settings.toml that can't be read and were left out: {lines}. The file as it was is kept as settings.damaged.toml.": "Lignes de settings.toml illisibles et ignorées : {lines}. Le fichier d'origine est conservé sous le nom settings.damaged.toml.",
  "Ln {line}, Col {col}": "Ln {line}, Col {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "Les longues lignes continuent à la rangée suivante au lieu de défiler horizontalement. Chaque onglet peut le changer (Alt+Z).",
  "Looking for printers…": "Recherche d’imprimantes…",

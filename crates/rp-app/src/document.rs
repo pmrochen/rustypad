@@ -931,11 +931,18 @@ impl Document {
         if replaced {
             log::warn!("{}: some characters cannot be written in {}", target.display(), self.encoding);
         }
-        rp_win::files::save(&target, &bytes).map_err(|e| e.to_string())?;
+        let text = self.text(cx);
+        let written = if crate::settings::is_file(&target) {
+            let read = (self.path.as_ref() == Some(&target)).then_some(self.baseline.as_str());
+            crate::settings::write_edited(read, &text, cx, || rp_win::files::save(&target, &bytes))
+        } else {
+            rp_win::files::save(&target, &bytes)
+        };
+        written.map_err(|e| e.to_string())?;
         let renamed = self.path.as_ref() != Some(&target);
         self.path = Some(target.clone());
         self.untitled = 0;
-        self.baseline = self.text(cx);
+        self.baseline = text;
         self.file_encoding = self.encoding;
         self.file_eol = Some(self.eol);
         self.lossy = false;
@@ -979,7 +986,8 @@ impl Document {
         match &self.path {
             Some(p) => {
                 let now = rp_core::session::file_stamp(p);
-                now != (0, 0) && now != self.file_stamp
+                // (rustypad writes its settings file itself: that is nobody else's change to ask about)
+                now != (0, 0) && now != self.file_stamp && !(self.dirty && crate::settings::is_own_text(p))
             }
             None => false,
         }

@@ -66,7 +66,8 @@ removing a feature, changing file formats).
 ## Layout
 
 ```
-crates/rp-core   platform-independent logic, no GPUI: settings (TOML), encodings, sessions and
+crates/rp-core   platform-independent logic, no GPUI: settings (TOML; settings_file.rs reads and writes the file
+                 beside edits by hand), encodings, sessions and
                  recovery store, the order of overlapping saves (latest.rs), recent files' sizes and ages (recent.rs), how sizes and times are written (formats.rs), Auto Save rules, command/keymap table, language detection,
                  line operations, find/replace (regex, whole word), change-marker diff, CLI parsing, word count,
                  math expressions (calc.rs, on exmex),
@@ -382,6 +383,11 @@ a separate single-instance group.
   (`Document::changed_on_disk`, looked at right before writing). `session.json` is only the list of tabs: when it
   is damaged, gone or older than a recovery copy, `Session::recover` gives the copies their tabs back (and keeps
   the damaged file as `session.damaged.json`). A start on the Home page still brings back unsaved text.
+- **settings.toml is also the person's** (January 2027, `rp_core::settings_file`): a line that cannot be read costs
+  only itself, not the file. rustypad says which lines were left out and keeps the file as
+  `settings.damaged.toml`. Before each write, and when a window is activated, it looks whether the file was edited
+  meanwhile, takes those changes over (`Settings::edited`) and writes only its own beside them. Saving the file in
+  a tab of rustypad goes the same way (`settings::write_edited`).
 - **A save changes only what was edited** (January 2027, `Workspace::ask_then_write`): a file with bytes that are no
   text in its encoding (`Document::lossy`; damaged UTF-8 stays UTF-8) or a program with mixed line endings is saved only
   after a question, and so is a text with letters that the chosen encoding does not have (they would become codes such
