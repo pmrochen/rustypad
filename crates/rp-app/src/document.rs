@@ -46,8 +46,15 @@ pub struct Document {
     pub path: Option<PathBuf>,
     /// "Untitled N" number of a tab without a file.
     pub untitled: u32,
+    /// What the next save writes. It differs from the file's own when another one was chosen, which is an
+    /// unsaved change as an edit is.
     pub encoding: TextEncoding,
     pub eol: Eol,
+    /// What the file has (`None` for the line ending: another one was chosen for a file with several kinds).
+    file_encoding: TextEncoding,
+    file_eol: Option<Eol>,
+    /// The encoding was chosen for this file: reading it again does not detect another.
+    encoding_forced: bool,
     /// Language id for the highlighter ("" = plain text).
     pub language: String,
     /// Chosen in the Language menu (not detected).
@@ -57,6 +64,14 @@ pub struct Document {
     pub dirty: bool,
     /// Some bytes could not be decoded when the file was read.
     pub lossy: bool,
+    /// The file has line endings of several kinds, which a save makes the same.
+    pub mixed_eol: bool,
+    /// The file is no text (a program, a picture).
+    binary: bool,
+    /// That a save changes more than what was edited has been said (`save_notice`), and that Auto Save leaves
+    /// the document alone.
+    save_notice_given: bool,
+    pub autosave_notice_given: bool,
     /// The file changed on disk while there are unsaved changes here: Auto Save stays away.
     pub conflict: bool,
     /// Too large for highlighting, minimap and markers.
@@ -141,17 +156,32 @@ pub struct Loaded {
     pub encoding: TextEncoding,
     pub eol: Eol,
     pub lossy: bool,
+    pub mixed_eol: bool,
+    /// Zero bytes and the like: not a text in any encoding.
+    pub binary: bool,
+    /// The encoding was asked for, not detected.
+    pub forced: bool,
     pub stamp: (i64, u64),
 }
 
 /// Reads a file (off the UI thread). Errors are user-readable.
 pub fn read_file(path: &Path, forced: Option<TextEncoding>) -> Result<Loaded, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    if forced.is_none() && encoding::looks_binary(&bytes) {
+    let binary = encoding::looks_binary(&bytes);
+    if binary {
         log::info!("{} looks binary; opening anyway", path.display());
     }
     let d = encoding::decode(&bytes, forced);
-    Ok(Loaded { text: d.text, encoding: d.encoding, eol: d.eol, lossy: d.lossy, stamp: rp_core::session::file_stamp(path) })
+    Ok(Loaded {
+        text: d.text,
+        encoding: d.encoding,
+        eol: d.eol,
+        lossy: d.lossy,
+        mixed_eol: d.mixed_eol,
+        binary,
+        forced: forced.is_some(),
+        stamp: rp_core::session::file_stamp(path),
+    })
 }
 
 /// A text's indentation (whether with tabs, and how many columns): its own (Detect indentation) or the
@@ -217,11 +247,18 @@ impl Document {
             untitled,
             encoding: s.default_encoding,
             eol: s.default_eol,
+            file_encoding: s.default_encoding,
+            file_eol: Some(s.default_eol),
+            encoding_forced: false,
             language: String::new(),
             language_forced: false,
             baseline: String::new(),
             dirty: false,
             lossy: false,
+            mixed_eol: false,
+            binary: false,
+            save_notice_given: false,
+            autosave_notice_given: false,
             conflict: false,
             large: false,
             file_stamp: (0, 0),
@@ -261,7 +298,8 @@ impl Document {
         self.large = loaded.text.len() > large_limit;
         self.encoding = loaded.encoding;
         self.eol = loaded.eol;
-        self.lossy = loaded.lossy;
+        self.encoding_forced = loaded.forced;
+        self.read_from(&loaded);
         self.file_stamp = loaded.stamp;
         self.path = Some(path);
         self.untitled = 0;
@@ -283,10 +321,29 @@ impl Document {
         cx.emit(DocEvent::Meta);
     }
 
+    /// Notes what the file has besides its text.
+    fn read_from(&mut self, file: &Loaded) {
+        self.file_encoding = file.encoding;
+        self.file_eol = Some(file.eol);
+        self.lossy = file.lossy;
+        self.mixed_eol = file.mixed_eol;
+        self.binary = file.binary;
+        self.save_notice_given = false;
+        self.autosave_notice_given = false;
+    }
+
+    /// The encoding to read the file of a saved tab in: `None` to detect it.
+    pub fn encoding_to_read(tab: &TabSession) -> Option<TextEncoding> {
+        (tab.dirty || tab.encoding_forced).then(|| tab.file_encoding.unwrap_or(tab.encoding))
+    }
+
     /// Restores a tab of the last session: the file (or the recovery copy of its unsaved text).
     pub fn restore(&mut self, tab: &TabSession, file: Option<Loaded>, backup: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.encoding = tab.encoding;
         self.eol = tab.eol;
+        self.file_encoding = tab.encoding;
+        self.file_eol = Some(tab.eol);
+        self.encoding_forced = tab.encoding_forced;
         self.word_wrap = tab.word_wrap;
         if let Some(on) = tab.preview {
             self.preview_on = on;
@@ -295,8 +352,8 @@ impl Document {
         self.path = tab.path.as_ref().map(PathBuf::from);
         self.word_count = None;
         if let Some(f) = file {
+            self.read_from(&f);
             self.baseline = f.text;
-            self.lossy = f.lossy;
             // the file changed while rustypad was closed: its text is the new baseline; unsaved edits stay a conflict
             self.conflict = tab.dirty && f.stamp != (tab.file_mtime_ms, tab.file_len) && tab.file_mtime_ms != 0;
             self.file_stamp = if tab.dirty { (tab.file_mtime_ms, tab.file_len) } else { f.stamp };
@@ -323,6 +380,12 @@ impl Document {
         }
         self.backup_written = 0;
         self.refresh_dirty(cx);
+        if tab.dirty && !self.dirty && self.mixed_eol {
+            // (all there was to save: one line ending for a file with several kinds, which is the one most of
+            // its lines have)
+            self.file_eol = None;
+            self.refresh_dirty(cx);
+        }
         self.edit_serial += 1;
         self.schedule_markers(cx);
         self.recheck_spelling(cx);
@@ -372,7 +435,76 @@ impl Document {
 
     fn refresh_dirty(&mut self, cx: &mut Context<Self>) {
         let text = self.editor.read(cx).text();
-        self.dirty = if self.path.is_none() { text.len() > 0 } else { text.len() != self.baseline.len() || *text != self.baseline };
+        self.dirty = if self.path.is_none() {
+            text.len() > 0
+        } else {
+            self.encoding != self.file_encoding
+                || Some(self.eol) != self.file_eol
+                || text.len() != self.baseline.len()
+                || *text != self.baseline
+        };
+    }
+
+    /// Chooses the line ending of the next save. It is part of the file: a changed one is an unsaved change.
+    pub fn set_eol(&mut self, eol: Eol, cx: &mut Context<Self>) {
+        if self.eol == eol && !self.mixed_eol {
+            return;
+        }
+        self.eol = eol;
+        if self.mixed_eol {
+            self.file_eol = None;
+            self.save_notice_given = true;
+        }
+        self.refresh_dirty(cx);
+        cx.emit(DocEvent::Meta);
+    }
+
+    /// Chooses the encoding of the next save, an unsaved change as the line ending is.
+    pub fn set_encoding(&mut self, encoding: TextEncoding, cx: &mut Context<Self>) {
+        self.encoding = encoding;
+        self.encoding_forced = true;
+        self.autosave_notice_given = false;
+        self.refresh_dirty(cx);
+        cx.emit(DocEvent::Meta);
+    }
+
+    /// Whether a save writes other bytes over some that were not edited, which nothing brings back: bytes that
+    /// are no text in this encoding, or the line ending bytes in a program or a picture.
+    pub fn save_damages_file(&self) -> bool {
+        self.lossy || (self.binary && self.mixed_eol)
+    }
+
+    /// The first character of the text that the next save cannot write in the chosen encoding.
+    pub fn unmappable(&self, cx: &App) -> Option<char> {
+        // (the Unicode ones have them all: no copy of the text for these)
+        if self.encoding.is_unicode() { None } else { encoding::unmappable(&self.text(cx), self.encoding) }
+    }
+
+    /// The bytes that are no text have been given up (Save anyway).
+    pub fn accept_damage(&mut self) {
+        self.lossy = false;
+        self.binary = false;
+    }
+
+    /// The line of the first character that could not be read, from 1.
+    pub fn first_damaged_line(&self) -> Option<usize> {
+        let at = self.baseline.find(char::REPLACEMENT_CHARACTER).filter(|_| self.lossy)?;
+        Some(self.baseline[..at].bytes().filter(|b| *b == b'\n').count() + 1)
+    }
+
+    /// What to say at the first edit: that saving changes more than that. Only once.
+    pub fn save_notice(&mut self) -> Option<String> {
+        if !self.dirty || !self.mixed_eol || self.save_notice_given {
+            return None;
+        }
+        self.save_notice_given = true;
+        let name = self.title();
+        Some(if self.binary {
+            crate::i18n::tf("{name} doesn't look like a text file. Saving it can damage it.", &[("name", &name)])
+        } else {
+            let eol = self.eol.display_name();
+            crate::i18n::tf("{name} has different line endings. Saving makes them all {eol}.", &[("name", &name), ("eol", eol)])
+        })
     }
 
     // ------------------------------------------------------------ language
@@ -795,8 +927,8 @@ impl Document {
     /// Writes the document to `path` (its own file when `None`). Returns an error message.
     pub fn save_to(&mut self, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let target = path.clone().or_else(|| self.path.clone()).ok_or_else(|| t!("The document has no file yet.").to_string())?;
-        let (bytes, lossy) = self.bytes_for_save(window, cx);
-        if lossy {
+        let (bytes, replaced) = self.bytes_for_save(window, cx);
+        if replaced {
             log::warn!("{}: some characters cannot be written in {}", target.display(), self.encoding);
         }
         rp_win::files::save(&target, &bytes).map_err(|e| e.to_string())?;
@@ -804,6 +936,12 @@ impl Document {
         self.path = Some(target.clone());
         self.untitled = 0;
         self.baseline = self.text(cx);
+        self.file_encoding = self.encoding;
+        self.file_eol = Some(self.eol);
+        self.lossy = false;
+        self.mixed_eol = false;
+        self.autosave_notice_given = false;
+        // (written as codes: the file's text is not the one shown)
         self.dirty = false;
         self.conflict = false;
         self.file_stamp = rp_core::session::file_stamp(&target);
@@ -822,7 +960,7 @@ impl Document {
     /// Reloads the file from disk (Revert, or an outside change while there are no unsaved edits).
     pub fn reload(&mut self, forced: Option<TextEncoding>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let path = self.path.clone().ok_or_else(|| t!("The document has no file yet.").to_string())?;
-        let loaded = read_file(&path, forced)?;
+        let loaded = read_file(&path, forced.or(self.encoding_forced.then_some(self.file_encoding)))?;
         let sel = self.editor.read(cx).selected_range();
         let scroll = self.editor.read(cx).scroll_y_f64();
         let top = self.top_row(cx);
@@ -1006,6 +1144,8 @@ impl Document {
             language: self.language_forced.then(|| self.language.clone()),
             encoding: self.encoding,
             eol: self.eol,
+            file_encoding: (self.file_encoding != self.encoding).then_some(self.file_encoding),
+            encoding_forced: self.encoding_forced,
             cursor: e.cursor(),
             // (a tab that was not drawn since the start has not scrolled there yet)
             scroll_y: self.old_scroll.unwrap_or_else(|| e.scroll_y_f64()),

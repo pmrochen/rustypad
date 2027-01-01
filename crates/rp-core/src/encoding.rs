@@ -3,9 +3,13 @@
 //!
 //! The editor always holds text with `\n` line breaks; the document remembers the file's own
 //! line ending ([`Eol`]) and encoding ([`TextEncoding`]) and they are put back on save, as
-//! Notepad does. Detection: a BOM decides; otherwise valid UTF-8 is UTF-8; otherwise UTF-16
-//! without a BOM is recognised by its zero bytes; otherwise `chardetng` guesses the legacy code
-//! page (Windows-1250 for Polish text, Shift_JIS, …).
+//! Notepad does. Detection: a BOM decides; otherwise UTF-16 without a BOM is recognised by its zero
+//! bytes; otherwise valid UTF-8 is UTF-8, and so is a text that is UTF-8 but for a few damaged bytes;
+//! otherwise `chardetng` guesses the legacy code page (Windows-1250 for Polish text, Shift_JIS, …).
+//!
+//! A file can hold what does not come back from the editor's text: bytes that are not text
+//! (`Decoded::lossy`), line endings of several kinds (`Decoded::mixed_eol`). And the text can have characters
+//! that the encoding does not (`unmappable`). The app asks or says so before that is written over a file.
 
 use std::borrow::Cow;
 use std::fmt;
@@ -20,6 +24,9 @@ pub enum TextEncoding {
     Utf8Bom,
     Utf16Le,
     Utf16Be,
+    /// Known by its BOM only, and written with it.
+    Utf32Le,
+    Utf32Be,
     /// Any other encoding `encoding_rs` knows (Windows-1250, ISO-8859-2, Shift_JIS, GBK, …).
     Legacy(&'static Encoding),
 }
@@ -32,6 +39,8 @@ impl TextEncoding {
             TextEncoding::Utf8Bom => "utf-8-bom",
             TextEncoding::Utf16Le => "utf-16le",
             TextEncoding::Utf16Be => "utf-16be",
+            TextEncoding::Utf32Le => "utf-32le",
+            TextEncoding::Utf32Be => "utf-32be",
             TextEncoding::Legacy(e) => e.name(),
         }
     }
@@ -42,6 +51,8 @@ impl TextEncoding {
             "utf-8-bom" | "utf8bom" | "utf-8 with bom" => TextEncoding::Utf8Bom,
             "utf-16le" | "utf-16" | "unicode" => TextEncoding::Utf16Le,
             "utf-16be" => TextEncoding::Utf16Be,
+            "utf-32le" | "utf-32" => TextEncoding::Utf32Le,
+            "utf-32be" => TextEncoding::Utf32Be,
             other => {
                 let e = Encoding::for_label(other.as_bytes())?;
                 return Some(Self::from_encoding(e, false));
@@ -68,6 +79,8 @@ impl TextEncoding {
             TextEncoding::Utf8Bom => "UTF-8 with BOM".into(),
             TextEncoding::Utf16Le => "UTF-16 LE".into(),
             TextEncoding::Utf16Be => "UTF-16 BE".into(),
+            TextEncoding::Utf32Le => "UTF-32 LE".into(),
+            TextEncoding::Utf32Be => "UTF-32 BE".into(),
             TextEncoding::Legacy(e) => e.name().into(),
         }
     }
@@ -78,7 +91,14 @@ impl TextEncoding {
 
     /// The encodings offered in "Save with encoding" / "Reopen with encoding".
     pub fn choices() -> Vec<TextEncoding> {
-        let mut v = vec![TextEncoding::Utf8, TextEncoding::Utf8Bom, TextEncoding::Utf16Le, TextEncoding::Utf16Be];
+        let mut v = vec![
+            TextEncoding::Utf8,
+            TextEncoding::Utf8Bom,
+            TextEncoding::Utf16Le,
+            TextEncoding::Utf16Be,
+            TextEncoding::Utf32Le,
+            TextEncoding::Utf32Be,
+        ];
         for e in [
             encoding_rs::WINDOWS_1250,
             encoding_rs::WINDOWS_1251,
@@ -153,7 +173,14 @@ pub fn sections() -> Vec<Section> {
     vec![
         (
             Region::Unicode,
-            vec![(TextEncoding::Utf8, None), (TextEncoding::Utf8Bom, None), (TextEncoding::Utf16Le, None), (TextEncoding::Utf16Be, None)],
+            vec![
+                (TextEncoding::Utf8, None),
+                (TextEncoding::Utf8Bom, None),
+                (TextEncoding::Utf16Le, None),
+                (TextEncoding::Utf16Be, None),
+                (TextEncoding::Utf32Le, None),
+                (TextEncoding::Utf32Be, None),
+            ],
         ),
         (
             Region::European,
@@ -264,13 +291,33 @@ pub struct Decoded {
 /// Whether the bytes look like a binary file (zero bytes outside of a UTF-16 text).
 pub fn looks_binary(bytes: &[u8]) -> bool {
     let head = &bytes[..bytes.len().min(8192)];
-    if head.starts_with(&[0xFF, 0xFE]) || head.starts_with(&[0xFE, 0xFF]) || utf16_without_bom(head).is_some() {
+    if bom(head).is_some() || utf16_without_bom(head).is_some() {
         return false;
     }
     head.contains(&0)
 }
 
-/// UTF-16 without a BOM: in ASCII-heavy text every other byte is zero.
+/// The encoding a byte order mark at the start tells, and the mark's length.
+fn bom(bytes: &[u8]) -> Option<(TextEncoding, usize)> {
+    // (UTF-32's little-endian mark starts with UTF-16's: a UTF-16 text would have to start with a zero
+    // character to look like it)
+    if bytes.starts_with(&[0xFF, 0xFE, 0, 0]) && bytes.len().is_multiple_of(4) {
+        Some((TextEncoding::Utf32Le, 4))
+    } else if bytes.starts_with(&[0, 0, 0xFE, 0xFF]) && bytes.len().is_multiple_of(4) {
+        Some((TextEncoding::Utf32Be, 4))
+    } else if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        Some((TextEncoding::Utf8Bom, 3))
+    } else if bytes.starts_with(&[0xFF, 0xFE]) {
+        Some((TextEncoding::Utf16Le, 2))
+    } else if bytes.starts_with(&[0xFE, 0xFF]) {
+        Some((TextEncoding::Utf16Be, 2))
+    } else {
+        None
+    }
+}
+
+/// UTF-16 without a BOM: in ASCII-heavy text every other byte is zero, and in any other (Cyrillic,
+/// Chinese) the spaces, line breaks and digits have one.
 fn utf16_without_bom(bytes: &[u8]) -> Option<TextEncoding> {
     let head = &bytes[..bytes.len().min(4096) & !1];
     if head.len() < 4 {
@@ -287,21 +334,59 @@ fn utf16_without_bom(bytes: &[u8]) -> Option<TextEncoding> {
         Some(TextEncoding::Utf16Le)
     } else if even0 * 10 >= pairs * 6 && odd0 * 20 <= pairs {
         Some(TextEncoding::Utf16Be)
+    } else if even0 + odd0 > 0 && bytes.len().is_multiple_of(2) {
+        // (a zero byte alone does not tell which one it is: 一, a common character, is U+4E00)
+        let (le, be) = (reads_as_utf16(head, u16::from_le_bytes), reads_as_utf16(head, u16::from_be_bytes));
+        match le.cmp(&be) {
+            std::cmp::Ordering::Greater => Some(TextEncoding::Utf16Le),
+            std::cmp::Ordering::Less => Some(TextEncoding::Utf16Be),
+            std::cmp::Ordering::Equal => None,
+        }
     } else {
         None
     }
 }
 
+/// How much UTF-16 code units look like a text: the number of spaces, line breaks and ideographic stops. 0 when
+/// they are none, with half characters, control characters or ones without a meaning of their own.
+/// (Programs and pictures have some within a few bytes.)
+fn reads_as_utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> usize {
+    let units = bytes.as_chunks::<2>().0.iter().map(|c| unit(*c));
+    let mut signs = 0;
+    let mut decoded = char::decode_utf16(units).peekable();
+    while let Some(c) = decoded.next() {
+        let sound = match c {
+            Ok('\t' | '\n' | '\r' | '\u{c}' | ' ' | '\u{3000}'..='\u{3002}' | '\u{ff0c}') => {
+                signs += 1;
+                true
+            }
+            Ok(c) => !c.is_control() && !matches!(c, '\u{e000}'..='\u{f8ff}' | '\u{fff0}'..='\u{ffff}'),
+            // (the piece looked at can end inside a character)
+            Err(_) => decoded.peek().is_none(),
+        };
+        if !sound {
+            return 0;
+        }
+    }
+    signs
+}
+
+/// Whether `bytes` are UTF-8 with a little damage: characters of several bytes that are whole, and far
+/// fewer bytes that fit nowhere. In other encodings letters follow each other in a way that is almost
+/// never UTF-8.
+fn nearly_utf8(bytes: &[u8]) -> bool {
+    let (mut whole, mut broken) = (0usize, 0usize);
+    for chunk in bytes.utf8_chunks() {
+        whole += chunk.valid().bytes().filter(|b| *b >= 0xC0).count();
+        broken += !chunk.invalid().is_empty() as usize;
+    }
+    whole >= 4 * broken
+}
+
 /// Detects the encoding of `bytes`.
 pub fn detect(bytes: &[u8]) -> TextEncoding {
-    if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        return TextEncoding::Utf8Bom;
-    }
-    if bytes.starts_with(&[0xFF, 0xFE]) {
-        return TextEncoding::Utf16Le;
-    }
-    if bytes.starts_with(&[0xFE, 0xFF]) {
-        return TextEncoding::Utf16Be;
+    if let Some((encoding, _)) = bom(bytes) {
+        return encoding;
     }
     // (before the UTF-8 test: ASCII in UTF-16 is valid UTF-8 too, zero bytes and all)
     if let Some(e) = utf16_without_bom(bytes) {
@@ -317,34 +402,82 @@ pub fn detect(bytes: &[u8]) -> TextEncoding {
     {
         return TextEncoding::Utf8;
     }
+    if nearly_utf8(bytes) {
+        return TextEncoding::Utf8;
+    }
     let mut det = chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Allow);
     det.feed(bytes, true);
-    TextEncoding::from_encoding(det.guess(None, chardetng::Utf8Detection::Deny), false)
+    let guess = det.guess(None, chardetng::Utf8Detection::Deny);
+    // GB18030 is GBK and every other character: a file that has some of those would lose them if it were
+    // saved as GBK. The two write the euro sign differently (GBK as 0x80), so a file with GBK's stays GBK.
+    if guess == encoding_rs::GBK && !has_gbk_euro(bytes) {
+        return TextEncoding::Legacy(encoding_rs::GB18030);
+    }
+    TextEncoding::from_encoding(guess, false)
+}
+
+/// 0x80 as a character of its own in GBK text, not as the second byte of one.
+fn has_gbk_euro(bytes: &[u8]) -> bool {
+    let mut rest = bytes;
+    loop {
+        rest = match rest {
+            [] => return false,
+            [0x80, ..] => return true,
+            [0x81..=0xFE, 0x30..=0x39, _, _, after @ ..] => after,
+            [0x81..=0xFE, _, after @ ..] => after,
+            [_, after @ ..] => after,
+        };
+    }
 }
 
 /// Decodes `bytes`, detecting the encoding unless `forced` is given ("Reopen with encoding").
 pub fn decode(bytes: &[u8], forced: Option<TextEncoding>) -> Decoded {
     let encoding = forced.unwrap_or_else(|| detect(bytes));
     let (text, lossy): (Cow<str>, bool) = match encoding {
-        TextEncoding::Utf8 | TextEncoding::Utf8Bom => {
-            let (t, had_errors) = UTF_8.decode_with_bom_removal(bytes);
-            (t, had_errors)
-        }
-        TextEncoding::Utf16Le => {
-            let (t, _, had_errors) = UTF_16LE.decode(bytes);
-            (t, had_errors)
-        }
-        TextEncoding::Utf16Be => {
-            let (t, _, had_errors) = UTF_16BE.decode(bytes);
-            (t, had_errors)
-        }
-        TextEncoding::Legacy(e) => {
-            let (t, _, had_errors) = e.decode(bytes);
-            (t, had_errors)
-        }
+        TextEncoding::Utf8 | TextEncoding::Utf8Bom => UTF_8.decode_with_bom_removal(bytes),
+        TextEncoding::Utf16Le => UTF_16LE.decode_with_bom_removal(bytes),
+        TextEncoding::Utf16Be => UTF_16BE.decode_with_bom_removal(bytes),
+        TextEncoding::Utf32Le => utf32(bytes, u32::from_le_bytes),
+        TextEncoding::Utf32Be => utf32(bytes, u32::from_be_bytes),
+        // (not `decode`, which obeys a byte order mark more than the encoding asked for)
+        TextEncoding::Legacy(e) => e.decode_without_bom_handling(bytes),
     };
     let (eol, mixed_eol) = detect_eol(&text);
     Decoded { text: normalize_newlines(&text).into_owned(), encoding, eol, lossy, mixed_eol }
+}
+
+fn utf32(bytes: &[u8], unit: fn([u8; 4]) -> u32) -> (Cow<'_, str>, bool) {
+    let (units, rest) = bytes.as_chunks::<4>();
+    let mut lossy = !rest.is_empty();
+    let mut text = String::with_capacity(units.len());
+    for (i, c) in units.iter().map(|c| unit(*c)).enumerate() {
+        if i == 0 && c == 0xFEFF {
+            continue;
+        }
+        text.push(char::from_u32(c).unwrap_or_else(|| {
+            lossy = true;
+            char::REPLACEMENT_CHARACTER
+        }));
+    }
+    (Cow::Owned(text), lossy)
+}
+
+/// The first character of `text` that `encoding` does not have: it would be written as a code such as
+/// `&#28450;`, which is not the same text any more.
+pub fn unmappable(text: &str, encoding: TextEncoding) -> Option<char> {
+    let TextEncoding::Legacy(e) = encoding else { return None };
+    let mut encoder = e.new_encoder();
+    let mut out = vec![0u8; 16 * 1024];
+    let mut rest = text;
+    loop {
+        let (result, read, _) = encoder.encode_from_utf8_without_replacement(rest, &mut out, true);
+        rest = &rest[read..];
+        match result {
+            encoding_rs::EncoderResult::InputEmpty => return None,
+            encoding_rs::EncoderResult::OutputFull => {}
+            encoding_rs::EncoderResult::Unmappable(c) => return Some(c),
+        }
+    }
 }
 
 /// The line ending used most in `text` (CRLF when there are none) and whether others occur too.
@@ -417,6 +550,11 @@ pub fn encode(text: &str, encoding: TextEncoding, eol: Eol) -> (Vec<u8>, bool) {
             }
             (v, false)
         }
+        TextEncoding::Utf32Le | TextEncoding::Utf32Be => {
+            let le = encoding == TextEncoding::Utf32Le;
+            let chars = std::iter::once('\u{feff}').chain(with_eol.chars());
+            (chars.flat_map(|c| if le { (c as u32).to_le_bytes() } else { (c as u32).to_be_bytes() }).collect(), false)
+        }
         TextEncoding::Legacy(e) => {
             let (bytes, _, unmappable) = e.encode(&with_eol);
             (bytes.into_owned(), unmappable)
@@ -467,6 +605,81 @@ mod tests {
         let d = decode(&bytes, None);
         assert_eq!(d.encoding, TextEncoding::Legacy(encoding_rs::WINDOWS_1250));
         assert_eq!(d.text, text);
+    }
+
+    #[test]
+    fn utf16_without_its_mark_is_found_in_any_script() {
+        let texts = ["Привет, мир\r\nкак дела", "中文的一行，没有空格。\n第二行", "ไทย 1\n", "Ελληνικά και 😀 μαζί"];
+        for text in texts {
+            for enc in [TextEncoding::Utf16Le, TextEncoding::Utf16Be] {
+                let bytes = encode(text, enc, Eol::Lf).0;
+                assert_eq!(detect(&bytes[2..]), enc, "{text}");
+                assert!(!looks_binary(&bytes[2..]));
+            }
+        }
+        // other encodings have no zero bytes, and a program is no text
+        for bytes in [&b"\xcf\xf0\xe8\xe2\xe5\xf2 \xec\xe8\xf0"[..], b"MZ\x90\0\x03\0\0\0\x04\0\0\0", b"a,b\0c,d\0"] {
+            assert_eq!(utf16_without_bom(bytes), None);
+        }
+    }
+
+    #[test]
+    fn utf32_round_trips() {
+        for enc in [TextEncoding::Utf32Le, TextEncoding::Utf32Be] {
+            let (bytes, _) = encode("ab\nś漢😀", enc, Eol::Crlf);
+            let d = decode(&bytes, None);
+            assert_eq!((d.encoding, d.text.as_str(), d.eol, d.lossy), (enc, "ab\nś漢😀", Eol::Crlf, false));
+            assert!(!looks_binary(&bytes));
+            assert!(decode(&[&bytes[..], &[0xFF; 4]].concat(), None).lossy);
+        }
+    }
+
+    #[test]
+    fn a_few_damaged_bytes_do_not_change_the_encoding() {
+        let mut bytes = "Zażółć gęślą jaźń".as_bytes().to_vec();
+        bytes.extend(b" \xff end");
+        let d = decode(&bytes, None);
+        assert_eq!((d.encoding, d.text.as_str(), d.lossy), (TextEncoding::Utf8, "Zażółć gęślą jaźń \u{fffd} end", true));
+        // but a text in another encoding is not damaged UTF-8
+        for (text, e) in [
+            ("Zażółć gęślą jaźń", encoding_rs::WINDOWS_1250),
+            ("Это обычный русский текст, в нём много букв.", encoding_rs::WINDOWS_1251),
+            ("これは日本語の文章です。漢字もあります。", encoding_rs::SHIFT_JIS),
+            ("这是一个中文句子，里面有很多字。", encoding_rs::GBK),
+            ("Äpfel, Öl und Übermut: das Süße", encoding_rs::WINDOWS_1252),
+        ] {
+            assert!(!nearly_utf8(&e.encode(text).0), "{text}");
+        }
+    }
+
+    #[test]
+    fn rare_chinese_characters_survive_a_save() {
+        let text = "这是一个中文句子，里面有很多字。㐀㐁𠀀";
+        let bytes = encoding_rs::GB18030.encode(text).0.into_owned();
+        let d = decode(&bytes, None);
+        assert_eq!(d.text, text);
+        assert_eq!(encode(&d.text, d.encoding, d.eol), (bytes, false));
+        // (GBK's euro sign is one byte, which GB18030 would write as two)
+        let bytes = encoding_rs::GBK.encode("这是一个中文句子，里面有很多字。€ 5").0.into_owned();
+        let d = decode(&bytes, None);
+        assert_eq!(encode(&d.text, d.encoding, d.eol).0, bytes);
+    }
+
+    #[test]
+    fn the_encoding_asked_for_is_used_whatever_the_mark_says() {
+        let bytes = "\u{feff}ż".as_bytes();
+        let d = decode(bytes, Some(TextEncoding::Legacy(encoding_rs::WINDOWS_1250)));
+        assert_eq!(d.text, "ď»żĹĽ");
+        assert_eq!(encode(&d.text, d.encoding, d.eol).0, bytes);
+    }
+
+    #[test]
+    fn the_first_character_an_encoding_lacks_is_found() {
+        let pl = TextEncoding::Legacy(encoding_rs::WINDOWS_1250);
+        assert_eq!(unmappable(&format!("{}漢字", "ż".repeat(40_000)), pl), Some('漢'));
+        assert_eq!(unmappable("Zażółć gęślą jaźń", pl), None);
+        assert_eq!(unmappable("漢字😀", TextEncoding::Utf8), None);
+        assert_eq!(unmappable("漢字😀", TextEncoding::Legacy(encoding_rs::GB18030)), None);
     }
 
     #[test]

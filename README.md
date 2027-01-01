@@ -63,7 +63,7 @@ heavier: no compiler, no terminal, no debugger.
   matter shown as a table; pictures next to the file (relative paths, `file:` and `data:` URLs);
   links that open web pages in the browser, other files in a new tab and `#headings` in place. Opens
   `.md`, `.markdown`, `.mdown`, `.mkd`, `.mkdn`, `.mdx`, `.Rmd` and `.qmd` files.
-- **Encodings**: UTF-8 (with or without BOM), UTF-16 LE/BE, and legacy code pages (Windows-125x,
+- **Encodings**: UTF-8 (with or without BOM), UTF-16 and UTF-32 LE/BE, and legacy code pages (Windows-125x,
   ISO-8859, Shift_JIS, GBK, Big5, …) detected automatically; CRLF / LF / CR kept per file.
 - **Printing** (Ctrl+P) with a live preview: printer, copies, orientation, page ranges, colour,
   paper size, scale or fit to page width, several pages per sheet, margins, two-sided printing,
