@@ -33,6 +33,7 @@
  "Assembly": "Assembleur",
  "At the top of the Home page, a few settings to start with.": "En haut de la page d'accueil, quelques réglages pour commencer.",
  "Auto Save": "Enregistrement automatique",
+ "Auto Save couldn't save {name}: {error}": "L'enregistrement automatique n'a pas pu enregistrer {name} : {error}",
  "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.": "L'enregistrement automatique n'a pas enregistré {name}, car certains caractères seraient perdus. Enregistrez-le vous-même pour choisir quoi faire.",
  "Autocorrect": "Correction automatique",
  "Automatic": "Automatique",

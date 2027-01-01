@@ -33,6 +33,7 @@
  "Assembly": "Assembly",
  "At the top of the Home page, a few settings to start with.": "Di bagian atas halaman Beranda, beberapa pengaturan untuk memulai.",
  "Auto Save": "Simpan Otomatis",
+ "Auto Save couldn't save {name}: {error}": "Simpan Otomatis tidak dapat menyimpan {name}: {error}",
  "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.": "Simpan Otomatis tidak menyimpan {name} karena beberapa karakternya akan hilang. Simpan sendiri untuk memilih apa yang terjadi.",
  "Autocorrect": "Koreksi otomatis",
  "Automatic": "Otomatis",

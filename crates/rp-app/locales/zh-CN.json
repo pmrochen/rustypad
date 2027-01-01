@@ -33,6 +33,7 @@
  "Assembly": "汇编",
  "At the top of the Home page, a few settings to start with.": "在主页顶部显示几项入门设置。",
  "Auto Save": "自动保存",
+ "Auto Save couldn't save {name}: {error}": "自动保存无法保存 {name}：{error}",
  "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.": "自动保存未保存 {name}，因为部分字符会丢失。请自行保存以选择处理方式。",
  "Autocorrect": "自动更正",
  "Automatic": "自动",

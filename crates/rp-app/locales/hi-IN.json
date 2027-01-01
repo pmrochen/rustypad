@@ -33,6 +33,7 @@
  "Assembly": "Assembly",
  "At the top of the Home page, a few settings to start with.": "होम पेज पर सबसे ऊपर, शुरुआत के लिए कुछ सेटिंग।",
  "Auto Save": "स्वतः सहेजें",
+ "Auto Save couldn't save {name}: {error}": "ऑटो सेव {name} को सहेज नहीं सका: {error}",
  "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.": "ऑटो सेव ने {name} को नहीं सहेजा, क्योंकि उसके कुछ वर्ण खो जाते। क्या करना है यह चुनने के लिए इसे स्वयं सहेजें।",
  "Autocorrect": "स्वतः सुधार",
  "Automatic": "स्वचालित",

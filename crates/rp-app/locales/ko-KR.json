@@ -33,6 +33,7 @@
  "Assembly": "어셈블리",
  "At the top of the Home page, a few settings to start with.": "홈 페이지 맨 위에 시작할 때 고를 수 있는 몇 가지 설정을 표시합니다.",
  "Auto Save": "자동 저장",
+ "Auto Save couldn't save {name}: {error}": "자동 저장이 {name}을(를) 저장하지 못했습니다: {error}",
  "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.": "일부 문자가 손실될 수 있어 자동 저장이 {name}을(를) 저장하지 않았습니다. 직접 저장하여 처리 방법을 선택하세요.",
  "Autocorrect": "자동 고침",
  "Automatic": "자동",

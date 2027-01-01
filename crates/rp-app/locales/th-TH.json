@@ -33,6 +33,7 @@
  "Assembly": "Assembly",
  "At the top of the Home page, a few settings to start with.": "ที่ด้านบนของหน้าแรก มีการตั้งค่าบางส่วนสำหรับเริ่มต้น",
  "Auto Save": "บันทึกอัตโนมัติ",
+ "Auto Save couldn't save {name}: {error}": "การบันทึกอัตโนมัติไม่สามารถบันทึก {name}: {error}",
  "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.": "การบันทึกอัตโนมัติไม่ได้บันทึก {name} เพราะอักขระบางตัวจะหายไป บันทึกด้วยตนเองเพื่อเลือกว่าจะทำอย่างไร",
  "Autocorrect": "แก้ไขอัตโนมัติ",
  "Automatic": "อัตโนมัติ",

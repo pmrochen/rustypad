@@ -33,6 +33,7 @@
  "Assembly": "Assembly",
  "At the top of the Home page, a few settings to start with.": "In cima alla pagina iniziale, alcune impostazioni per iniziare.",
  "Auto Save": "Salvataggio automatico",
+ "Auto Save couldn't save {name}: {error}": "Il salvataggio automatico non è riuscito a salvare {name}: {error}",
  "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.": "Il salvataggio automatico non ha salvato {name}, perché alcuni caratteri andrebbero persi. Salvalo tu per scegliere cosa fare.",
  "Autocorrect": "Correzione automatica",
  "Automatic": "Automatico",

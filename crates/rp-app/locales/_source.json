@@ -33,6 +33,7 @@
  "Assembly",
  "At the top of the Home page, a few settings to start with.",
  "Auto Save",
+ "Auto Save couldn't save {name}: {error}",
  "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.",
  "Autocorrect",
  "Automatic",
