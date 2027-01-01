@@ -33,6 +33,7 @@
  "Assembly": "لغة التجميع",
  "At the top of the Home page, a few settings to start with.": "في أعلى الصفحة الرئيسية، بعض الإعدادات للبدء.",
  "Auto Save": "الحفظ التلقائي",
+ "Auto Save couldn't save {name}: {error}": "تعذر على الحفظ التلقائي حفظ {name}: {error}",
  "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.": "لم يحفظ الحفظ التلقائي {name} لأن بعض أحرفه ستُفقد. احفظه بنفسك لتختار ما يحدث.",
  "Autocorrect": "التصحيح التلقائي",
  "Automatic": "تلقائي",

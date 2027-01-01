@@ -33,6 +33,7 @@
  "Assembly": "Assembly",
  "At the top of the Home page, a few settings to start with.": "Ở đầu Trang chủ, vài cài đặt để bắt đầu.",
  "Auto Save": "Tự động lưu",
+ "Auto Save couldn't save {name}: {error}": "Tự động lưu không thể lưu {name}: {error}",
  "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.": "Tự động lưu đã không lưu {name} vì một số ký tự sẽ bị mất. Hãy tự lưu để chọn cách xử lý.",
  "Autocorrect": "Tự động sửa",
  "Automatic": "Tự động",

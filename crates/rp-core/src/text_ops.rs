@@ -266,6 +266,41 @@ pub fn trim_trailing_whitespace(text: &str) -> Option<String> {
     (joined != text).then_some(joined)
 }
 
+/// What a save changes in the text by the settings: no spaces at the ends of lines (`trim`), a line break at the
+/// end (`final_newline`). The selection stays at the same letters. `typing`: the save comes while somebody types,
+/// so the line of the cursor keeps its spaces.
+pub fn tidy_for_save(text: &str, sel: Range<usize>, trim: bool, final_newline: bool, typing: bool) -> Option<Edit> {
+    let sel = sel.start.min(text.len())..sel.end.min(text.len());
+    let mut cuts: Vec<Range<usize>> = Vec::new();
+    let mut at = 0;
+    for line in text.split('\n').take_while(|_| trim) {
+        let end = at + line.len();
+        let kept = at + line.trim_end_matches([' ', '\t']).len();
+        if kept < end && !(typing && (at..=end).contains(&sel.end)) {
+            cuts.push(kept..end);
+        }
+        at = end + 1;
+    }
+    let newline = final_newline && !text.is_empty() && !text.ends_with('\n');
+    if cuts.is_empty() && !newline {
+        return None;
+    }
+    let start = cuts.first().map_or(text.len(), |c| c.start);
+    let end = if newline { text.len() } else { cuts.last().map_or(text.len(), |c| c.end) };
+    let mut replacement = String::with_capacity(end - start + 1);
+    let mut from = start;
+    for cut in &cuts {
+        replacement.push_str(&text[from..cut.start]);
+        from = cut.end;
+    }
+    replacement.push_str(&text[from..end]);
+    if newline {
+        replacement.push('\n');
+    }
+    let moved = |pos: usize| pos - cuts.iter().map(|c| pos.clamp(c.start, c.end) - c.start).sum::<usize>();
+    Some(Edit { range: start..end, replacement, selection: moved(sel.start)..moved(sel.end) })
+}
+
 /// Whether any line ends in spaces or tabs (what [`trim_trailing_whitespace`] removes), read in
 /// pieces (a rope's chunks) so that the text is not copied to find out.
 pub fn has_trailing_whitespace<'a>(chunks: impl IntoIterator<Item = &'a str>) -> bool {
@@ -465,6 +500,25 @@ mod tests {
         assert_eq!(apply(t, &sort_lines(t, 0..0, Sort::Ascending)), "a\nb2\nb2\nb10");
         assert_eq!(apply(t, &sort_lines(t, 0..0, Sort::Unique)), "b10\nb2\na");
         assert_eq!(apply(t, &sort_lines(t, 0..0, Sort::Reverse)), "b2\na\nb2\nb10");
+    }
+
+    #[test]
+    fn a_save_keeps_the_cursor_at_its_letter() {
+        let text = "ab  \ncd\t\n  \nef gh  ";
+        let tidy = |at: usize, typing| {
+            let e = tidy_for_save(text, at..at, true, true, typing).unwrap();
+            (format!("{}{}{}", &text[..e.range.start], e.replacement, &text[e.range.end..]), e.selection.start)
+        };
+        assert_eq!(tidy(14, false), ("ab\ncd\n\nef gh\n".into(), 9));
+        // at the end of a line that is cut, and in the middle of what is cut
+        assert_eq!(tidy(text.len(), false).1, 12);
+        assert_eq!(tidy(3, false).1, 2);
+        // while typing, the word after the space is still to come
+        assert_eq!(tidy(text.len(), true), ("ab\ncd\n\nef gh  \n".into(), 14));
+        assert_eq!(tidy(7, true), ("ab\ncd\t\n\nef gh\n".into(), 5));
+        assert_eq!(tidy_for_save("a\nb\n", 0..0, true, true, false), None);
+        assert_eq!(tidy_for_save("a ", 0..0, false, false, false), None);
+        assert_eq!(tidy_for_save("", 0..0, true, true, false), None);
     }
 
     #[test]

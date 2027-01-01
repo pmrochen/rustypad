@@ -33,6 +33,7 @@
  "Assembly": "組合語言",
  "At the top of the Home page, a few settings to start with.": "在首頁頂端顯示幾項入門設定。",
  "Auto Save": "自動儲存",
+ "Auto Save couldn't save {name}: {error}": "自動儲存無法儲存 {name}：{error}",
  "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.": "自動儲存未儲存 {name}，因為部分字元會遺失。請自行儲存以選擇處理方式。",
  "Autocorrect": "自動校正",
  "Automatic": "自動",

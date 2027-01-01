@@ -33,6 +33,7 @@
  "Assembly": "אסמבלי",
  "At the top of the Home page, a few settings to start with.": "בראש דף הבית, כמה הגדרות להתחלה.",
  "Auto Save": "שמירה אוטומטית",
+ "Auto Save couldn't save {name}: {error}": "השמירה האוטומטית לא הצליחה לשמור את {name}: {error}",
  "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.": "השמירה האוטומטית לא שמרה את {name}, כי חלק מהתווים היו אובדים. שמרו אותו בעצמכם כדי לבחור מה יקרה.",
  "Autocorrect": "תיקון אוטומטי",
  "Automatic": "אוטומטי",

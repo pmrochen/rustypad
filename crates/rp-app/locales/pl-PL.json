@@ -33,6 +33,7 @@
  "Assembly": "Asembler",
  "At the top of the Home page, a few settings to start with.": "U góry strony głównej: kilka ustawień na początek.",
  "Auto Save": "Autozapis",
+ "Auto Save couldn't save {name}: {error}": "Autozapis nie mógł zapisać pliku {name}: {error}",
  "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.": "Autozapis pominął {name}, bo część znaków zostałaby utracona. Zapisz plik samodzielnie, aby wybrać, co zrobić.",
  "Autocorrect": "Autokorekta",
  "Automatic": "Automatyczny",

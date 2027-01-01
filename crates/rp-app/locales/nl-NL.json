@@ -33,6 +33,7 @@
  "Assembly": "Assembly",
  "At the top of the Home page, a few settings to start with.": "Boven aan de startpagina: een paar instellingen om mee te beginnen.",
  "Auto Save": "Automatisch opslaan",
+ "Auto Save couldn't save {name}: {error}": "Automatisch opslaan kon {name} niet opslaan: {error}",
  "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.": "Automatisch opslaan heeft {name} niet opgeslagen, omdat sommige tekens verloren zouden gaan. Sla het zelf op om te kiezen wat er gebeurt.",
  "Autocorrect": "Autocorrectie",
  "Automatic": "Automatisch",

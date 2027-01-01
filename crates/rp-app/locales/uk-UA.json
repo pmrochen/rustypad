@@ -33,6 +33,7 @@
  "Assembly": "Асемблер",
  "At the top of the Home page, a few settings to start with.": "Угорі домашньої сторінки: кілька параметрів для початку.",
  "Auto Save": "Автозбереження",
+ "Auto Save couldn't save {name}: {error}": "Автозбереженню не вдалося зберегти {name}: {error}",
  "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.": "Автозбереження не зберегло {name}, бо частину символів було б утрачено. Збережіть файл самі, щоб вибрати, що робити.",
  "Autocorrect": "Автовиправлення",
  "Automatic": "Автоматично",

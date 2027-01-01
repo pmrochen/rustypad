@@ -33,6 +33,7 @@
  "Assembly": "Ensamblador",
  "At the top of the Home page, a few settings to start with.": "En la parte superior de la página de inicio, algunos ajustes para empezar.",
  "Auto Save": "Autoguardado",
+ "Auto Save couldn't save {name}: {error}": "El guardado automático no pudo guardar {name}: {error}",
  "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.": "El guardado automático no guardó {name} porque se perderían algunos caracteres. Guárdalo tú para elegir qué hacer.",
  "Autocorrect": "Autocorrección",
  "Automatic": "Automático",

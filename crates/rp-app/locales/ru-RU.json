@@ -33,6 +33,7 @@
  "Assembly": "Ассемблер",
  "At the top of the Home page, a few settings to start with.": "Вверху домашней страницы: несколько параметров для начала.",
  "Auto Save": "Автосохранение",
+ "Auto Save couldn't save {name}: {error}": "Автосохранению не удалось сохранить {name}: {error}",
  "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.": "Автосохранение не сохранило {name}, так как часть символов была бы потеряна. Сохраните файл сами, чтобы выбрать, что делать.",
  "Autocorrect": "Автозамена",
  "Automatic": "Автоматически",

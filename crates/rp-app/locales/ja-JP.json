@@ -33,6 +33,7 @@
  "Assembly": "アセンブリ",
  "At the top of the Home page, a few settings to start with.": "ホーム ページの上部に、最初に選べるいくつかの設定を表示します。",
  "Auto Save": "自動保存",
+ "Auto Save couldn't save {name}: {error}": "自動保存で {name} を保存できませんでした: {error}",
  "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.": "一部の文字が失われるため、自動保存は {name} を保存しませんでした。自分で保存して処理を選んでください。",
  "Autocorrect": "オートコレクト",
  "Automatic": "自動",

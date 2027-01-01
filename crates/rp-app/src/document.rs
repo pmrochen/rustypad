@@ -72,6 +72,11 @@ pub struct Document {
     /// the document alone.
     save_notice_given: bool,
     pub autosave_notice_given: bool,
+    /// Auto Save's wait after the last edit.
+    pub autosave_wait: Option<Task<()>>,
+    /// The file as the system names it: one file can be opened by several names (small and capital letters on
+    /// Windows, links).
+    pub real_path: Option<PathBuf>,
     /// The file changed on disk while there are unsaved changes here: Auto Save stays away.
     pub conflict: bool,
     /// Too large for highlighting, minimap and markers.
@@ -162,6 +167,7 @@ pub struct Loaded {
     /// The encoding was asked for, not detected.
     pub forced: bool,
     pub stamp: (i64, u64),
+    pub real_path: Option<PathBuf>,
 }
 
 /// Reads a file (off the UI thread). Errors are user-readable.
@@ -181,6 +187,7 @@ pub fn read_file(path: &Path, forced: Option<TextEncoding>) -> Result<Loaded, St
         binary,
         forced: forced.is_some(),
         stamp: rp_core::session::file_stamp(path),
+        real_path: path.canonicalize().ok(),
     })
 }
 
@@ -259,6 +266,8 @@ impl Document {
             binary: false,
             save_notice_given: false,
             autosave_notice_given: false,
+            autosave_wait: None,
+            real_path: None,
             conflict: false,
             large: false,
             file_stamp: (0, 0),
@@ -327,6 +336,7 @@ impl Document {
         self.file_eol = Some(file.eol);
         self.lossy = file.lossy;
         self.mixed_eol = file.mixed_eol;
+        self.real_path = file.real_path.clone();
         self.binary = file.binary;
         self.save_notice_given = false;
         self.autosave_notice_given = false;
@@ -897,37 +907,25 @@ impl Document {
 
     /// The bytes to write, after the save-time clean-ups (trim, final newline). The second value:
     /// characters the encoding cannot hold.
-    fn bytes_for_save(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (Vec<u8>, bool) {
-        let s = crate::settings::get(cx).clone();
+    fn bytes_for_save(&mut self, typing: bool, window: &mut Window, cx: &mut Context<Self>) -> (Vec<u8>, bool) {
+        let s = crate::settings::get(cx);
+        let (trim, newline) = (s.trim_trailing_whitespace, s.insert_final_newline);
         let mut text = self.text(cx);
-        let mut changed = false;
-        if s.trim_trailing_whitespace
-            && let Some(t) = rp_core::text_ops::trim_trailing_whitespace(&text)
-        {
-            text = t;
-            changed = true;
+        let e = self.editor.read(cx);
+        let (sel, scroll) = (e.selected_range(), e.scroll_y_f64());
+        if let Some(edit) = rp_core::text_ops::tidy_for_save(&text, sel.start..sel.end, trim, newline, typing) {
+            text.replace_range(edit.range.clone(), &edit.replacement);
+            self.apply_edit(edit, window, cx);
+            self.editor.update(cx, |e, cx| e.set_scroll_y_f64(scroll, cx));
         }
-        if s.insert_final_newline && !text.is_empty() && !text.ends_with('\n') {
-            text.push('\n');
-            changed = true;
-        }
-        if changed {
-            let sel = self.editor.read(cx).selected_range();
-            self.editor.update(cx, |e, cx| {
-                e.select_all(window, cx);
-                e.replace(text.clone(), window, cx);
-                let end = sel.end.min(text.len());
-                e.set_selected_range(sel.start.min(end)..end, cx);
-            });
-        }
-        let (bytes, lossy) = encoding::encode(&text, self.encoding, self.eol);
-        (bytes, lossy)
+        encoding::encode(&text, self.encoding, self.eol)
     }
 
-    /// Writes the document to `path` (its own file when `None`). Returns an error message.
-    pub fn save_to(&mut self, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+    /// Writes the document to `path` (its own file when `None`). Returns an error message. `typing`: it is
+    /// Auto Save, in a pause between two words.
+    pub fn save_to(&mut self, path: Option<PathBuf>, typing: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let target = path.clone().or_else(|| self.path.clone()).ok_or_else(|| t!("The document has no file yet.").to_string())?;
-        let (bytes, replaced) = self.bytes_for_save(window, cx);
+        let (bytes, replaced) = self.bytes_for_save(typing, window, cx);
         if replaced {
             log::warn!("{}: some characters cannot be written in {}", target.display(), self.encoding);
         }
@@ -941,6 +939,7 @@ impl Document {
         written.map_err(|e| e.to_string())?;
         let renamed = self.path.as_ref() != Some(&target);
         self.path = Some(target.clone());
+        self.real_path = target.canonicalize().ok();
         self.untitled = 0;
         self.baseline = text;
         self.file_encoding = self.encoding;

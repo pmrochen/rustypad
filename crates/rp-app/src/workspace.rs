@@ -257,7 +257,6 @@ pub struct Workspace {
     tab_scrolled_to: Option<usize>,
     /// The title bar's width for the icon and the tabs (see `title_strip_w`), from the last frame.
     pub title_w: f32,
-    autosave_serial: u64,
     pub settings_scroll: ScrollHandle,
     pub home: crate::home::Home,
     /// Settings is open in its pop-up over the window (`settings_view::AS_POPUP`).
@@ -387,7 +386,6 @@ impl Workspace {
             tab_scroll: ScrollHandle::new(),
             tab_scrolled_to: None,
             title_w: 1000.,
-            autosave_serial: 0,
             settings_scroll: ScrollHandle::new(),
             home: Default::default(),
             settings_open: false,
@@ -701,15 +699,23 @@ impl Workspace {
         }
     }
 
+    fn tab_of(&self, real_path: &std::path::Path, cx: &App) -> Option<usize> {
+        self.tabs.iter().position(|t| t.doc().is_some_and(|d| d.read(cx).real_path.as_deref() == Some(real_path)))
+    }
+
+    fn go_to_open(&mut self, ix: usize, at: Option<(u32, u32)>, window: &mut Window, cx: &mut Context<Self>) {
+        self.activate(ix, window, cx);
+        if let (Some((l, c)), Some(d)) = (at, self.active_doc().cloned()) {
+            d.update(cx, |d, cx| d.go_to(l, c, window, cx));
+        }
+    }
+
     fn open_file(&mut self, file: OpenFile, batch: &Rc<RefCell<Batch>>, window: &mut Window, cx: &mut Context<Self>) {
         let OpenFile { path, at, enc } = file;
         let path = std::path::absolute(&path).unwrap_or(path);
         // already open in this window: go there
         if let Some(ix) = self.tabs.iter().position(|t| t.doc().is_some_and(|d| d.read(cx).path.as_deref() == Some(path.as_path()))) {
-            self.activate(ix, window, cx);
-            if let (Some((l, c)), Some(d)) = (at, self.active_doc().cloned()) {
-                d.update(cx, |d, cx| d.go_to(l, c, window, cx));
-            }
+            self.go_to_open(ix, at, window, cx);
             let mut b = batch.borrow_mut();
             b.went_to = b.ids.len();
             return;
@@ -758,6 +764,17 @@ impl Workspace {
         let OpenFile { path, at, .. } = file;
         match loaded {
             Ok(loaded) => {
+                // the same file by another name: its tab
+                if let Some(ix) = loaded.real_path.as_ref().and_then(|real| self.tab_of(real, cx)) {
+                    let ids: Vec<Option<u64>> = self.tabs.iter().map(|t| t.doc().map(|d| d.read(cx).id)).collect();
+                    let mut batch = batch.borrow_mut();
+                    if batch.shows(id, &ids, None, true) {
+                        batch.went_to = batch.order(id) + 1;
+                        drop(batch);
+                        self.go_to_open(ix, at, window, cx);
+                    }
+                    return;
+                }
                 let doc = self.make_doc(id, 0, window, cx);
                 doc.update(cx, |d, cx| {
                     d.load(path.clone(), loaded, window, cx);
@@ -974,7 +991,7 @@ impl Workspace {
 
     /// Writes a document to `path` (its own file when `None`), and shows an error when that fails.
     fn write_doc(&mut self, doc: &Entity<Document>, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Saved {
-        let result = doc.update(cx, |d, cx| d.save_to(path, window, cx));
+        let result = doc.update(cx, |d, cx| d.save_to(path, false, window, cx));
         if let Err(e) = &result {
             self.error(&crate::i18n::tf("Couldn't save: {error}", &[("error", e)]), window, cx);
         }
@@ -1067,19 +1084,18 @@ impl Workspace {
                     self.find.update(cx, |f, cx| f.refresh(false, cx));
                 }
                 if autosave::uses_timer(crate::settings::get(cx).autosave) {
-                    self.autosave_serial += 1;
-                    let serial = self.autosave_serial;
                     let delay = crate::settings::get(cx).autosave_delay_ms as u64;
-                    let doc = doc.clone();
-                    cx.spawn_in(window, async move |this, cx| {
+                    let edited = doc.downgrade();
+                    let wait = cx.spawn_in(window, async move |this, cx| {
                         cx.background_executor().timer(Duration::from_millis(delay)).await;
                         let _ = this.update_in(cx, |this, window, cx| {
-                            if this.autosave_serial == serial {
+                            if let Some(doc) = edited.upgrade() {
                                 this.maybe_autosave(&doc, Trigger::DelayElapsed, window, cx);
                             }
                         });
-                    })
-                    .detach();
+                    });
+                    // (in place of the wait after the edit before, which ends with it)
+                    doc.update(cx, |d, _| d.autosave_wait = Some(wait));
                 }
                 crate::app::session_dirty(cx);
             }
@@ -1124,8 +1140,18 @@ impl Workspace {
             }
             return;
         }
-        if let Err(e) = doc.update(cx, |d, cx| d.save_to(None, window, cx)) {
-            log::warn!("auto save: {e}");
+        let typing = trigger == Trigger::DelayElapsed;
+        match doc.update(cx, |d, cx| d.save_to(None, typing, window, cx)) {
+            Ok(()) => crate::app::session_dirty(cx),
+            Err(e) => {
+                log::warn!("auto save: {e}");
+                // (tried again after the next edit, but said once)
+                if !doc.update(cx, |d, _| std::mem::replace(&mut d.autosave_notice_given, true)) {
+                    let name = doc.read(cx).title();
+                    let words = crate::i18n::tf("Auto Save couldn't save {name}: {error}", &[("name", &name), ("error", &e)]);
+                    notice(NotificationType::Warning, words, window, cx);
+                }
+            }
         }
     }
 
