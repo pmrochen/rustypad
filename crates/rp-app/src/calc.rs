@@ -30,8 +30,6 @@ use crate::theme::{self, Palette};
 /// The pause before the result of a selection shows, so that it does not flicker while the selection
 /// is being made.
 const DELAY: Duration = Duration::from_millis(200);
-/// How many evaluated lines are remembered (`Offer::evaluated`).
-const EVALUATED_KEPT: usize = 100;
 /// The result's height, and its distance from the selected text.
 const HEIGHT: Pixels = px(28.);
 const GAP: Pixels = px(4.);
@@ -48,8 +46,6 @@ pub struct Offer {
     /// The text (`Document::edit_serial`) in which Escape hid the result of a line: as long as it is
     /// unchanged none shows, and Enter only starts a new line.
     dismissed: Option<u64>,
-    /// The lines whose result took their place: where they start, and the expression (`undone`).
-    evaluated: Vec<(usize, String)>,
 }
 
 #[derive(Clone)]
@@ -102,34 +98,6 @@ fn line_to_resolve(doc: &Document, cx: &App) -> Option<(Range<usize>, String)> {
     Some((start + line.len() - line.trim_start().len()..next, result))
 }
 
-/// Notes the line about to be replaced by its result, for `undone`.
-fn remember(doc: &mut Document, range: &Range<usize>, cx: &App) {
-    let line = (range.start, doc.editor.read(cx).text().slice(range.clone()).to_string());
-    let lines = &mut doc.offer.evaluated;
-    if !lines.contains(&line) {
-        if lines.len() == EVALUATED_KEPT {
-            lines.remove(0);
-        }
-        lines.push(line);
-    }
-}
-
-/// Called when the text changed. Undo selects what it brings back, and Enter, which has just been
-/// used to evaluate the line, would then delete it: such a line gets the cursor at its end instead,
-/// so that its result shows and Enter evaluates it again.
-pub fn undone(doc: &mut Document, cx: &mut Context<Document>) {
-    let e = doc.editor.read(cx);
-    let sel = e.selected_range();
-    // (typing leaves nothing selected)
-    if sel.is_empty() || sel.len() > calc::MAX_BYTES || e.selections().len() != 1 {
-        return;
-    }
-    let selected = e.selected_text().to_string();
-    if doc.offer.evaluated.iter().any(|(start, line)| *start == sel.start && *line == selected) {
-        doc.editor.update(cx, |e, cx| e.set_selected_range(sel.end..sel.end, cx));
-    }
-}
-
 /// Called whenever the editor changed: works out the result of a new selection, to be shown after a
 /// pause, or that of the cursor's line, which shows at once.
 pub fn look(doc: &mut Document, cx: &mut Context<Document>) {
@@ -143,8 +111,7 @@ pub fn look(doc: &mut Document, cx: &mut Context<Document>) {
 pub fn look_again(doc: &mut Document, cx: &mut Context<Document>) {
     let of = (doc.editor.read(cx).selected_range(), doc.edit_serial());
     let shown = doc.offer.shown.is_some();
-    doc.offer =
-        Offer { of: Some(of), dismissed: doc.offer.dismissed, evaluated: std::mem::take(&mut doc.offer.evaluated), ..Default::default() };
+    doc.offer = Offer { of: Some(of), dismissed: doc.offer.dismissed, ..Default::default() };
     if let Some((range, result)) = line_to_resolve(doc, cx) {
         doc.offer.shown = Some(Shown { range, result: result.into(), line: true });
     }
@@ -178,10 +145,7 @@ fn offered(doc: &Document, window: &Window, cx: &App) -> Option<Shown> {
 /// that Enter starts after it).
 fn accept(doc: &WeakEntity<Document>, window: &mut Window, cx: &mut App) {
     let _ = doc.update(cx, |doc, cx| {
-        let Some(Shown { range, result, line }) = offered(doc, window, cx) else { return };
-        if line {
-            remember(doc, &range, cx);
-        }
+        let Some(Shown { range, result, .. }) = offered(doc, window, cx) else { return };
         let end = range.start + result.len();
         doc.offer.shown = None;
         doc.apply_edit(Edit { range, replacement: result.into(), selection: end..end }, window, cx);
@@ -223,7 +187,6 @@ pub fn on_enter(doc: &WeakEntity<Document>, key: &Enter, window: &mut Window, cx
         let replacement = format!("{result}\n{indent}");
         let end = range.start + replacement.len();
         cx.stop_propagation();
-        remember(doc, &range, cx);
         doc.apply_edit(Edit { range, replacement, selection: end..end }, window, cx);
         doc.keep_cursor_in_view(window, cx);
     });
@@ -235,14 +198,9 @@ pub fn evaluate(doc: &Entity<Document>, window: &mut Window, cx: &mut App) {
         let d = doc.read(cx);
         (d.text(cx), d.editor.read(cx).selected_range())
     };
-    let line = sel.is_empty();
     match calc::evaluate_edit(&text, sel, rules(cx)) {
         Ok((edit, left_out)) => {
             doc.update(cx, |d, cx| {
-                // (what was selected is selected again by Undo)
-                if line {
-                    remember(d, &edit.range, cx);
-                }
                 d.apply_edit(edit, window, cx);
             });
             if left_out {

@@ -370,6 +370,7 @@ impl Element for InlineObject {
         }
         if selected {
             let color = view.as_ref().unwrap().read(cx).text_view_style.selection();
+            let color = crate::selection_color(color, window);
             window.paint_quad(gpui::fill(bounds, color));
         }
         if let Some(link) = self.link.clone() {

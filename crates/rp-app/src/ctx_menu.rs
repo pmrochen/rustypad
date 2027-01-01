@@ -1740,8 +1740,8 @@ fn open_editor_menu_at(
     ];
     let look = QuickLook::from_settings(MenuMetrics::get(cx), cx);
     if !look.named {
-        quick.push(quick_button(L::Undo2, t!("Undo"), Box::new(ed::Undo), true));
-        quick.push(quick_button(L::Redo2, t!("Redo"), Box::new(ed::Redo), true));
+        quick.push(quick_button(L::Undo2, t!("Undo"), Box::new(ed::Undo), st.undo));
+        quick.push(quick_button(L::Redo2, t!("Redo"), Box::new(ed::Redo), st.redo));
     }
     let action = |label: &str, icon: Option<L>, command: &str, a: Box<dyn Action>, enabled: bool| Item::Action {
         label: label.to_string().into(),
@@ -1781,13 +1781,12 @@ fn open_editor_menu_at(
         items.push(action(t!("Ignore"), Some(L::EyeOff), "", Box::new(IgnoreWord(word)), true));
         items.push(Item::Separator);
     }
-    // (never grayed out: gpui-base keeps its undo history private)
     // side by side on one row, or one above the other when either name would be cut short
     // (with icon-only buttons they are among the buttons)
     if look.named {
         let (undo, redo) = (
-            action(t!("Undo"), Some(L::Undo2), "Undo", Box::new(ed::Undo), true),
-            action(t!("Redo"), Some(L::Redo2), "Redo", Box::new(ed::Redo), true),
+            action(t!("Undo"), Some(L::Undo2), "Undo", Box::new(ed::Undo), st.undo),
+            action(t!("Redo"), Some(L::Redo2), "Redo", Box::new(ed::Redo), st.redo),
         );
         // (in the width the menu will have: wider buttons on top leave more room for the pair)
         let menu_w = first_level_w(&quick, &[], look, window);

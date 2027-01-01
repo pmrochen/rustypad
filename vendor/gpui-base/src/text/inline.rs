@@ -1736,6 +1736,7 @@ impl Element for Inline {
                 .text_view_state()
                 .map(|state| state.read(cx).text_view_style.selection())
                 .unwrap_or_else(|| crate::Theme::global(cx).tokens.colors.selection);
+            let color = crate::selection_color(color, window);
             selection_paint::visit(
                 &text_layout,
                 window.text_style().text_align,

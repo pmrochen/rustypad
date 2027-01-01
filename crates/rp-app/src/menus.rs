@@ -33,6 +33,7 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
     let editor = ws.active_doc().map(|d| d.read(cx).editor.clone());
     let has_selection = editor.as_ref().is_some_and(|e| !e.read(cx).selected_range().is_empty());
     let on_doc = editor.is_some();
+    let (can_undo, can_redo) = editor.as_ref().map(|e| e.read(cx)).map_or((false, false), |e| (e.can_undo(), e.can_redo()));
     let open = ws.menu_open;
     let anchors = ws.menu_anchors.clone();
     let menu = |ix: usize, id: &'static str, label: &'static str, cx: &mut Context<Workspace>| {
@@ -96,8 +97,8 @@ pub fn menu_bar(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> Any
         ("cut", L::Scissors, "Cut", a(ed::Cut), has_selection),
         ("copy", L::Copy, "Copy", a(ed::Copy), has_selection),
         ("paste", L::ClipboardPaste, "Paste", a(ed::Paste), on_doc),
-        ("undo", L::Undo2, "Undo", a(ed::Undo), on_doc),
-        ("redo", L::Redo2, "Redo", a(ed::Redo), on_doc),
+        ("undo", L::Undo2, "Undo", a(ed::Undo), can_undo),
+        ("redo", L::Redo2, "Redo", a(ed::Redo), can_redo),
     ];
     let tools: Vec<AnyElement> = buttons
         .into_iter()
@@ -416,7 +417,11 @@ pub struct DocState {
     /// The document can have a preview, and whether it is shown.
     pub preview: bool,
     pub preview_shown: bool,
-    pub folds: bool,
+    /// Something can be folded that is not, and something is folded.
+    pub fold: bool,
+    pub unfold: bool,
+    pub undo: bool,
+    pub redo: bool,
     pub paste: bool,
     pub zoom: u16,
 }
@@ -474,7 +479,10 @@ impl DocState {
         st.json = d.language == "json" || rope.chars().find(|c| !c.is_whitespace()).is_some_and(|c| c == '{' || c == '[');
         st.preview = d.preview_kind().is_some();
         st.preview_shown = d.shown_preview().is_some();
-        st.folds = s.folding && !e.fold_candidates().is_empty();
+        let folded = e.display_map().folded_ranges();
+        st.fold = s.folding && e.fold_candidates().len() > folded.len();
+        st.unfold = !folded.is_empty();
+        (st.undo, st.redo) = (e.can_undo(), e.can_redo());
         st
     }
 }
@@ -565,9 +573,8 @@ fn edit_items(b: &Build, st: &DocState) -> Vec<Item> {
     let search = crate::i18n::tf("Search with {engine}", &[("engine", crate::settings::get(b.cx).web_search.name())]);
     let doc = st.doc;
     vec![
-        // (gpui-component does not tell whether there is something to undo or redo)
-        b.cmd_if(t!("Undo"), L::Undo2, a(ed::Undo), doc),
-        b.cmd_if(t!("Redo"), L::Redo2, a(ed::Redo), doc),
+        b.cmd_if(t!("Undo"), L::Undo2, a(ed::Undo), st.undo),
+        b.cmd_if(t!("Redo"), L::Redo2, a(ed::Redo), st.redo),
         Item::Separator,
         b.cmd_if(t!("Cut"), L::Scissors, a(ed::Cut), st.selection),
         b.cmd_if(t!("Copy"), L::Copy, a(ed::Copy), st.selection),
@@ -651,9 +658,8 @@ fn view_items(b: &Build, ws: &WeakEntity<Workspace>, st: &DocState) -> Vec<Item>
         b.toggle_if(t!("Preview"), L::Eye, st.preview_shown, a(TogglePreview), st.preview),
         b.toggle(t!("Show whitespace"), L::Pilcrow, s.show_whitespace, a(ToggleWhitespace)),
         Item::Separator,
-        // (gpui-component does not tell what is folded, only what can be)
-        b.cmd_if(t!("Fold all"), L::FoldVertical, a(FoldAll), st.folds),
-        b.cmd_if(t!("Unfold all"), L::UnfoldVertical, a(UnfoldAll), st.folds),
+        b.cmd_if(t!("Fold all"), L::FoldVertical, a(FoldAll), st.fold),
+        b.cmd_if(t!("Unfold all"), L::UnfoldVertical, a(UnfoldAll), st.unfold),
         Item::Separator,
         list_sub_if(t!("Language"), L::FileCode, choice_items(language_choices(ws, cx)), st.doc),
         sub_if(t!("Encoding"), L::Binary, choice_items(encoding_choices(ws, false, cx)), st.doc),

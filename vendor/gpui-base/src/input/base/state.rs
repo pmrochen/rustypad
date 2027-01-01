@@ -1294,6 +1294,16 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.undo_manager.begin_group(selections);
     }
 
+    /// rustypad: whether Undo would change the text.
+    pub fn can_undo(&self) -> bool {
+        self.is_editable() && self.undo_manager.can_undo()
+    }
+
+    /// rustypad: whether Redo would change the text.
+    pub fn can_redo(&self) -> bool {
+        self.is_editable() && self.undo_manager.can_redo()
+    }
+
     /// End the group started by the matching [`begin_undo_group`](Self::begin_undo_group).
     pub fn end_undo_group(&mut self) {
         let selections = self.selections.iter().copied().collect();
