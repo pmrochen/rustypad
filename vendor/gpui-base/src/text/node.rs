@@ -421,6 +421,7 @@ impl Element for CustomBlockElement {
         self.content.paint(window, cx);
         if selection == Some(BlockSelection::Full) {
             let color = view.as_ref().unwrap().read(cx).text_view_style.selection();
+            let color = crate::selection_color(color, window);
             window.paint_quad(gpui::fill(bounds, color));
         }
     }

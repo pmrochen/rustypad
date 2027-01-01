@@ -5605,6 +5605,12 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> Element for TextElement<M, R
                 if let Some(path) = prepaint.hover_highlight_path.take() {
                     window.paint_path(path, secondary_selection);
                 }
+            } else {
+                // rustypad: paler, instead of not at all
+                let color = crate::selection_color(editor_style.selection, window);
+                for path in prepaint.selection_paths.drain(..) {
+                    window.paint_path(path, color);
+                }
             }
 
             // Paint document colors

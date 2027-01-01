@@ -439,6 +439,21 @@ impl UndoManager {
         !self.undo_transactions.is_empty()
     }
 
+    /// rustypad: whether [`Self::undo`] has a step. It commits an open transaction first, so what that has
+    /// collected counts.
+    pub(super) fn can_undo(&self) -> bool {
+        !self.undo_transactions.is_empty()
+            || self
+                .pending
+                .as_ref()
+                .is_some_and(|pending| !pending.changes.is_empty())
+    }
+
+    /// rustypad: whether [`Self::redo`] has a step.
+    pub(super) fn can_redo(&self) -> bool {
+        !self.redo_transactions.is_empty()
+    }
+
     #[cfg(test)]
     pub(super) fn undo_count(&self) -> usize {
         self.undo_transactions.len()
@@ -550,6 +565,23 @@ mod tests {
         // The run is kept as one insertion, so undo replays a single change.
         assert_eq!(manager.undo().unwrap().changes, [typing_change(0, "ab")]);
         assert!(manager.undo().is_none());
+    }
+
+    /// rustypad: what the host asks before it offers Undo and Redo.
+    #[test]
+    fn steps_to_undo_and_redo_are_known() {
+        let mut undo_manager = UndoManager::new();
+        assert!(!undo_manager.can_undo() && !undo_manager.can_redo());
+
+        undo_manager.begin_transaction();
+        undo_manager.record_transaction(typing_change(0, "a"), EditIntent::Typing);
+        assert!(undo_manager.can_undo());
+        undo_manager.commit_transaction();
+
+        undo_manager.undo();
+        assert!(!undo_manager.can_undo() && undo_manager.can_redo());
+        undo_manager.redo();
+        assert!(undo_manager.can_undo() && !undo_manager.can_redo());
     }
 
     #[test]
