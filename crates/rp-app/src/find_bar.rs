@@ -2,6 +2,9 @@
 //! options of VS Code's: match case (Alt+C), whole word (Alt+W) and regular expression (Alt+R).
 //! Every match is highlighted while the bar is open; Enter and F3 go to the next one, Shift+Enter
 //! and Shift+F3 to the previous one, Escape closes the bar. The options are remembered.
+//!
+//! A text over `AT_ONCE` is searched in the background. What is pressed meanwhile (`Then`) is done when the
+//! matches are there.
 
 use std::ops::Range;
 
@@ -10,7 +13,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use rp_core::find::{FindOptions, Query};
+use rp_core::find::{FindOptions, Query, index_of};
 
 use crate::controls::{Act as _, Look as _, square};
 use crate::document::Document;
@@ -27,7 +30,26 @@ pub struct FindBar {
     matches: Vec<Range<usize>>,
     current: Option<usize>,
     error: Option<String>,
+    /// The search in the background (or replacing all), with what to do after it.
+    job: Option<Task<()>>,
+    then: Then,
     _subs: Vec<Subscription>,
+}
+
+/// A text up to this size is searched at once: it takes a few milliseconds.
+const AT_ONCE: usize = 256 * 1024;
+/// As many matches are highlighted, those around the current one.
+const MARKED: usize = 10_000;
+
+#[derive(Clone, Copy, PartialEq, Default)]
+enum Then {
+    #[default]
+    Nothing,
+    /// Select the first match from the cursor on, as typing in the box does.
+    Seek,
+    /// Go to the next (or previous) match.
+    Step(bool),
+    Replace,
 }
 
 fn options(cx: &App) -> FindOptions {
@@ -41,12 +63,7 @@ impl FindBar {
         let replacement = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Replace with")));
         let subs = vec![
             cx.subscribe_in(&query, window, |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {
-                InputEvent::Change => {
-                    this.refresh(true, cx);
-                    if let Some(doc) = this.doc() {
-                        doc.update(cx, |d, cx| d.keep_cursor_in_view(window, cx));
-                    }
-                }
+                InputEvent::Change => this.refresh(true, window, cx),
                 InputEvent::PressEnter { shift, .. } => this.step(!shift, window, cx),
                 _ => {}
             }),
@@ -56,7 +73,19 @@ impl FindBar {
                 }
             }),
         ];
-        Self { open: false, replace: false, query, replacement, doc: None, matches: Vec::new(), current: None, error: None, _subs: subs }
+        Self {
+            open: false,
+            replace: false,
+            query,
+            replacement,
+            doc: None,
+            matches: Vec::new(),
+            current: None,
+            error: None,
+            job: None,
+            then: Then::Nothing,
+            _subs: subs,
+        }
     }
 
     fn doc(&self) -> Option<Entity<Document>> {
@@ -65,7 +94,7 @@ impl FindBar {
 
     /// Opens the bar for `doc` (with the replace row for Ctrl+H) and puts the selection in the box.
     pub fn show(&mut self, doc: &Entity<Document>, replace: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.retarget(Some(doc), cx);
+        self.retarget(Some(doc), window, cx);
         let was_open = self.open;
         self.open = true;
         self.replace = replace || (was_open && self.replace);
@@ -73,7 +102,7 @@ impl FindBar {
         // selected it: copying it back would turn a regular expression into its own match)
         let sel = doc.read(cx).editor.read(cx).selected_range();
         let selected = doc.read(cx).editor.read(cx).selected_text().to_string();
-        let is_match = was_open && self.matches.contains(&sel);
+        let is_match = was_open && index_of(&self.matches, &(sel.start..sel.end)).is_some();
         if !is_match && !selected.is_empty() && !selected.contains('\n') && selected.len() < 200 {
             let text = if options(cx).regex { regex_escape(&selected) } else { selected };
             self.query.update(cx, |q, cx| q.set_value(text, window, cx));
@@ -84,12 +113,12 @@ impl FindBar {
             q.select_all(window, cx);
             q.focus(window, cx);
         });
-        self.refresh(false, cx);
+        self.refresh(false, window, cx);
         cx.notify();
     }
 
     /// The active tab changed (or closed): the highlights follow it.
-    pub fn retarget(&mut self, doc: Option<&Entity<Document>>, cx: &mut Context<Self>) {
+    pub fn retarget(&mut self, doc: Option<&Entity<Document>>, window: &mut Window, cx: &mut Context<Self>) {
         let same = match (&self.doc(), doc) {
             (Some(a), Some(b)) => a == b,
             (None, None) => true,
@@ -102,11 +131,17 @@ impl FindBar {
             old.update(cx, |d, cx| d.set_find_marks(&[], None, cx));
         }
         self.doc = doc.map(|d| d.downgrade());
-        self.matches.clear();
-        self.current = None;
+        self.forget();
         if self.open {
-            self.refresh(false, cx);
+            self.refresh(false, window, cx);
         }
+    }
+
+    fn forget(&mut self) {
+        self.matches = Vec::new();
+        self.current = None;
+        self.job = None;
+        self.then = Then::Nothing;
     }
 
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -117,8 +152,7 @@ impl FindBar {
                 d.editor.update(cx, |e, cx| e.focus(window, cx));
             });
         }
-        self.matches.clear();
-        self.current = None;
+        self.forget();
         cx.notify();
     }
 
@@ -128,95 +162,154 @@ impl FindBar {
 
     /// Finds every match again (the query, the options or the text changed). `seek`: also select
     /// the first match from the cursor on, as typing in the box does.
-    pub fn refresh(&mut self, seek: bool, cx: &mut Context<Self>) {
+    pub fn refresh(&mut self, seek: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !self.open {
             return;
         }
+        if seek {
+            self.then = Then::Seek;
+        }
         let Some(doc) = self.doc() else { return };
-        let text = doc.read(cx).text(cx);
-        let (matches, error) = match self.compiled(cx) {
-            Ok(Some(q)) => (q.find_all(&text), None),
-            Ok(None) => (Vec::new(), None),
-            Err(e) => (Vec::new(), Some(e)),
+        let query = match self.compiled(cx) {
+            Ok(query) => query,
+            Err(e) => {
+                self.job = None;
+                self.found(Vec::new(), Some(e), window, cx);
+                return;
+            }
         };
+        let text = doc.read(cx).editor.read(cx).text().clone();
+        let find = move || query.map(|q| q.find_all(&text.to_string())).unwrap_or_default();
+        if doc.read(cx).editor.read(cx).text().len() <= AT_ONCE {
+            self.job = None;
+            self.found(find(), None, window, cx);
+            return;
+        }
+        // (one that still runs is for a text or a query that is gone)
+        self.job = Some(cx.spawn_in(window, async move |this, cx| {
+            let matches = cx.background_spawn(async move { find() }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.job = None;
+                this.found(matches, None, window, cx);
+            });
+        }));
+        cx.notify();
+    }
+
+    /// The matches are there: shows them, and does what was waiting for them.
+    fn found(&mut self, matches: Vec<Range<usize>>, error: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.doc() else { return };
         self.matches = matches;
         self.error = error;
         let sel = doc.read(cx).editor.read(cx).selected_range();
-        self.current = if seek {
-            let from = sel.start;
-            let ix = self.matches.iter().position(|m| m.start >= from).or(if self.matches.is_empty() { None } else { Some(0) });
-            if let Some(ix) = ix {
-                let r = self.matches[ix].clone();
-                doc.update(cx, |d, cx| d.editor.update(cx, |e, cx| e.set_selected_range(r, cx)));
+        self.current = index_of(&self.matches, &(sel.start..sel.end));
+        match std::mem::take(&mut self.then) {
+            Then::Nothing => self.mark(cx),
+            Then::Seek if self.matches.is_empty() => self.mark(cx),
+            Then::Seek => {
+                let next = self.matches.partition_point(|m| m.start < sel.start);
+                self.go_to(if next < self.matches.len() { next } else { 0 }, window, cx);
             }
-            ix
-        } else {
-            self.matches.iter().position(|m| *m == sel)
-        };
-        let (matches, current) = (self.matches.clone(), self.current);
-        doc.update(cx, |d, cx| d.set_find_marks(&matches, current, cx));
+            Then::Step(forward) => self.step(forward, window, cx),
+            Then::Replace => self.replace_one(window, cx),
+        }
+    }
+
+    fn mark(&mut self, cx: &mut Context<Self>) {
+        let Some(doc) = self.doc() else { return };
+        let cursor = doc.read(cx).editor.read(cx).cursor();
+        let middle = self.current.unwrap_or_else(|| self.matches.partition_point(|m| m.start < cursor));
+        let from = middle.saturating_sub(MARKED / 2).min(self.matches.len().saturating_sub(MARKED));
+        let shown = &self.matches[from..self.matches.len().min(from + MARKED)];
+        let current = self.current.map(|c| c - from);
+        doc.update(cx, |d, cx| d.set_find_marks(shown, current, cx));
         cx.notify();
+    }
+
+    fn go_to(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.doc() else { return };
+        self.current = Some(ix);
+        let r = self.matches[ix].clone();
+        doc.update(cx, |d, cx| {
+            d.editor.update(cx, |e, cx| e.set_selected_range(r, cx));
+            d.keep_cursor_in_view(window, cx);
+        });
+        self.mark(cx);
     }
 
     /// Next (`forward`) or previous match, wrapping around.
     pub fn step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = self.doc() else { return };
-        if self.matches.is_empty() {
-            self.refresh(false, cx);
+        if self.job.is_some() {
+            self.then = Then::Step(forward);
+            return;
         }
         let sel = doc.read(cx).editor.read(cx).selected_range();
-        let Some(ix) = rp_core::find::next_index(&self.matches, &sel, forward) else { return };
-        self.current = Some(ix);
-        let r = self.matches[ix].clone();
-        let (matches, current) = (self.matches.clone(), self.current);
-        doc.update(cx, |d, cx| {
-            d.editor.update(cx, |e, cx| e.set_selected_range(r, cx));
-            d.keep_cursor_in_view(window, cx);
-            d.set_find_marks(&matches, current, cx);
-        });
-        cx.notify();
+        match rp_core::find::next_index(&self.matches, &(sel.start..sel.end), forward) {
+            Some(ix) => self.go_to(ix, window, cx),
+            None => self.mark(cx),
+        }
     }
 
     /// Replaces the selected match (when the selection is one) and goes to the next.
     pub fn replace_one(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = self.doc() else { return };
+        if self.job.is_some() {
+            self.then = Then::Replace;
+            return;
+        }
         let Ok(Some(q)) = self.compiled(cx) else { return };
         let sel = doc.read(cx).editor.read(cx).selected_range();
-        if self.matches.contains(&sel) {
-            let text = doc.read(cx).text(cx);
-            let with = q.replacement(&text, sel.clone(), &self.replacement.read(cx).value());
-            let end = sel.start + with.len();
-            doc.update(cx, |d, cx| {
-                d.apply_edit(rp_core::text_ops::Edit { range: sel, replacement: with, selection: end..end }, window, cx)
-            });
-            self.refresh(false, cx);
+        let sel = sel.start..sel.end;
+        if index_of(&self.matches, &sel).is_none() {
+            self.step(true, window, cx);
+            return;
         }
-        self.step(true, window, cx);
+        let text = doc.read(cx).text(cx);
+        let with = q.replacement(&text, sel.clone(), &self.replacement.read(cx).value());
+        let end = sel.start + with.len();
+        doc.update(cx, |d, cx| d.apply_edit(rp_core::text_ops::Edit { range: sel, replacement: with, selection: end..end }, window, cx));
+        self.then = Then::Step(true);
+        self.refresh(false, window, cx);
     }
 
     /// Replaces every match as one undo step.
     pub fn replace_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = self.doc() else { return };
         let Ok(Some(q)) = self.compiled(cx) else { return };
-        let text = doc.read(cx).text(cx);
-        let (out, n) = q.replace_all(&text, &self.replacement.read(cx).value());
-        if n > 0 {
-            let caret = doc.read(cx).editor.read(cx).cursor().min(out.len());
-            let caret = (0..=caret).rev().find(|i| out.is_char_boundary(*i)).unwrap_or(0);
-            doc.update(cx, |d, cx| {
-                d.apply_edit(rp_core::text_ops::Edit { range: 0..text.len(), replacement: out, selection: caret..caret }, window, cx)
-            });
+        let (text, cursor) = (doc.read(cx).editor.read(cx).text().clone(), doc.read(cx).editor.read(cx).cursor());
+        let with = self.replacement.read(cx).value();
+        let serial = doc.read(cx).edit_serial();
+        let (large, doc) = (text.len() > AT_ONCE, doc.downgrade());
+        let replace = move || q.replace_all(&text.to_string(), &with, cursor);
+        let done = move |this: &mut Self, edit, window: &mut Window, cx: &mut Context<Self>| {
+            this.job = None;
+            // (the text was edited meanwhile: what was worked out is for another one)
+            if let (Some(edit), Some(doc)) = (edit, doc.upgrade().filter(|d| d.read(cx).edit_serial() == serial)) {
+                doc.update(cx, |d, cx| {
+                    d.apply_edit(edit, window, cx);
+                    d.keep_cursor_in_view(window, cx);
+                });
+            }
+            this.refresh(false, window, cx);
+        };
+        if !large {
+            return done(self, replace(), window, cx);
         }
-        self.refresh(false, cx);
+        self.job = Some(cx.spawn_in(window, async move |this, cx| {
+            let edit = cx.background_spawn(async move { replace() }).await;
+            let _ = this.update_in(cx, |this, window, cx| done(this, edit, window, cx));
+        }));
+        cx.notify();
     }
 
-    fn toggle_option(&mut self, which: Opt, cx: &mut Context<Self>) {
+    fn toggle_option(&mut self, which: Opt, window: &mut Window, cx: &mut Context<Self>) {
         crate::settings::update_quiet(cx, |s| match which {
             Opt::Case => s.find_match_case = !s.find_match_case,
             Opt::Word => s.find_whole_word = !s.find_whole_word,
             Opt::Regex => s.find_regex = !s.find_regex,
         });
-        self.refresh(true, cx);
+        self.refresh(true, window, cx);
     }
 
     fn count_label(&self) -> String {
@@ -224,7 +317,8 @@ impl FindBar {
             return e.clone();
         }
         if self.matches.is_empty() {
-            return t!("No results").to_string();
+            // (while a large text is searched, nothing is known yet)
+            return if self.job.is_some() { t!("Searching…").to_string() } else { t!("No results").to_string() };
         }
         let total = if self.matches.len() >= rp_core::find::MAX_MATCHES {
             format!("{}+", self.matches.len())
@@ -314,9 +408,9 @@ impl Render for FindBar {
         };
         let opt = |which: Opt| {
             let me = me.clone();
-            move |_: &mut Window, cx: &mut App| {
+            move |window: &mut Window, cx: &mut App| {
                 if let Some(me) = me.upgrade() {
-                    me.update(cx, |b, cx| b.toggle_option(which, cx));
+                    me.update(cx, |b, cx| b.toggle_option(which, window, cx));
                 }
             }
         };
@@ -341,9 +435,9 @@ impl Render for FindBar {
                 let alt_only = k.modifiers.alt && !k.modifiers.control && !k.modifiers.shift;
                 match k.key.as_str() {
                     "escape" if !k.modifiers.modified() => this.close(window, cx),
-                    "c" if alt_only => this.toggle_option(Opt::Case, cx),
-                    "w" if alt_only => this.toggle_option(Opt::Word, cx),
-                    "r" if alt_only => this.toggle_option(Opt::Regex, cx),
+                    "c" if alt_only => this.toggle_option(Opt::Case, window, cx),
+                    "w" if alt_only => this.toggle_option(Opt::Word, window, cx),
+                    "r" if alt_only => this.toggle_option(Opt::Regex, window, cx),
                     "enter" if k.modifiers.control && k.modifiers.alt => this.replace_all(window, cx),
                     _ => return,
                 }

@@ -1,10 +1,13 @@
 //! Find and replace: plain text or a regular expression, with match case and whole word, as in
 //! Notepad and VS Code. The find bar shows every match, steps through them and replaces one or
-//! all; a regular-expression replacement may use `$1`, `${name}` and `$$`.
+//! all; a regular-expression replacement may use `$1`, `${name}` and `$$`, and `\n`, `\t` and `\\`.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use regex::{Regex, RegexBuilder};
+
+use crate::text_ops::Edit;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct FindOptions {
@@ -13,8 +16,8 @@ pub struct FindOptions {
     pub regex: bool,
 }
 
-/// More matches than this are not collected (the bar then says "10000+").
-pub const MAX_MATCHES: usize = 10_000;
+/// More matches than this are not collected to be shown (the bar then says "1000000+"). Replacing has no limit.
+pub const MAX_MATCHES: usize = 1_000_000;
 
 /// A compiled query.
 #[derive(Debug, Clone)]
@@ -46,13 +49,12 @@ impl Query {
 
     /// Every match in `text`, in order (empty matches and non-word-bounded ones left out).
     pub fn find_all(&self, text: &str) -> Vec<Range<usize>> {
-        self.re
-            .find_iter(text)
-            .filter(|m| !m.range().is_empty())
-            .filter(|m| !self.opts.whole_word || is_whole_word(text, m.range()))
-            .take(MAX_MATCHES)
-            .map(|m| m.range())
-            .collect()
+        self.matches(text).take(MAX_MATCHES).collect()
+    }
+
+    fn matches<'t>(&self, text: &'t str) -> impl Iterator<Item = Range<usize>> + use<'t, '_> {
+        let found = self.re.find_iter(text).map(|m| m.range());
+        found.filter(|r| !r.is_empty()).filter(move |r| !self.opts.whole_word || is_whole_word(text, r.clone()))
     }
 
     /// What replaces the match at `range` (with `$1` and the like expanded for a regex).
@@ -60,6 +62,7 @@ impl Query {
         if !self.opts.regex {
             return with.to_string();
         }
+        let with = &*unescape(with);
         match self.re.captures_at(text, range.start).filter(|c| c.get(0).is_some_and(|m| m.range() == range)) {
             Some(caps) => {
                 let mut out = String::new();
@@ -70,19 +73,49 @@ impl Query {
         }
     }
 
-    /// The text with every match replaced, and how many were.
-    pub fn replace_all(&self, text: &str, with: &str) -> (String, usize) {
-        let matches = self.find_all(text);
-        let mut out = String::with_capacity(text.len());
-        let mut last = 0;
-        for r in &matches {
-            out.push_str(&text[last..r.start]);
-            out.push_str(&self.replacement(text, r.clone(), with));
-            last = r.end;
+    /// Replaces every match, in one edit that reaches from the first to the last, with the cursor kept at its
+    /// letter.
+    pub fn replace_all(&self, text: &str, with: &str, cursor: usize) -> Option<Edit> {
+        let mut replacement = String::new();
+        let mut range: Option<Range<usize>> = None;
+        let mut moved = cursor;
+        for r in self.matches(text) {
+            let whole = range.get_or_insert(r.start..r.start);
+            replacement.push_str(&text[whole.end..r.start]);
+            replacement.push_str(&self.replacement(text, r.clone(), with));
+            whole.end = r.end;
+            if r.end <= cursor {
+                moved = whole.start + replacement.len() + (cursor - r.end);
+            } else if r.start < cursor {
+                moved = whole.start + replacement.len();
+            }
         }
-        out.push_str(&text[last..]);
-        (out, matches.len())
+        range.map(|range| Edit { range, replacement, selection: moved..moved })
     }
+}
+
+/// A line break and a tab written as `\n` and `\t` in what replaces a regular expression's match, as in the
+/// expression itself.
+fn unescape(with: &str) -> Cow<'_, str> {
+    if !with.contains('\\') {
+        return with.into();
+    }
+    let mut out = String::with_capacity(with.len());
+    let mut chars = with.chars();
+    while let Some(c) = chars.next() {
+        match (c, chars.clone().next()) {
+            ('\\', Some(next @ ('n' | 't' | '\\'))) => {
+                chars.next();
+                out.push(match next {
+                    'n' => '\n',
+                    't' => '\t',
+                    c => c,
+                });
+            }
+            _ => out.push(c),
+        }
+    }
+    out.into()
 }
 
 fn is_word_char(c: char) -> bool {
@@ -100,6 +133,11 @@ fn is_whole_word(text: &str, r: Range<usize>) -> bool {
     ok_start && ok_end
 }
 
+/// Which of the matches `range` is.
+pub fn index_of(matches: &[Range<usize>], range: &Range<usize>) -> Option<usize> {
+    matches.binary_search_by_key(&range.start, |m| m.start).ok().filter(|i| matches[*i] == *range)
+}
+
 /// The match to go to from the selection: the first one after it (`forward`) or the last one
 /// before it, wrapping around the ends of the document.
 pub fn next_index(matches: &[Range<usize>], selection: &Range<usize>, forward: bool) -> Option<usize> {
@@ -108,10 +146,11 @@ pub fn next_index(matches: &[Range<usize>], selection: &Range<usize>, forward: b
     }
     if forward {
         // a selection that is itself a match moves past it
-        let from = if matches.iter().any(|m| m == selection) { selection.end } else { selection.start };
-        Some(matches.iter().position(|m| m.start >= from && m != selection).unwrap_or(0))
+        let from = if index_of(matches, selection).is_some() { selection.end } else { selection.start };
+        let next = matches.partition_point(|m| m.start < from);
+        Some(if next < matches.len() { next } else { 0 })
     } else {
-        Some(matches.iter().rposition(|m| m.end <= selection.start && m != selection).unwrap_or(matches.len() - 1))
+        Some(matches.partition_point(|m| m.end <= selection.start).checked_sub(1).unwrap_or(matches.len() - 1))
     }
 }
 
@@ -156,12 +195,31 @@ mod tests {
     fn replacing_expands_groups() {
         let o = FindOptions { regex: true, ..PLAIN };
         let q = Query::new(r"(\w+)@(\w+)", o).unwrap().unwrap();
-        assert_eq!(q.replace_all("a@b, c@d", "$2 at $1"), ("b at a, d at c".to_string(), 2));
+        let all = |q: &Query, text: &str, with: &str| {
+            let e = q.replace_all(text, with, 0).unwrap();
+            format!("{}{}{}", &text[..e.range.start], e.replacement, &text[e.range.end..])
+        };
+        assert_eq!(all(&q, "(a@b, c@d)", "$2 at $1"), "(b at a, d at c)");
+        assert_eq!(all(&q, "a@b", r"$1\n\t\\n\d$2"), "a\n\t\\n\\db");
         let plain = Query::new("$1", PLAIN).unwrap().unwrap();
-        assert_eq!(plain.replace_all("x$1y", "$$"), ("x$$y".to_string(), 1), "plain replacements are literal");
+        assert_eq!(all(&plain, "x$1y", r"$$\n"), r"x$$\ny", "plain replacements are literal");
+        assert_eq!(plain.replace_all("xy", "a", 0), None);
         let text = "k=v";
         let named = Query::new(r"(?P<k>\w)=(?P<v>\w)", o).unwrap().unwrap();
         assert_eq!(named.replacement(text, 0..3, "${v}=${k}"), "v=k");
+    }
+
+    #[test]
+    fn replacing_has_no_limit_and_keeps_the_cursor() {
+        let q = Query::new("ab", PLAIN).unwrap().unwrap();
+        let text = "ab ".repeat(20_000);
+        let e = q.replace_all(&text, "xyz", text.len()).unwrap();
+        assert_eq!((e.range, e.selection), (0..text.len() - 1, 80_000..80_000));
+        assert_eq!(e.replacement.matches("xyz").count(), 20_000);
+        // before, at the start of, inside, at the end of and after the second match of "-ab-ab-"
+        for (cursor, moved) in [(0, 0), (4, 5), (5, 8), (6, 8), (7, 9)] {
+            assert_eq!(q.replace_all("-ab-ab-", "xyz", cursor).unwrap().selection, moved..moved, "{cursor}");
+        }
     }
 
     #[test]
