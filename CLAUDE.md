@@ -631,6 +631,12 @@ release build and a start-up check (PORTING.md).
   - *When Windows redirects*: in a test with a dummy folder, files were redirected when the package's storage already had
     a folder of that name, and not when only the real one existed. A child process stays in the package
     only if its parent's process tree prevents breakaway; by default it leaves.
+  - *Checked* on Windows 11 (build 26300, x64, debug build, 1 January 2027) with `Invoke-CommandInDesktopPackage
+    -PreventBreakaway` and the Claude package, which keeps a start in there: one new process is enough, the first one ends
+    after 40 ms; Polish and relative paths, a second launch, `--export`'s exit codes, an untitled text back once. The
+    search takes about 65 ms for 149 packages, in the background. Edited files and open ones on Linux only. Not checked:
+    files that Windows really redirected, a start by the Claude app itself, whether the window comes to the
+    front, a release build, ARM64, Narrator and NVDA.
   - *Updates*: inside a package none is checked for, downloaded or
     applied (`installer::applies_at_start`, `State::InOtherApp`), because it could delete the installed
     `current` and put the new one in the package's folder (rustyfiles issue 2022).
