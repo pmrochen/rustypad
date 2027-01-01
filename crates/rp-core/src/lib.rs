@@ -10,6 +10,7 @@ pub mod find;
 pub mod formats;
 pub mod html;
 pub mod indent;
+pub mod json;
 pub mod keymap;
 pub mod language;
 pub mod latest;

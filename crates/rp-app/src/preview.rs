@@ -19,6 +19,7 @@ use gpui_kit::component::text::{MarkdownExtensions, TextView, TextViewState};
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use rp_core::json::Value;
 use rp_core::language::PreviewKind;
 use rp_core::markdown::{AlertTitle, Prepared};
 
@@ -484,7 +485,7 @@ pub struct DataView {
 enum Data {
     TooLarge,
     Table(Table),
-    Json(Result<serde_json::Value, String>),
+    Json(Result<Value, String>),
 }
 
 struct Table {
@@ -497,7 +498,7 @@ fn parse(kind: PreviewKind, text: &str) -> Data {
     match kind {
         PreviewKind::Csv => Data::Table(parse_table(text, b',')),
         PreviewKind::Tsv => Data::Table(parse_table(text, b'\t')),
-        _ => Data::Json(serde_json::from_str(text).map_err(|e| e.to_string())),
+        _ => Data::Json(text.parse()),
     }
 }
 
@@ -663,7 +664,7 @@ pub(crate) struct JsonRow {
 
 /// The tree's rows with these nodes opened or closed; `None`: every node open and every value whole,
 /// as an export must not leave anything out.
-pub(crate) fn json_rows(doc_id: u64, value: &serde_json::Value, toggled: Option<&HashSet<(u64, String)>>) -> Vec<JsonRow> {
+pub(crate) fn json_rows(doc_id: u64, value: &Value, toggled: Option<&HashSet<(u64, String)>>) -> Vec<JsonRow> {
     let (mut rows, mut budget) = (Vec::new(), MAX_NODES);
     flatten(doc_id, None, "", value, 0, toggled, &mut rows, &mut budget);
     rows
@@ -694,7 +695,7 @@ fn flatten(
     doc_id: u64,
     key: Option<String>,
     path: &str,
-    v: &serde_json::Value,
+    v: &Value,
     depth: usize,
     toggled: Option<&HashSet<(u64, String)>>,
     out: &mut Vec<JsonRow>,
@@ -705,20 +706,20 @@ fn flatten(
     }
     *budget -= 1;
     let label = SharedString::from(key.map(|k| format!("{k}: ")).unwrap_or_default());
-    let (summary, children): (String, Vec<(String, &serde_json::Value)>) = match v {
-        serde_json::Value::Object(m) => (format!("{{{}}}", m.len()), m.iter().map(|(k, v)| (k.clone(), v)).collect()),
-        serde_json::Value::Array(a) => (format!("[{}]", a.len()), a.iter().enumerate().map(|(i, v)| (i.to_string(), v)).collect()),
+    let summary = match v {
+        Value::Object(m) => format!("{{{}}}", m.len()),
+        Value::Array(a) => format!("[{}]", a.len()),
         _ => {
             let (text, tone) = match v {
-                serde_json::Value::String(s) => (
+                Value::String(s) => (
                     match s.char_indices().nth(MAX_VALUE_CHARS).filter(|_| toggled.is_some()) {
                         Some((end, _)) => format!("\"{}…\"", &s[..end]),
                         None => format!("\"{s}\""),
                     },
                     Tone::Str,
                 ),
-                serde_json::Value::Number(n) => (n.to_string(), Tone::Num),
-                serde_json::Value::Bool(b) => (b.to_string(), Tone::Bool),
+                Value::Number(n) => (n.clone(), Tone::Num),
+                Value::Bool(b) => (b.to_string(), Tone::Bool),
                 _ => ("null".into(), Tone::Null),
             };
             out.push(JsonRow { depth, label, text: text.into(), tone, path: path.to_string(), open: None });
@@ -728,9 +729,9 @@ fn flatten(
     let open = toggled.is_none_or(|t| is_open(depth, t.contains(&(doc_id, path.to_string()))));
     out.push(JsonRow { depth, label, text: summary.into(), tone: Tone::Summary, path: path.to_string(), open: Some(open) });
     if open {
-        for (k, child) in children {
-            let child_path = format!("{path}/{k}");
-            flatten(doc_id, Some(k), &child_path, child, depth + 1, toggled, out, budget);
+        for child in v.children() {
+            let child_path = format!("{path}/{}", child.step);
+            flatten(doc_id, Some(child.name), &child_path, child.value, depth + 1, toggled, out, budget);
         }
     }
 }

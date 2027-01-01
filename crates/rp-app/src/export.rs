@@ -93,7 +93,7 @@ impl HtmlSource {
             }
             Some(PreviewKind::Json) => {
                 // (one that is not valid has no tree: its text)
-                if let Ok(value) = serde_json::from_str(&self.text) {
+                if let Ok(value) = self.text.parse() {
                     return pages::tree_page(&self.title, &value, &|path, depth| preview::is_open(depth, self.toggled.contains(path)));
                 }
             }

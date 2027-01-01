@@ -69,7 +69,7 @@ removing a feature, changing file formats).
 crates/rp-core   platform-independent logic, no GPUI: settings (TOML; settings_file.rs reads and writes the file
                  beside edits by hand), encodings, sessions and
                  recovery store, the order of overlapping saves (latest.rs), recent files' sizes and ages (recent.rs), how sizes and times are written (formats.rs), Auto Save rules, command/keymap table, language detection,
-                 line operations, find/replace (regex, whole word), change-marker diff, CLI parsing, word count,
+                 line operations, find/replace (regex, whole word), json.rs (JSON as it is written, for Format JSON and the preview), change-marker diff, CLI parsing, word count,
                  math expressions (calc.rs, on exmex),
                  spelling helpers (prose ranges: each language's comments, docstrings and strings in spell/code.rs, Markdown's, LaTeX's and HTML's prose in spell/md.rs, tex.rs and html.rs; words to skip), print layout (pages in mm, shared
                  by the preview and the printer: wrapping, header/footer, pages per sheet, ranges; in
@@ -126,7 +126,9 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       at once up to 64 KB, else in the background once typing pauses (300 ms + 1 ms
                       per 2 KB; Notepad Pro's is 1 ms per 500 bytes), as the word count. Each view draws
                       only the rows in sight (the text view's list, `uniform_list`)
-  src/find_bar.rs     find/replace bar (match case, whole word, regex), match highlights
+  src/find_bar.rs     find/replace bar (match case, whole word, regex), match highlights (10,000 around the current
+                      one). A text over 256 KB is searched in the background; what is pressed meanwhile waits
+                      for the matches (`Then`)
   src/formats.rs      files' sizes and times as Settings › General has them written (Date format, Size format):
                       use it wherever the app shows either
   src/print_dialog.rs the Print dialog (Ctrl+P), Firefox's layout in rustyfiles' look: preview left,
@@ -715,6 +717,10 @@ release build and a start-up check (PORTING.md).
   "Printing").
 - **Linux and macOS ports**: what is done, how Linux ships, what is left to build and to check on
   real machines, and the macOS plan are in PORTING.md.
+- **JSON** (January 2027, `rp_core::json`): serde_json only tells whether a text is JSON. Its `Value` sorts keys,
+  drops equal ones and rounds numbers, so Format JSON (`format`) moves white space and nothing else, and the preview,
+  the printed tree and the exported one are made from a `Value` of our own, which keeps everything as written. A
+  child's path has its key escaped as in a JSON Pointer (`Child::step`).
 - Minimap blocks are monochrome (comments tinted), not syntax-coloured.
 - **Selection in an inactive window** (December 2026): gpui-base paints an input's selection only while
   its window is active, with no option for it. In the editor rustypad draws it itself as a range

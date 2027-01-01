@@ -137,8 +137,8 @@ impl Content {
                 Ok(Built { doc: block(Kind::Grid(rows)), cursor: Some(cursor) })
             }
             PreviewKind::Json => {
-                let value: serde_json::Value = serde_json::from_str(&self.text)
-                    .map_err(|e| crate::i18n::tf("Not valid JSON: {error}", &[("error", &e.to_string())]))?;
+                let value: rp_core::json::Value =
+                    self.text.parse().map_err(|e: String| crate::i18n::tf("Not valid JSON: {error}", &[("error", &e)]))?;
                 let rows = preview::json_rows(self.doc_id, &value, self.toggled.as_ref());
                 if cut(rows.len(), preview::MAX_NODES) {
                     return Err(t!("The document is too large to preview.").into());
