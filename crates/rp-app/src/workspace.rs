@@ -1401,12 +1401,14 @@ impl Workspace {
             return;
         };
         let text = d.read(cx).text(cx);
-        match serde_json::from_str::<serde_json::Value>(&text) {
-            Ok(v) => {
-                let out = if pretty { serde_json::to_string_pretty(&v) } else { serde_json::to_string(&v) }.unwrap_or(text.clone());
-                d.update(cx, |d, cx| d.apply_edit(text_ops::Edit { range: 0..text.len(), replacement: out, selection: 0..0 }, window, cx));
-            }
-            Err(e) => self.error(&crate::i18n::tf("Not valid JSON: {error}", &[("error", &e.to_string())]), window, cx),
+        let cursor = d.read(cx).editor.read(cx).cursor();
+        match rp_core::json::format(&text, pretty, cursor) {
+            Ok(edit) if edit.replacement == text => {}
+            Ok(edit) => d.update(cx, |d, cx| {
+                d.apply_edit(edit, window, cx);
+                d.keep_cursor_in_view(window, cx);
+            }),
+            Err(e) => self.error(&crate::i18n::tf("Not valid JSON: {error}", &[("error", &e)]), window, cx),
         }
     }
 

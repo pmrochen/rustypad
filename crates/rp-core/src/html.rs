@@ -11,7 +11,7 @@
 use std::fmt::Write as _;
 use std::ops::Range;
 
-use serde_json::Value;
+use crate::json::Value;
 use unicode_bidi::{BidiClass, bidi_class};
 
 /// The look every page has: the preview's sizes, GitHub's colours.
@@ -258,7 +258,7 @@ pub fn tree_page(title: &str, value: &Value, open: &dyn Fn(&str, usize) -> bool)
     document(title, "data", &[DATA], &body)
 }
 
-/// (serde_json reads no more than 128 levels, so this does not go deep)
+/// (no more than 128 levels are read, so this does not go deep)
 fn node(key: Option<&str>, value: &Value, path: &mut String, depth: usize, open: &dyn Fn(&str, usize) -> bool, out: &mut String) {
     let label = |out: &mut String| {
         if let Some(k) = key {
@@ -296,15 +296,10 @@ fn node(key: Option<&str>, value: &Value, path: &mut String, depth: usize, open:
     label(out);
     let _ = writeln!(out, "<span class=\"o\">{summary}</span></summary>");
     let len = path.len();
-    let mut child = |k: &str, v: &Value| {
-        let _ = write!(path, "/{k}");
-        node(Some(k), v, path, depth + 1, open, out);
+    for child in value.children() {
+        let _ = write!(path, "/{}", child.step);
+        node(Some(&child.name), child.value, path, depth + 1, open, out);
         path.truncate(len);
-    };
-    match value {
-        Value::Object(m) => m.iter().for_each(|(k, v)| child(k, v)),
-        Value::Array(a) => a.iter().enumerate().for_each(|(i, v)| child(&i.to_string(), v)),
-        _ => {}
     }
     out.push_str("</details>\n");
 }
@@ -413,7 +408,7 @@ mod tests {
 
     #[test]
     fn a_tree_opens_the_nodes_asked_for() {
-        let value: Value = serde_json::from_str(r#"{"a": [1, true, null, "<x>"], "b": {}}"#).unwrap();
+        let value: Value = r#"{"a": [1, true, null, "<x>"], "b": {}}"#.parse().unwrap();
         let page = tree_page("t", &value, &|path, depth| depth == 0 || path == "/b");
         assert_eq!(
             body(&page),
