@@ -149,9 +149,16 @@ impl Render for Palette {
             Mode::Commands => t!("Command palette"),
             Mode::Languages => t!("Select a language"),
         };
-        let mut list = v_flex().id("palette-list").role(Role::ListBox).aria_label(name).max_h(px(360.)).overflow_y_scroll().py_1();
         let shown = entries.len().min(200);
-        for (i, e) in entries.iter().enumerate().take(200) {
+        let mut list = v_flex()
+            .id("palette-list")
+            .role(Role::ListBox)
+            .aria_label(name)
+            .aria_size_of_set(shown)
+            .max_h(px(360.))
+            .overflow_y_scroll()
+            .py_1();
+        for (i, e) in entries.iter().enumerate().take(shown) {
             list = list.child(
                 h_flex()
                     .id(("palette-item", i))
@@ -160,8 +167,7 @@ impl Render for Palette {
                     .aria_label(e.label.clone())
                     .when(!e.detail.is_empty(), |d| d.aria_description(e.detail.clone()))
                     .aria_selected(i == selected)
-                    .aria_position_in_set(i + 1)
-                    .aria_size_of_set(shown)
+                    .aria_position_in_set(i)
                     .h(px(30.))
                     .px_3()
                     .mx_1()

@@ -2311,6 +2311,7 @@ impl Nav<'_> {
             .id("settings-nav")
             .role(Role::TabList)
             .aria_label(t!("Settings"))
+            .aria_size_of_set(pages().count())
             .overflow_y_scroll()
             .flex_shrink_0()
             .h_full()
@@ -2339,8 +2340,7 @@ impl Nav<'_> {
             .role(Role::Tab)
             .aria_label(name)
             .aria_selected(on)
-            .aria_position_in_set(i + 1)
-            .aria_size_of_set(pages().count())
+            .aria_position_in_set(i)
             .press(move |window, cx| {
                 search.update(cx, |search, cx| search.set_value("", window, cx));
                 // (the pages share one scroll position: a new one starts at its top)
