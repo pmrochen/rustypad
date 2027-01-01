@@ -2,7 +2,7 @@
 resolver = "3"
 members = ["crates/rp-core", "crates/rp-win", "crates/rp-app", "tools/make-icon", "tools/make-notices"]
 # patched copies of crates.io crates, used through [patch.crates-io] below; not ours to build or test
-exclude = ["vendor/velopack", "vendor/accesskit_windows", "vendor/markdown", "vendor/gpui-component"]
+exclude = ["vendor/velopack", "vendor/accesskit_windows", "vendor/markdown", "vendor/gpui-component", "vendor/gpui-base"]
 
 [workspace.package]
 version = "0.9.0"
@@ -63,3 +63,6 @@ markdown = { path = "vendor/markdown" }
 # up a missing family when the default one is installed (71 ms on Windows); wider window buttons; its code
 # highlighting is public, for the printed preview and the HTML export
 gpui-component = { path = "vendor/gpui-component" }
+# gpui-base 1.2.0 (through gpui-kit, the editor): with word wrap, a large paste and a line of several
+# megabytes are wrapped over frames, not at once
+gpui-base = { path = "vendor/gpui-base" }

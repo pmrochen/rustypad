@@ -1038,7 +1038,7 @@ globset 0.4.22 (Unlicense OR MIT, used under MIT) https://github.com/BurntSushi/
 glow 0.18.0 (MIT OR Apache-2.0 OR Zlib, used under MIT) https://github.com/grovesNL/glow
 gpu-allocator 0.28.0 (MIT OR Apache-2.0, used under MIT) https://github.com/Traverse-Research/gpu-allocator
 gpui 0.3.0 (Apache-2.0) https://github.com/zed-industries/gpui
-gpui-base 1.2.0 (Apache-2.0) https://github.com/longbridge/gpui-kit
+gpui-base 1.2.0 (Apache-2.0, patched) https://github.com/longbridge/gpui-kit
 gpui-component 1.2.0 (Apache-2.0, patched) https://github.com/longbridge/gpui-kit
 gpui-component-macros 1.2.0 (Apache-2.0) 
 gpui-kit 1.2.0 (Apache-2.0) https://github.com/longbridge/gpui-kit
