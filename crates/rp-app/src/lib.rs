@@ -214,11 +214,18 @@ fn start(mut args: Args, cx: &mut App) {
     }
 }
 
-/// The last session (when "Continue where you left off"), with the files from the command line
-/// added to it.
+/// The tabs to bring back: all of the last session's, or only those with unsaved text when rustypad
+/// starts on the Home page (its windows closed without a question, as that text comes back).
+fn saved_session(startup: StartupPref) -> Session {
+    let session = Session::load();
+    if startup == StartupPref::Continue { session } else { session.only_unsaved() }
+}
+
+/// The last session (when "Continue where you left off", else its unsaved text), with the files from the
+/// command line added to it.
 fn open_start_windows(args: Args, cx: &mut App) -> Option<Target> {
     let s = settings::get(cx).clone();
-    let session = if s.startup == StartupPref::Continue { Session::load() } else { Session::default() };
+    let session = saved_session(s.startup);
     {
         let st = app::state(cx);
         st.next_id = session.next_id.max(session.max_id() + 1).max(1);
@@ -405,10 +412,7 @@ pub fn raise_front(cx: &mut App) -> Option<Target> {
 /// Asks for the windows of the saved session, when none is open (the process stayed without one):
 /// the last of them.
 fn restore_session(cx: &mut App) -> Option<u64> {
-    if settings::get(cx).startup != StartupPref::Continue {
-        return None;
-    }
-    let session = Session::load();
+    let session = saved_session(settings::get(cx).startup);
     // windows that failed to open are in the saved session: they are tried again now, not kept twice
     app::state(cx).opening.failed.clear();
     let mut last = None;

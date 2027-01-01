@@ -117,6 +117,7 @@
  "Developer": "開發人員",
  "Division by zero.": "除數為零。",
  "Do you want to reload it and lose your changes here?": "要重新載入並捨棄您在此處的變更嗎？",
+ "Do you want to replace those changes with yours?": "要用您的變更取代這些變更嗎？",
  "Do you want to save changes to {count} documents?": "要儲存對 {count} 份文件的變更嗎？",
  "Do you want to save changes to {name}?": "要儲存對 {name} 的變更嗎？",
  "Don't save": "不要儲存",

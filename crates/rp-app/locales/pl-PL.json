@@ -117,6 +117,7 @@
  "Developer": "Programista",
  "Division by zero.": "Dzielenie przez zero.",
  "Do you want to reload it and lose your changes here?": "Czy chcesz go ponownie wczytać i utracić swoje zmiany?",
+ "Do you want to replace those changes with yours?": "Czy chcesz zastąpić tamte zmiany swoimi?",
  "Do you want to save changes to {count} documents?": "Czy chcesz zapisać zmiany w {count} dokumentach?",
  "Do you want to save changes to {name}?": "Czy chcesz zapisać zmiany w {name}?",
  "Don't save": "Nie zapisuj",

@@ -117,6 +117,7 @@
  "Developer": "Nhà phát triển",
  "Division by zero.": "Phép chia cho 0.",
  "Do you want to reload it and lose your changes here?": "Bạn có muốn tải lại và mất các thay đổi của mình ở đây không?",
+ "Do you want to replace those changes with yours?": "Bạn có muốn thay thế những thay đổi đó bằng thay đổi của mình không?",
  "Do you want to save changes to {count} documents?": "Bạn có muốn lưu thay đổi cho {count} tài liệu không?",
  "Do you want to save changes to {name}?": "Bạn có muốn lưu thay đổi cho {name} không?",
  "Don't save": "Không lưu",

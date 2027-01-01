@@ -576,7 +576,22 @@ impl Workspace {
                 // (its tab may have another place by now)
                 let ix = this.tabs.iter().position(|tab| tab.doc() == Some(&doc));
                 match (answer, ix) {
-                    (SAVE, Some(ix)) => this.save_doc(&doc, false, Some(ix), window, cx),
+                    (SAVE, Some(_)) => {
+                        let saved = this.save_doc(&doc, false, window, cx);
+                        cx.spawn_in(window, async move |this, cx| {
+                            if saved.await != Saved::Done {
+                                return;
+                            }
+                            let _ = this.update_in(cx, |this, window, cx| {
+                                // (text typed while the system's Save as dialog was open is not in the file)
+                                let ix = this.tabs.iter().position(|tab| tab.doc() == Some(&doc));
+                                if let Some(ix) = ix.filter(|_| !doc.read(cx).dirty) {
+                                    this.remove_tab(ix, window, cx);
+                                }
+                            });
+                        })
+                        .detach();
+                    }
                     (DROP, Some(ix)) => this.remove_tab(ix, window, cx),
                     _ => {}
                 }
@@ -865,29 +880,57 @@ impl Workspace {
 
     // ------------------------------------------------------------ saving
 
-    /// Saves a document (Save As when it has no file or `save_as`). `close_ix`: close that tab afterwards.
-    pub fn save_doc(
-        &mut self,
-        doc: &Entity<Document>,
-        save_as: bool,
-        close_ix: Option<usize>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let needs_path = save_as || doc.read(cx).path.is_none();
-        if !needs_path {
-            let result = doc.update(cx, |d, cx| d.save_to(None, window, cx));
-            match result {
-                Ok(()) => {
-                    if let Some(ix) = close_ix {
-                        self.remove_tab(ix, window, cx);
-                    }
-                }
-                Err(e) => self.error(&crate::i18n::tf("Couldn't save: {error}", &[("error", &e)]), window, cx),
-            }
-            cx.notify();
-            return;
+    /// Saves a document (Save As when it has no file or `save_as`), asking what has to be asked. Whoever
+    /// closes a tab or window afterwards must wait for the task, and may only do it after `Saved::Done`.
+    #[must_use = "a save that is not waited for must be detached"]
+    pub fn save_doc(&mut self, doc: &Entity<Document>, save_as: bool, window: &mut Window, cx: &mut Context<Self>) -> Task<Saved> {
+        if save_as || doc.read(cx).path.is_none() {
+            return self.save_doc_as(doc, window, cx);
         }
+        // (looked at right before writing: with the window in front all along, nobody has noticed yet)
+        if doc.read(cx).changed_on_disk() {
+            return self.ask_then_replace(doc, window, cx);
+        }
+        Task::ready(self.write_doc(doc, None, window, cx))
+    }
+
+    /// Writes a document to `path` (its own file when `None`), and shows an error when that fails.
+    fn write_doc(&mut self, doc: &Entity<Document>, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Saved {
+        let result = doc.update(cx, |d, cx| d.save_to(path, window, cx));
+        if let Err(e) = &result {
+            self.error(&crate::i18n::tf("Couldn't save: {error}", &[("error", e)]), window, cx);
+        }
+        crate::app::session_dirty(cx);
+        cx.notify();
+        if result.is_ok() { Saved::Done } else { Saved::Failed }
+    }
+
+    /// The file has another program's content by now: asks before that is lost.
+    fn ask_then_replace(&mut self, doc: &Entity<Document>, window: &mut Window, cx: &mut Context<Self>) -> Task<Saved> {
+        // (saving under another name is the main answer: Enter must never throw changes away)
+        let answer = crate::question::ask(
+            crate::i18n::tf("{name} was changed by another program.", &[("name", &doc.read(cx).title())]),
+            Some(t!("Do you want to replace those changes with yours?").to_string()),
+            [Answer::main(t!("Save as…")), Answer::plain(t!("Replace")), Answer::plain(t!("Cancel"))],
+            window,
+            cx,
+        );
+        let doc = doc.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let saved = match answer.await {
+                Ok(0) => this.update_in(cx, |this, window, cx| this.save_doc_as(&doc, window, cx)),
+                Ok(1) => this.update_in(cx, |this, window, cx| Task::ready(this.write_doc(&doc, None, window, cx))),
+                _ => return Saved::Cancelled,
+            };
+            match saved {
+                Ok(saved) => saved.await,
+                Err(_) => Saved::Cancelled,
+            }
+        })
+    }
+
+    /// Asks for a name and saves the document there.
+    fn save_doc_as(&mut self, doc: &Entity<Document>, window: &mut Window, cx: &mut Context<Self>) -> Task<Saved> {
         let (dir, name) = {
             let d = doc.read(cx);
             match &d.path {
@@ -899,29 +942,41 @@ impl Workspace {
         let rx = cx.prompt_for_new_path(&dir, name.as_deref());
         let doc = doc.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(path))) = rx.await else { return };
-            let _ = this.update_in(cx, |this, window, cx| {
-                let result = doc.update(cx, |d, cx| d.save_to(Some(path), window, cx));
-                match result {
-                    Ok(()) => {
-                        if let Some(ix) = close_ix.and_then(|_| this.tabs.iter().position(|t| t.doc() == Some(&doc))) {
-                            this.remove_tab(ix, window, cx);
-                        }
-                    }
-                    Err(e) => this.error(&crate::i18n::tf("Couldn't save: {error}", &[("error", &e)]), window, cx),
-                }
-                crate::app::session_dirty(cx);
-                cx.notify();
-            });
+            let Ok(Ok(Some(path))) = rx.await else { return Saved::Cancelled };
+            this.update_in(cx, |this, window, cx| this.write_doc(&doc, Some(path), window, cx)).unwrap_or(Saved::Cancelled)
         })
-        .detach();
+    }
+
+    /// Saves these documents one after the other, so that there is one question or Save as dialog at a time.
+    /// Cancel stops it, a file that cannot be written does not; the task tells whether all are saved.
+    fn save_docs(&mut self, docs: Vec<Entity<Document>>, window: &mut Window, cx: &mut Context<Self>) -> Task<bool> {
+        cx.spawn_in(window, async move |this, cx| {
+            let mut all = true;
+            for doc in docs {
+                let Ok(saved) = this.update_in(cx, |this, window, cx| {
+                    // (saved or closed while another one was asked about)
+                    let waits = doc.read(cx).dirty && this.tabs.iter().any(|tab| tab.doc() == Some(&doc));
+                    if waits { this.save_doc(&doc, false, window, cx) } else { Task::ready(Saved::Done) }
+                }) else {
+                    return false;
+                };
+                match saved.await {
+                    Saved::Done => {}
+                    Saved::Failed => all = false,
+                    Saved::Cancelled => return false,
+                }
+            }
+            all
+        })
+    }
+
+    fn unsaved_docs(&self, cx: &App) -> Vec<Entity<Document>> {
+        self.tabs.iter().filter_map(Tab::doc).filter(|d| d.read(cx).dirty).cloned().collect()
     }
 
     fn save_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let docs: Vec<_> = self.tabs.iter().filter_map(Tab::doc).filter(|d| d.read(cx).dirty).cloned().collect();
-        for d in docs {
-            self.save_doc(&d, false, None, window, cx);
-        }
+        let docs = self.unsaved_docs(cx);
+        self.save_docs(docs, window, cx).detach();
     }
 
     // ------------------------------------------------------------ Auto Save and outside changes
@@ -969,9 +1024,18 @@ impl Workspace {
 
     fn maybe_autosave(&mut self, doc: &Entity<Document>, trigger: Trigger, window: &mut Window, cx: &mut Context<Self>) {
         let mode = crate::settings::get(cx).autosave;
-        if autosave::should_save(mode, trigger, doc.read(cx).autosave_state())
-            && let Err(e) = doc.update(cx, |d, cx| d.save_to(None, window, cx))
-        {
+        if !autosave::should_save(mode, trigger, doc.read(cx).autosave_state()) {
+            return;
+        }
+        // another program's content is never replaced unasked: asked about now if the document is in front,
+        // else when its tab or window comes back
+        if doc.read(cx).changed_on_disk() {
+            if window.is_window_active() && self.active_doc() == Some(doc) {
+                self.check_disk(doc, window, cx);
+            }
+            return;
+        }
+        if let Err(e) = doc.update(cx, |d, cx| d.save_to(None, window, cx)) {
             log::warn!("auto save: {e}");
         }
     }
@@ -1038,7 +1102,7 @@ impl Workspace {
         // (counted as `app::window_closing` counts, windows still on their way included: a window
         // that closes unasked must be the one whose tabs that saves as the session)
         let last = crate::app::window_count(cx) <= 1;
-        let dirty: Vec<Entity<Document>> = self.tabs.iter().filter_map(Tab::doc).filter(|d| d.read(cx).dirty).cloned().collect();
+        let dirty = self.unsaved_docs(cx);
         if (recover && last) || dirty.is_empty() {
             return true;
         }
@@ -1056,21 +1120,14 @@ impl Workspace {
             let answer = answer.await.unwrap_or(CANCEL);
             let _ = this.update_in(cx, |this, window, cx| match answer {
                 SAVE => {
-                    let untitled = dirty.iter().any(|d| d.read(cx).path.is_none());
-                    for d in &dirty {
-                        if d.read(cx).path.is_some() {
-                            let _ = d.update(cx, |d, cx| d.save_to(None, window, cx));
+                    let saved = this.save_docs(dirty, window, cx);
+                    cx.spawn_in(window, async move |this, cx| {
+                        // (one that is not saved keeps the window open, with its text)
+                        if saved.await {
+                            let _ = this.update_in(cx, |this, window, cx| this.close_window(window, cx));
                         }
-                    }
-                    if untitled {
-                        // untitled documents need a name: show them, one Save As at a time
-                        let unnamed: Vec<_> = dirty.iter().filter(|d| d.read(cx).path.is_none()).cloned().collect();
-                        for d in &unnamed {
-                            this.save_doc(d, true, None, window, cx);
-                        }
-                    } else {
-                        this.discard_and_close(window, cx);
-                    }
+                    })
+                    .detach();
                 }
                 DROP => this.discard_and_close(window, cx),
                 _ => {}
@@ -1862,12 +1919,12 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| {
                 if let Some(d) = this.active_doc().cloned() {
-                    this.save_doc(&d, false, None, window, cx);
+                    this.save_doc(&d, false, window, cx).detach();
                 }
             }))
             .on_action(cx.listener(|this, _: &SaveAs, window, cx| {
                 if let Some(d) = this.active_doc().cloned() {
-                    this.save_doc(&d, true, None, window, cx);
+                    this.save_doc(&d, true, window, cx).detach();
                 }
             }))
             .on_action(cx.listener(|this, _: &SaveAll, window, cx| this.save_all(window, cx)))
@@ -2070,6 +2127,16 @@ impl Render for Workspace {
             .children(self.context_menu.clone());
         div().relative().size_full().child(content).child(notice_region(window, cx))
     }
+}
+
+/// What became of a document that was to be saved.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Saved {
+    Done,
+    /// The file could not be written, which has been shown.
+    Failed,
+    /// The answer to a question, or to the Save as dialog, was Cancel.
+    Cancelled,
 }
 
 /// The answers to the question about unsaved changes. Escape is `CANCEL` too.

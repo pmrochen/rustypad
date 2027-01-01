@@ -6106,6 +6106,7 @@ dependencies = [
  "rustybuzz",
  "spellbook",
  "subsetter",
+ "tempfile",
  "unicode-bidi",
  "wayland-client",
  "wayland-protocols",

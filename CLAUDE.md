@@ -83,7 +83,9 @@ crates/rp-win    Windows integration with the same API everywhere (stubs where n
                  Linux the accent and reduced motion from the XDG settings portal), spell checking
                  (ISpellChecker on its own COM thread), HTML on the clipboard (clipboard.rs, for Copy and Cut:
                  GPUI's takes only text, pictures and files), whether rustypad runs inside another app's
-                 package (package.rs), which processes of a program show a taskbar window (process.rs),
+                 package (package.rs), saving a file so that it is never half written (files.rs: a new file swapped
+                 in with its attributes, permissions and streams kept, or written in place where that cannot be),
+                 which processes of a program show a taskbar window (process.rs),
                  a window's own (system) menu (window_menu.rs), the menus' popup windows (no activation on click, rounded
                  corners, Mica / Mica Alt / Acrylic backdrop),
                  a shortcut that works in every app (hotkey.rs: RegisterHotKey, on X11 a key grab), a small window
@@ -375,6 +377,11 @@ a separate single-instance group.
   Insert spaces settings; the status bar shows it and can change it for one tab
   (`Document::set_indentation`). The editor's own search panel is off (`searchable(false)`): find
   and replace is rustypad's `find_bar.rs` on top of `rp_core::find`.
+- **Never lose text**: a document is saved through `Workspace::save_doc`, whose task tells whether it is in its
+  file; close a tab or a window only after that said yes. It asks before another program's changes are replaced
+  (`Document::changed_on_disk`, looked at right before writing). `session.json` is only the list of tabs: when it
+  is damaged, gone or older than a recovery copy, `Session::recover` gives the copies their tabs back (and keeps
+  the damaged file as `session.damaged.json`). A start on the Home page still brings back unsaved text.
 - **Never block the UI thread** with file or network I/O: use `cx.background_spawn` /
   `cx.spawn_in(window, …)` and come back with `update_in`.
 - **Overlapping saves** (`rp_core::latest`): the session, the recovery copies and the settings are written
