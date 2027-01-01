@@ -559,7 +559,7 @@ fn break_lines(cells: &[Cell], width: f32) -> Vec<Range<usize>> {
 }
 
 fn is_rtl(c: char) -> bool {
-    matches!(bidi_class(c), BidiClass::R | BidiClass::AL)
+    c >= '\u{0590}' && matches!(bidi_class(c), BidiClass::R | BidiClass::AL)
 }
 
 /// Whether `c` is drawn with the character before it and takes no room of its own: an accent, a vowel
@@ -568,7 +568,13 @@ pub fn joins(before: Option<char>, c: char) -> bool {
     // (a joiner among letters leaves them their width)
     before == Some('\u{200D}') && c >= '\u{2190}'
         || matches!(c, '\u{200B}'..='\u{200F}' | '\u{1F3FB}'..='\u{1F3FF}')
-        || bidi_class(c) == BidiClass::NSM
+        || !stands_alone(c) && bidi_class(c) == BidiClass::NSM
+}
+
+/// Letters among which there is no sign drawn with another one: Latin, Greek, Cyrillic, Chinese, Japanese and
+/// Korean ones. Asking `bidi_class` for each letter took most of the time of a long document's layout.
+fn stands_alone(c: char) -> bool {
+    matches!(c as u32, 0..=0x02FF | 0x0370..=0x0482 | 0x048A..=0x058F | 0x30A0..=0xA66E | 0xAC00..=0xD7FF)
 }
 
 /// Whether letters like `c` are drawn in groups whose width is not the sum of their characters' (the
@@ -1648,6 +1654,13 @@ mod tests {
     use super::*;
 
     /// Every character half its size wide, 0.8 above and 0.2 below the baseline.
+    #[test]
+    fn letters_that_stand_alone() {
+        let all = (0..=0x10FFFFu32).filter_map(char::from_u32);
+        assert_eq!(all.filter(|&c| stands_alone(c) && bidi_class(c) == BidiClass::NSM).collect::<Vec<_>>(), []);
+        assert_eq!(('\0'..'\u{0590}').find(|&c| matches!(bidi_class(c), BidiClass::R | BidiClass::AL)), None);
+    }
+
     struct Half;
 
     impl Shaper for Half {

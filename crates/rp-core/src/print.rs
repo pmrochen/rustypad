@@ -9,7 +9,8 @@
 //! fonts. Several pages on one sheet ("Pages per sheet") are laid out as full pages and scaled
 //! down into the sheet's cells; the margins, header and footer belong to each page.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -219,7 +220,9 @@ pub fn grid(per_sheet: u8, landscape_sheet: bool) -> (usize, usize) {
 /// thread: long documents are laid out in the background.
 pub struct Measure {
     f: Box<dyn FnMut(char) -> f32 + Send>,
-    cache: HashMap<char, f32>,
+    /// By the character's number, NaN for one that was not asked for yet. (A document of 10 MB asks ten million
+    /// times: a `HashMap` took a third of the layout's time.)
+    cache: Vec<f32>,
     /// The widths of letters that are drawn in groups (`rich::stretches`), asked for together.
     groups: Option<Box<Groups>>,
 }
@@ -228,7 +231,7 @@ type Groups = dyn FnMut(&str) -> Vec<f32> + Send;
 
 impl Measure {
     pub fn new(f: impl FnMut(char) -> f32 + Send + 'static) -> Self {
-        Self { f: Box::new(f), cache: HashMap::new(), groups: None }
+        Self { f: Box::new(f), cache: Vec::new(), groups: None }
     }
 
     /// With `f` giving each character's width in a text whose letters are drawn in groups.
@@ -243,15 +246,22 @@ impl Measure {
     }
 
     pub fn char(&mut self, c: char) -> f32 {
-        if let Some(w) = self.cache.get(&c) {
+        let ix = c as usize;
+        if let Some(w) = self.cache.get(ix).filter(|w| !w.is_nan()) {
             return *w;
         }
         let w = (self.f)(c).max(0.0);
-        self.cache.insert(c, w);
+        if ix >= self.cache.len() {
+            self.cache.resize(ix + 1, f32::NAN);
+        }
+        self.cache[ix] = w;
         w
     }
 
     pub fn str(&mut self, s: &str) -> f32 {
+        if s.is_ascii() {
+            return s.bytes().map(|b| self.char(b as char)).sum();
+        }
         self.advances(s).iter().sum()
     }
 
@@ -558,7 +568,10 @@ const HF_RATIO: f32 = 0.85;
 const HF_GAP_MM: f32 = 2.5;
 
 /// Tabs to spaces (to the next tab stop) and no control characters.
-pub fn expand_tabs(line: &str, tab_size: usize) -> String {
+pub fn expand_tabs(line: &str, tab_size: usize) -> Cow<'_, str> {
+    if !line.chars().any(char::is_control) {
+        return line.into();
+    }
     let tab = tab_size.max(1);
     let mut out = String::with_capacity(line.len());
     let mut col = 0;
@@ -580,7 +593,7 @@ pub fn expand_tabs(line: &str, tab_size: usize) -> String {
             }
         }
     }
-    out
+    out.into()
 }
 
 /// Cuts a line into parts at most `width` ems wide: after the last space that fits, else
@@ -636,6 +649,15 @@ struct Geometry {
     footer_top: f32,
     /// Where the text goes.
     body: Rect,
+    has_room: bool,
+}
+
+/// The text gets this much room in both directions, whatever the margins.
+const LEAST_MM: f32 = 10.0;
+
+/// Whether the margins leave room for the text.
+pub fn has_room(setup: &Setup) -> bool {
+    geometry(setup).has_room
 }
 
 fn geometry(setup: &Setup) -> Geometry {
@@ -662,12 +684,19 @@ fn geometry(setup: &Setup) -> Geometry {
         header_top = (top - hf_h) / 2.0;
         footer_top = page_mm.1 - bottom + (bottom - hf_h) / 2.0;
     }
-    let body = Rect { x: ml, y: top, w: (page_mm.0 - ml - mr).max(10.0), h: (page_mm.1 - top - bottom).max(10.0) };
-    Geometry { page_mm, cell_scale, hf_font_mm, header_top, footer_top, body }
+    let (w, h) = (page_mm.0 - ml - mr, page_mm.1 - top - bottom);
+    let body = Rect { x: ml, y: top, w: w.max(LEAST_MM), h: h.max(LEAST_MM) };
+    Geometry { has_room: w >= LEAST_MM && h >= LEAST_MM, page_mm, cell_scale, hf_font_mm, header_top, footer_top, body }
 }
 
 /// Wraps the text and cuts it into pages.
 pub fn layout(src: Source, setup: &Setup, m: &mut Measure) -> Layout {
+    layout_until(src, setup, m, &|| false)
+}
+
+/// The same for a long text, whose pages may not be wanted any more before they are made: it ends early, with
+/// only some of them, once `stop` says so.
+pub fn layout_until(src: Source, setup: &Setup, m: &mut Measure, stop: &dyn Fn() -> bool) -> Layout {
     let g = geometry(setup);
     let body_width = g.body.w;
 
@@ -679,12 +708,23 @@ pub fn layout(src: Source, setup: &Setup, m: &mut Measure) -> Layout {
         }
         v
     };
-    let expanded: Vec<String> = lines.iter().map(|l| expand_tabs(l, setup.tab_size)).collect();
+    let go_on = |i: usize| !i.is_multiple_of(4096) || !stop();
+    // (with the width of each: only the few lines that are too long need to be wrapped)
+    let expanded: Vec<(Cow<str>, f32)> = lines
+        .iter()
+        .enumerate()
+        .take_while(|(i, _)| go_on(*i))
+        .map(|(_, l)| {
+            let l = expand_tabs(l, setup.tab_size);
+            let w = m.str(&l);
+            (l, w)
+        })
+        .collect();
     let last_number = src.first_line + lines.len().saturating_sub(1);
     let gutter_em = if setup.line_numbers { (digits(last_number) as f32 + 1.5) * m.char('0') } else { 0.0 };
 
     let scale = if setup.fit_width {
-        let longest = expanded.iter().map(|l| m.str(l)).fold(0.0f32, f32::max) + gutter_em;
+        let longest = expanded.iter().map(|l| l.1).fold(0.0f32, f32::max) + gutter_em;
         if longest <= 0.0 { 1.0 } else { (body_width / (longest * setup.font_size_mm)).clamp(FIT_MIN, 1.0) }
     } else {
         setup.scale.clamp(SCALE_MIN as f32 / 100.0, SCALE_MAX as f32 / 100.0)
@@ -698,18 +738,21 @@ pub fn layout(src: Source, setup: &Setup, m: &mut Measure) -> Layout {
     // the line with the cursor
     let cursor_line = src.text[..src.cursor.min(src.text.len())].matches('\n').count();
     let mut cursor_row = 0;
-    let mut rows_out: Vec<Line> = Vec::new();
-    for (i, l) in expanded.iter().enumerate() {
+    let mut pages = vec![Page::default()];
+    let mut rows = 0;
+    for (i, (l, w)) in expanded.into_iter().enumerate().take_while(|(i, _)| go_on(*i)) {
         if i == cursor_line {
-            cursor_row = rows_out.len();
+            cursor_row = rows;
         }
-        for (k, part) in wrap(l, text_em, m).into_iter().enumerate() {
-            rows_out.push(Line { number: (k == 0).then_some(src.first_line + i), text: part });
+        let parts = if w <= text_em { vec![l.into_owned()] } else { wrap(&l, text_em, m) };
+        for (k, part) in parts.into_iter().enumerate() {
+            if pages.last().is_none_or(|p| p.lines.len() == per_page) {
+                pages.push(Page::default());
+            }
+            let line = Line { number: (k == 0).then_some(src.first_line + i), text: part };
+            pages.last_mut().unwrap().lines.push(line);
+            rows += 1;
         }
-    }
-    let mut pages: Vec<Page> = rows_out.chunks(per_page).map(|c| Page { lines: c.to_vec(), items: Vec::new() }).collect();
-    if pages.is_empty() {
-        pages.push(Page::default());
     }
     Layout {
         page_mm: g.page_mm,
@@ -731,6 +774,7 @@ pub fn layout(src: Source, setup: &Setup, m: &mut Measure) -> Layout {
 /// `Err` holds the part that is wrong.
 pub fn parse_ranges(s: &str, count: usize) -> Result<Vec<usize>, String> {
     let mut out = Vec::new();
+    let mut taken = vec![false; count];
     let mut any = false;
     for part in s.split([',', ';']).map(str::trim).filter(|p| !p.is_empty()) {
         any = true;
@@ -749,7 +793,7 @@ pub fn parse_ranges(s: &str, count: usize) -> Result<Vec<usize>, String> {
         };
         let range: Vec<usize> = if a <= b { (a..=b).collect() } else { (b..=a).rev().collect() };
         for p in range {
-            if !out.contains(&(p - 1)) {
+            if !std::mem::replace(&mut taken[p - 1], true) {
                 out.push(p - 1);
             }
         }
@@ -853,7 +897,14 @@ pub fn sheet(layout: &Layout, setup: &Setup, on_sheet: &[usize], furniture: &Fur
                 put(layout.body_left + (width - rw) * hf, top, hf, right.to_string(), true, m);
             };
             pair(layout.header_top, furniture.title, furniture.date, m);
-            pair(layout.footer_top, furniture.path, &(furniture.page_label)(pi + 1, total), m);
+            let label = (furniture.page_label)(pi + 1, total);
+            // (shortened in its middle: the file's name is at its end)
+            let room = (width - m.str(&label) - gap).max(0.0);
+            let path = {
+                let m = RefCell::new(&mut *m);
+                crate::paths::shorten_path(furniture.path, |s| m.borrow_mut().str(s) <= room)
+            };
+            pair(layout.footer_top, &path, &label, m);
         }
     }
     out
@@ -1035,6 +1086,36 @@ mod tests {
         );
         // the number ends before the text begins
         assert!(items[0].x + items[0].advances.iter().sum::<f32>() < items[1].x);
+    }
+
+    #[test]
+    fn a_long_path_keeps_its_end() {
+        let path = r"C:\Users\Somebody\Documents\a folder with a long name\another one that is long\and a third\notes.txt";
+        let furniture = Furniture { title: "notes.txt", date: "today", path, page_label: &|n, all| format!("{n}/{all}") };
+        let mut m = Measure::fixed(0.5);
+        let set = Setup { headers: true, ..setup() };
+        let laid = layout(src("x"), &set, &mut m);
+        let items = sheet(&laid, &set, &[0], &furniture, &mut m);
+        let footer = texts(&items).into_iter().find(|t| t.text.contains('…')).expect("the path is too long");
+        assert!(footer.text.starts_with("C:") && footer.text.ends_with("notes.txt"), "{}", footer.text);
+    }
+
+    #[test]
+    fn margins_that_leave_no_room() {
+        let wide = |margins_mm| Setup { margins_mm, ..setup() };
+        assert!(has_room(&wide([5.0; 4])));
+        assert!(!has_room(&wide([0.0, 100.0, 0.0, 110.0])));
+        assert!(!has_room(&wide([300.0, 0.0, 0.0, 0.0])));
+    }
+
+    #[test]
+    fn pages_not_wanted_any_more() {
+        let text = "x\n".repeat(20_000);
+        let mut m = Measure::fixed(0.5);
+        let asked = std::cell::Cell::new(0);
+        let stop = || asked.replace(asked.get() + 1) >= 2;
+        let some = layout_until(src(&text), &setup(), &mut m, &stop);
+        assert!(some.pages.len() < layout(src(&text), &setup(), &mut m).pages.len());
     }
 
     #[test]

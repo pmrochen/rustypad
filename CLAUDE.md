@@ -132,7 +132,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
   src/formats.rs      files' sizes and times as Settings › General has them written (Date format, Size format):
                       use it wherever the app shows either
   src/print_dialog.rs the Print dialog (Ctrl+P), Firefox's layout in rustyfiles' look: preview left,
-                      options right, the window dimmed (0.35, as rustyfiles' prompts); printers that save
+                      options right, the window dimmed (0.35, as rustyfiles' prompts); a text over 256 KB is laid
+                      out in the background, until other pages are wanted (`Wanted`), and Print waits; printers that save
                       a file (PDF, XPS, and Linux's "Save to PDF"; on Windows the file is first tried for writing,
                       as the driver asks for another one in its own window instead of failing) get the app's own save prompt, then print
                       in the background. File › Export › PDF Document (`export_pdf`, the command `ExportPdf`,
