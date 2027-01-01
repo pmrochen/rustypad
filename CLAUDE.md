@@ -272,7 +272,7 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       (rustypad-wordmark.svg for dark backgrounds, -on-light.svg; About) and the
                       README's banner (rustypad-banner.png; not built into the app)
 vendor/          temporary patched copies of crates.io crates (velopack, accesskit_windows, markdown,
-                 gpui-component), see each
+                 gpui-component, gpui-base), see each
                  VENDORED.md and "Vendored crates" below
 tools/make-icon  colours the graphite logo (`ICON_COLOURS`: ember, rustyfiles lite's colours, or graphite) into
                  rustypad.svg and rustypad-small.svg, renders those into rustypad.ico and rustypad.png, makes
@@ -632,7 +632,7 @@ release build and a start-up check (PORTING.md).
   - *Updates* had the same cause and are handled: inside a package none is checked for, downloaded or
     applied (`installer::applies_at_start`, `State::InOtherApp`), because it could delete the installed
     `current` and put the new one in the package's folder (rustyfiles issue 2022).
-- **Vendored crates (temporary)**: `vendor/` holds patched copies of four crates.io crates, used
+- **Vendored crates (temporary)**: `vendor/` holds patched copies of five crates.io crates, used
   through the workspace's `[patch.crates-io]` and excluded from the workspace. Each stays only until
   its fix is released upstream; its `VENDORED.md` says what changed and when to drop it. Changes are
   marked with `rustypad` comments. When a copy can go, delete its folder and its `[patch.crates-io]`
@@ -697,6 +697,13 @@ release build and a start-up check (PORTING.md).
     with the five changes. Up to 1.1.0 there
     was another, one background highlighting pass at a time; 1.2.0 highlights only what an edit changed
     ("After the move to gpui-kit 1.2").
+  - `vendor/gpui-base` (1.2.0, through gpui-kit, the editor), one change in `src/input`: word wrap no longer freezes the
+    window after a large edit (a paste, Sort lines, another letter case) or with a line of several megabytes (a minified
+    file). An edit wraps its first 64 KB, the lines after that wait for the next frames as after a new width, and a
+    line of 64 KB or more is wrapped in pieces (`text_wrapper/long_lines.rs`). Until then their rows are estimated, as
+    under "Wrapping over frames" below. Opening a line of 3.4 MB froze the window for 420 ms, now 10 ms; sorting
+    250,000 lines 2.6 s, now 0.66 s (Windows, `fast`; more in its `VENDORED.md`). The copy goes once gpui-kit
+    does this itself; without it nothing breaks, it is only slower.
 - Testing the UI on Windows from a script: when the desktop is locked, SendInput and screen capture
   are refused, but UI Automation still works. The app exposes its tree (title-bar Close, menu bar,
   menu items, the editor); the app's questions (`question.rs`, drawn in the window) and the Print

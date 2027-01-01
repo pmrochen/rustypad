@@ -167,6 +167,16 @@ impl WrapMap {
         self.wrapper.wrap_stale_rows(rows, deadline, cx)
     }
 
+    /// rustypad: see [`TextWrapper::set_frames_wrap`].
+    pub(super) fn set_frames_wrap(&mut self, frames_wrap: bool) {
+        self.wrapper.set_frames_wrap(frames_wrap);
+    }
+
+    /// rustypad: see [`TextWrapper::wrap_rows_on_screen`].
+    pub(super) fn wrap_rows_on_screen(&mut self, rows: Range<usize>, cx: &mut App) {
+        self.wrapper.wrap_rows_on_screen(rows, cx);
+    }
+
     /// Set the wrapping indent mode for continuation lines.
     pub(super) fn set_wrapping_indent(&mut self, wrapping_indent: WrappingIndent, cx: &mut App) {
         self.wrapper.set_wrapping_indent(wrapping_indent, cx);

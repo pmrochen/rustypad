@@ -1244,3 +1244,88 @@ fn lines_with_inline_elements_stop_waiting_once_wrapped(cx: &mut TestAppContext)
         }
     });
 }
+
+/// (rustypad) A long line wrapped in pieces, edited anywhere before and after it is done, and large
+/// pastes that leave their lines for later, all end as a full wrap does.
+#[cfg(target_os = "windows")]
+#[test]
+fn long_lines_and_large_edits_end_as_a_full_wrap() {
+    let platform = gpui_platform::current_platform(false);
+    let cx = TestAppContext::build_with_text_system(
+        gpui::TestDispatcher::new(0),
+        None,
+        platform.text_system(),
+    );
+    cx.update(|cx| {
+        let words = ["żółw", "a", "{\"id\":", "12345,", "中文字", "-", "longer-words", "  ", "x😀y"];
+        for (family, indent) in [("Arial", 0), ("Consolas", 0), ("Consolas", 12), ("Arial", 7)] {
+            let mut rng = Rng(7 + indent as u64);
+            let mut line = " ".repeat(indent);
+            while line.len() < 150_000 {
+                line.push_str(words[rng.below(words.len())]);
+                if rng.below(3) > 0 {
+                    line.push(' ');
+                }
+            }
+            let mut text = Rope::from(format!("first\n{line}\nlast").as_str());
+            let mut wrapper = TextWrapper::new(font(family), px(14.), Some(px(400.)));
+            wrapper.prepare_if_need(&text, cx);
+            wrapper.set_frames_wrap(true);
+            wrapper.begin_wrap_width(Some(px(311.5)), cx);
+            wrap_pieces(&mut wrapper, usize::MAX, cx);
+            assert_cold(&wrapper, cx);
+
+            let inserted = ["x", " ", "zażółć gęślą jaźń ", "\n", "", "中", "  \t "];
+            let large = format!("{line}{}", "a line of a large paste\n".repeat(6000));
+            for step in 0..60 {
+                let clip = |offset: usize| text.clip_offset(offset.min(text.len()), sum_tree::Bias::Left);
+                // near the start of the long line, near its end, or anywhere
+                let start = clip(match rng.below(3) {
+                    0 => 6 + rng.below(40),
+                    1 => 150_000 + rng.below(20),
+                    _ => rng.below(text.len()),
+                });
+                let end = clip(start + [0, 0, 1, 5, 300][rng.below(5)]);
+                let new = match step {
+                    20 => large.as_str(),
+                    _ => inserted[rng.below(inserted.len())],
+                };
+                let mut changed = text.clone();
+                changed.replace(start..end, new);
+                if rng.below(2) == 0 {
+                    wrapper.update(&changed, &(start..end), &Rope::from(new), cx);
+                } else {
+                    wrapper.update_batch(&text, &changed, &[(start..end, new.len())], cx);
+                }
+                text = changed;
+                for row in 0..wrapper.lines_count().min(12) {
+                    let line = wrapper.line(row).unwrap();
+                    assert_eq!(line.len(), text.line_len(row));
+                    assert_eq!(line.wrapped_lines[0].start, 0);
+                    assert!(line.wrapped_lines.windows(2).all(|w| w[0].end == w[1].start));
+                    assert_eq!(line.wrapped_lines.last().unwrap().end, line.len());
+                }
+                // Often the next edit comes before all is wrapped.
+                wrap_pieces(&mut wrapper, rng.below(4), cx);
+                if step % 6 == 5 {
+                    wrap_pieces(&mut wrapper, usize::MAX, cx);
+                    assert_cold(&wrapper, cx);
+                }
+            }
+            wrap_pieces(&mut wrapper, usize::MAX, cx);
+            assert_cold(&wrapper, cx);
+        }
+    });
+}
+
+/// (rustypad) Up to `calls` calls that each wrap a line, or a piece of a long one.
+#[cfg(target_os = "windows")]
+fn wrap_pieces(wrapper: &mut TextWrapper, calls: usize, cx: &mut App) {
+    for _ in 0..calls {
+        if !wrapper.has_stale_rows() {
+            return;
+        }
+        let end = wrapper.lines_count();
+        wrapper.wrap_stale_rows(0..end, Some(web_time::Instant::now()), cx);
+    }
+}

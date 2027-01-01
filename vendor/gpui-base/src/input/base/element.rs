@@ -257,6 +257,10 @@ fn compose_decoration_collections<'a>(
 /// wrapped even past it, and the lines off screen one at least.
 const WRAP_BUDGET: Duration = Duration::from_millis(4);
 
+/// rustypad: how long a scroll to a place waits for the lines in front of it, before it goes by
+/// estimated rows.
+pub(super) const SCROLL_WRAP_BUDGET: Duration = Duration::from_millis(12);
+
 #[cfg(test)]
 thread_local! {
     /// Replaces [`WRAP_BUDGET`] in tests; zero wraps one line off screen per frame.
@@ -288,8 +292,13 @@ struct ScrollAnchor {
 impl<M: InputModeKind> InputBaseState<M> {
     /// The text at the top of the viewport, or `None` while an explicit scroll waits to be
     /// applied: that scroll decides where the viewport goes.
+    ///
+    /// rustypad: unless it was worked out from estimated rows ([`Self::estimated_scroll_y`]): then
+    /// it means the text that is there by them.
     fn scroll_anchor(&self, line_height: Pixels) -> Option<ScrollAnchor> {
-        if self.deferred_scroll_offset.is_some() || self.deferred_scroll_y_f64.is_some() {
+        if (self.deferred_scroll_offset.is_some() || self.deferred_scroll_y_f64.is_some())
+            && !self.scroll_is_estimated()
+        {
             return None;
         }
         let row_count = self.display_map.display_row_count();
@@ -297,7 +306,12 @@ impl<M: InputModeKind> InputBaseState<M> {
             return None;
         }
         let line_height = f64::from(f32::from(line_height));
-        let scroll_top = (-self.effective_scroll_y_f64()).max(0.);
+        let scroll_y = if self.scroll_is_estimated() {
+            self.deferred_scroll_y_f64.unwrap_or_default()
+        } else {
+            self.effective_scroll_y_f64()
+        };
+        let scroll_top = (-scroll_y).max(0.);
         let row = ((scroll_top / line_height).floor() as usize).min(row_count - 1);
         let point = self
             .display_map
@@ -309,11 +323,24 @@ impl<M: InputModeKind> InputBaseState<M> {
         })
     }
 
+    /// rustypad: whether the scroll that waits was worked out from estimated rows.
+    fn scroll_is_estimated(&self) -> bool {
+        self.estimated_scroll_y.is_some() && self.estimated_scroll_y == self.deferred_scroll_y_f64
+    }
+
     /// Scroll so that `anchor`'s text is at the top of the viewport again.
     fn restore_scroll_anchor(&mut self, anchor: ScrollAnchor, line_height: Pixels) {
         let line_height = f64::from(f32::from(line_height));
         let row = self.display_map.offset_to_display_row(anchor.offset, false);
         let y = -(row as f64 * line_height + anchor.past_row_top);
+        if self.scroll_is_estimated() {
+            self.estimated_scroll_y = Some(y);
+            self.deferred_scroll_y_f64 = Some(y);
+            if let Some(offset) = self.deferred_scroll_offset.as_mut() {
+                offset.y = px(y as f32);
+            }
+            return;
+        }
         let delta = y - self.effective_scroll_y_f64();
         if delta.abs() <= f64::EPSILON {
             return;
@@ -345,7 +372,10 @@ impl<M: InputModeKind> InputBaseState<M> {
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) {
-        if self.mode.is_auto_grow() || self.is_single_line() {
+        // rustypad: only below do frames wrap the lines that an edit leaves
+        let frames_wrap = !(self.mode.is_auto_grow() || self.is_single_line());
+        self.display_map.set_frames_wrap(frames_wrap);
+        if !frames_wrap {
             if width_changed {
                 self.display_map.on_layout_changed(wrap_width, cx);
             }
@@ -395,7 +425,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             while end < line_count && rows < rows_above + screen_rows {
                 #[cfg(test)]
                 WALKED_LINES.with(|walked| walked.set(walked.get() + 1));
-                self.display_map.wrap_stale_lines(end..end + 1, None, cx);
+                self.display_map.wrap_lines_on_screen(end..end + 1, cx);
                 rows += self.display_map.visible_wrap_row_count_for_buffer_line(end);
                 // Lines hidden by a fold aren't on screen: they wait like the others.
                 end = self.display_map.next_visible_line(end);
@@ -4648,7 +4678,7 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> Element for TextElement<M, R
             }
             self.state.update(cx, |state, cx| {
                 for line in lines {
-                    state.display_map.wrap_stale_lines(line..line + 1, None, cx);
+                    state.display_map.wrap_lines_on_screen(line..line + 1, cx);
                 }
             });
             (resolved_scroll_y_f64, reveal_on_resize, resize_reveal_owned) =

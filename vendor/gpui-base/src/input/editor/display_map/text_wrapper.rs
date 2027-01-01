@@ -1,10 +1,13 @@
 use super::inline_line::InputLine;
 mod char_widths;
+// rustypad: long lines are wrapped in pieces
+mod long_lines;
 mod measurements;
 mod monospace;
 mod wrap_width;
 use char_widths::{CharWidths, LineWidths};
 use gpui::Half;
+use long_lines::{LONG_LINE_BYTES, Partial};
 use measurements::WidthMeasurements;
 use monospace::{MonospaceWidths, is_printable_ascii};
 use std::borrow::Cow;
@@ -480,7 +483,13 @@ pub(crate) struct LineItem {
     /// means the line still waits to be wrapped at the current width and font, and keeps its
     /// old rows, or rows estimated from its length, until then.
     generation: u32,
+    /// rustypad: how far a long line is wrapped that waits for the rest (see [`long_lines`]).
+    partial: Option<Partial>,
 }
+
+/// rustypad: an edit wraps this much of the text it changed at once; the lines after that wait for
+/// the next frames, as those of a text whose width changed.
+const EDIT_WRAP_BYTES: usize = 64 * 1024;
 
 impl LineItem {
     /// Get the bytes length of this line.
@@ -506,6 +515,7 @@ impl LineItem {
             wrapped_lines,
             valid_widths: WidthRange::all(),
             generation,
+            partial: None,
         }
     }
 }
@@ -792,6 +802,13 @@ pub(crate) struct TextWrapper {
     monospace: Option<Option<Rc<MonospaceWidths>>>,
     scratch: WrapScratch,
     char_widths: CharWidths,
+    /// rustypad: whether frames wrap the lines that wait (not in a field as tall as its text), so
+    /// that an edit can leave them some.
+    frames_wrap: bool,
+    /// rustypad: about how many bytes fill a row, for the lines that an edit leaves.
+    bytes_per_row: usize,
+    /// rustypad: set while the middle of a long line is wrapped: its indentation in characters.
+    piece_indent: Rc<std::cell::Cell<Option<usize>>>,
     /// Lets tests compare the summed-width path with the shaped one.
     #[cfg(test)]
     fast_non_ascii: bool,
@@ -814,11 +831,15 @@ impl TextWrapper {
             font_spans: Rc::from([]),
             width_measurements: Rc::default(),
             version: 0,
-            generation: 0,
+            // rustypad: 1, as a line of generation 0 waits to be wrapped
+            generation: 1,
             font_generation: 0,
             monospace: None,
             scratch: WrapScratch::default(),
             char_widths: CharWidths::default(),
+            frames_wrap: false,
+            bytes_per_row: usize::MAX,
+            piece_indent: Rc::default(),
             #[cfg(test)]
             fast_non_ascii: true,
             _initialized: false,
@@ -1016,6 +1037,7 @@ impl TextWrapper {
                     ),
                     valid_widths: WidthRange::empty(),
                     generation: self.generation,
+                    partial: None,
                 })
                 .collect::<Vec<_>>();
             self.lines = SumTree::from_iter(lines, &());
@@ -1064,6 +1086,25 @@ impl TextWrapper {
         cursor.item().map(|_| cursor.start().0)
     }
 
+    /// rustypad: whether frames wrap the lines that wait ([`Self::wrap_stale_rows`]), so that an
+    /// edit can leave them some.
+    pub(crate) fn set_frames_wrap(&mut self, frames_wrap: bool) {
+        self.frames_wrap = frames_wrap;
+    }
+
+    /// rustypad: whether this line is wrapped in pieces. Not with inline elements or inlays in it.
+    fn is_long(&self, line_start: usize, len: usize) -> bool {
+        if !self.frames_wrap || len < LONG_LINE_BYTES {
+            return false;
+        }
+        let first = self
+            .inline_metrics
+            .partition_point(|(range, _)| range.end < line_start);
+        self.inline_metrics
+            .get(first)
+            .is_none_or(|(range, _)| range.start > line_start + len)
+    }
+
     /// Wrap at the current width and font the lines of `rows` that still wait to be, in order,
     /// until `deadline` passes, one line at least. A line whose breaks stay the same is only
     /// marked as wrapped.
@@ -1073,6 +1114,22 @@ impl TextWrapper {
         &mut self,
         rows: Range<usize>,
         deadline: Option<Instant>,
+        cx: &mut App,
+    ) -> usize {
+        self.wrap_rows(rows, deadline, false, cx)
+    }
+
+    /// rustypad: wrap the waiting lines of `rows` for a frame that shows them: of a long line only
+    /// its start, if that is not wrapped yet.
+    pub(crate) fn wrap_rows_on_screen(&mut self, rows: Range<usize>, cx: &mut App) {
+        self.wrap_rows(rows, None, true, cx);
+    }
+
+    fn wrap_rows(
+        &mut self,
+        rows: Range<usize>,
+        deadline: Option<Instant>,
+        on_screen: bool,
         cx: &mut App,
     ) -> usize {
         let end = rows.end.min(self.lines_count());
@@ -1086,6 +1143,7 @@ impl TextWrapper {
         let generation = self.generation;
         let font_generation = self.font_generation;
         let wrapping_indent = self.wrapping_indent;
+        let piece_indent = self.piece_indent.clone();
         let text = self.text.clone();
         // Runs of consecutive lines, from their first row, with their new items.
         let mut runs: Vec<(usize, Vec<LineItem>)> = Vec::new();
@@ -1095,7 +1153,7 @@ impl TextWrapper {
             let mut started = false;
             while let Some(first) = this.next_stale_row(row).filter(|&first| first < end) {
                 let mut items = Vec::new();
-                let mut lines = LinesFrom::new(&text, first);
+                let mut lines = Some(LinesFrom::new(&text, first));
                 let mut cursor = this.lines.cursor::<BufferRows>(&());
                 cursor.seek(&BufferRows(first), Bias::Right);
                 row = first;
@@ -1108,8 +1166,47 @@ impl TextWrapper {
                         return row;
                     }
                     started = true;
-                    let (line_start, line_str) =
-                        lines.next().unwrap_or((text.len(), Cow::Borrowed("")));
+                    // rustypad: a long line is wrapped in pieces, and read in pieces
+                    if line.len >= LONG_LINE_BYTES {
+                        let line_start = text.line_start_offset(row);
+                        if this.is_long(line_start, line.len) {
+                            lines = None;
+                            let mut item = line.clone();
+                            let mut done = false;
+                            if !(on_screen && item.has_first_piece(generation)) {
+                                rewrapped = true;
+                                loop {
+                                    done = item.wrap_piece(
+                                        &text,
+                                        line_start,
+                                        wrap_width,
+                                        generation,
+                                        &piece_indent,
+                                        wrap_line,
+                                    );
+                                    if done
+                                        || on_screen
+                                        || deadline
+                                            .is_some_and(|deadline| Instant::now() >= deadline)
+                                    {
+                                        break;
+                                    }
+                                }
+                            }
+                            items.push(item);
+                            if !done && !on_screen {
+                                runs.push((first, items));
+                                return row;
+                            }
+                            row += 1;
+                            cursor.next();
+                            continue;
+                        }
+                    }
+                    let (line_start, line_str) = lines
+                        .get_or_insert_with(|| LinesFrom::new(&text, row))
+                        .next()
+                        .unwrap_or((text.len(), Cow::Borrowed("")));
                     let keeps_breaks = line.generation >= font_generation
                         && line.valid_widths.contains(wrap_width);
                     items.push(if keeps_breaks {
@@ -1240,7 +1337,81 @@ impl TextWrapper {
         new_text: &Rope,
         cx: &mut App,
     ) {
+        self.estimate_bytes_per_row(cx);
         self.update_wrapped(changed_text, range, new_text, Reuse::Nothing, cx);
+    }
+
+    /// rustypad: see [`Self::bytes_per_row`].
+    fn estimate_bytes_per_row(&mut self, cx: &App) {
+        if self.frames_wrap
+            && let Some(width) = self.wrap_width
+        {
+            self.bytes_per_row = self.estimated_bytes_per_row(width, cx);
+        }
+    }
+
+    /// rustypad: the line that an edit leaves for the next frames to wrap, or `None` for one that
+    /// is wrapped at once. `wrapped` counts the bytes that were.
+    fn left_for_frames(
+        &self,
+        text: &Rope,
+        line_start: usize,
+        len: usize,
+        wrapped: &mut usize,
+    ) -> Option<LineItem> {
+        if !self.frames_wrap {
+            return None;
+        }
+        if *wrapped >= EDIT_WRAP_BYTES || self.is_long(line_start, len) {
+            return Some(LineItem::estimated(
+                text,
+                line_start,
+                len,
+                self.bytes_per_row,
+            ));
+        }
+        *wrapped += len;
+        None
+    }
+
+    /// rustypad: the long line `row` after an edit within it, which replaced `edited` of `old_text`
+    /// and is the only one: the rows that it did not touch are kept, and those around it wrapped.
+    fn long_line_after_edit(
+        &self,
+        old_text: &Rope,
+        text: &Rope,
+        row: usize,
+        edited: &Range<usize>,
+        wrap_line: &mut dyn FnMut(&str, Pixels, usize) -> MeasuredWrap,
+    ) -> Option<LineItem> {
+        let wrap_width = self.wrap_width?;
+        let line_start = old_text.line_start_offset(row);
+        let new_len = text.line_len(row);
+        let old = self.line(row)?;
+        if edited.start < line_start
+            || edited.end > line_start + old.len
+            || old.len < LONG_LINE_BYTES
+            || !self.is_long(line_start, new_len)
+        {
+            return None;
+        }
+        let mut item = old.edited(
+            text,
+            line_start,
+            edited.start - line_start..edited.end - line_start,
+            new_len,
+            self.bytes_per_row,
+            self.generation,
+        );
+        item.wrap_piece(
+            text,
+            line_start,
+            wrap_width,
+            self.generation,
+            &self.piece_indent,
+            wrap_line,
+        );
+        Some(item)
     }
 
     /// Update the text wrapper for a sorted, disjoint batch of `(pre_edit_range, inserted_len)`
@@ -1255,6 +1426,8 @@ impl TextWrapper {
         if edits.is_empty() {
             return;
         }
+        self.estimate_bytes_per_row(cx);
+        let only_edit = (edits.len() == 1).then(|| edits[0].0.clone());
         let buffer_line_count = self.lines_count();
         let old_len = old_text.len();
         let new_len = changed_text.len();
@@ -1301,7 +1474,12 @@ impl TextWrapper {
         }
 
         self.with_wrap_line(Reuse::Nothing, cx, |this, wrap_line| {
-            this.splice_row_ranges(changed_text, &row_splices, wrap_line);
+            this.splice_row_ranges(
+                changed_text,
+                &row_splices,
+                only_edit.map(|range| (old_text, range)),
+                wrap_line,
+            );
         });
     }
 
@@ -1430,7 +1608,17 @@ impl TextWrapper {
         let mut char_widths = std::mem::take(&mut self.char_widths);
         #[cfg(test)]
         let fast_non_ascii = self.fast_non_ascii;
+        let piece_indent = self.piece_indent.clone();
         let mut wrap_line = |line_str: &str, wrap_width: Pixels, line_start: usize| {
+            // rustypad: the middle of a long line, whose rows are as wide as its indentation leaves
+            let (wrapping_indent, wrap_width) = match piece_indent.get() {
+                Some(0) => (WrappingIndent::None, wrap_width),
+                Some(indent) => (
+                    WrappingIndent::None,
+                    wrap_width - cached(&" ".repeat(indent)),
+                ),
+                None => (wrapping_indent, wrap_width),
+            };
             let mut fragments = Vec::new();
             let mut offset = 0;
             let mut inlays = Vec::new();
@@ -1847,19 +2035,20 @@ impl TextWrapper {
             wrapped_lines,
             valid_widths,
             generation,
+            partial: None,
         }
     }
 
     /// Splice several sorted, disjoint `(old_start_row, old_end_row, new_start_row, new_end_row)`
     /// edits into `self.lines` in a single forward `SumTree` pass.
-    fn splice_row_ranges<F>(
+    fn splice_row_ranges(
         &mut self,
         changed_text: &Rope,
         row_splices: &[(usize, usize, usize, usize)],
-        wrap_line: &mut F,
-    ) where
-        F: FnMut(&str, Pixels, usize) -> MeasuredWrap + ?Sized,
-    {
+        only_edit: Option<(&Rope, Range<usize>)>,
+        wrap_line: &mut dyn FnMut(&str, Pixels, usize) -> MeasuredWrap,
+    ) {
+        let mut wrapped = 0;
         if self.wrap_width.is_none() {
             self.update_plain(changed_text, row_splices);
             return;
@@ -1877,6 +2066,12 @@ impl TextWrapper {
                 let (line_start, line_str) = lines
                     .next()
                     .unwrap_or((changed_text.len(), Cow::Borrowed("")));
+                if let Some(item) =
+                    self.left_for_frames(changed_text, line_start, line_str.len(), &mut wrapped)
+                {
+                    new_lines.push(item);
+                    continue;
+                }
                 new_lines.push(Self::wrap_line_item(
                     wrap_width,
                     wrapping_indent,
@@ -1894,6 +2089,21 @@ impl TextWrapper {
                 new_tree.append(cursor.slice(&BufferRows(old_start_row), Bias::Right), &());
                 cursor.seek_forward(&BufferRows(old_end_row + 1), Bias::Right);
 
+                if let Some((old_text, edited)) = &only_edit
+                    && old_start_row == old_end_row
+                    && new_start_row == new_end_row
+                    && let Some(item) = self.long_line_after_edit(
+                        old_text,
+                        changed_text,
+                        old_start_row,
+                        edited,
+                        wrap_line,
+                    )
+                {
+                    new_tree.push(item, &());
+                    continue;
+                }
+
                 let mut new_lines =
                     Vec::with_capacity(new_end_row.saturating_sub(new_start_row) + 1);
                 let mut lines = LinesFrom::new(changed_text, new_start_row);
@@ -1901,6 +2111,15 @@ impl TextWrapper {
                     let (line_start, line_str) = lines
                         .next()
                         .unwrap_or((changed_text.len(), Cow::Borrowed("")));
+                    if let Some(item) = self.left_for_frames(
+                        changed_text,
+                        line_start,
+                        line_str.len(),
+                        &mut wrapped,
+                    ) {
+                        new_lines.push(item);
+                        continue;
+                    }
                     new_lines.push(Self::wrap_line_item(
                         wrap_width,
                         wrapping_indent,
@@ -1963,6 +2182,7 @@ impl TextWrapper {
         let wrap_width = self.wrap_width;
         let wrapping_indent = self.wrapping_indent;
         let generation = self.generation;
+        let mut wrapped = 0;
         let mut previous = self.lines.iter();
         debug_assert!(!reuse_rows || (new_start_row == 0 && range == &(0..self.text.len())));
 
@@ -1982,6 +2202,12 @@ impl TextWrapper {
                     });
                     continue;
                 }
+            }
+            if let Some(item) =
+                self.left_for_frames(changed_text, line_start, line_str.len(), &mut wrapped)
+            {
+                new_lines.push(item);
+                continue;
             }
             new_lines.push(Self::wrap_line_item(
                 wrap_width,
@@ -3355,6 +3581,7 @@ mod tests {
                     wrapped_lines: smallvec::smallvec![0..2],
                     valid_widths: WidthRange::empty(),
                     generation: 0,
+                    partial: None,
                 },
                 LineItem {
                     len: 4,
@@ -3362,6 +3589,7 @@ mod tests {
                     wrapped_lines: smallvec::smallvec![0..2, 2..4],
                     valid_widths: WidthRange::empty(),
                     generation: 0,
+                    partial: None,
                 },
                 LineItem {
                     len: 1,
@@ -3369,6 +3597,7 @@ mod tests {
                     wrapped_lines: smallvec::smallvec![0..1],
                     valid_widths: WidthRange::empty(),
                     generation: 0,
+                    partial: None,
                 },
             ],
             &(),
@@ -3544,6 +3773,7 @@ mod tests {
                     wrapped_lines: smallvec::smallvec![0..10],
                     valid_widths: WidthRange::empty(),
                     generation: 0,
+                    partial: None,
                 },
                 LineItem {
                     len: Rope::from("this one wraps").len(),
@@ -3551,6 +3781,7 @@ mod tests {
                     wrapped_lines: smallvec::smallvec![0..9, 9..14],
                     valid_widths: WidthRange::empty(),
                     generation: 0,
+                    partial: None,
                 },
             ],
             &(),
@@ -3604,6 +3835,7 @@ mod tests {
                     wrapped_lines: smallvec::smallvec![0..15],
                     valid_widths: WidthRange::empty(),
                     generation: 0,
+                    partial: None,
                 },
                 // range: 16..36
                 LineItem {
@@ -3612,6 +3844,7 @@ mod tests {
                     wrapped_lines: smallvec::smallvec![0..10, 10..20],
                     valid_widths: WidthRange::empty(),
                     generation: 0,
+                    partial: None,
                 },
                 // range: 37..56
                 LineItem {
@@ -3620,6 +3853,7 @@ mod tests {
                     wrapped_lines: smallvec::smallvec![0..9, 9..15, 15..20],
                     valid_widths: WidthRange::empty(),
                     generation: 0,
+                    partial: None,
                 },
                 // range: 57..79
                 LineItem {
@@ -3628,6 +3862,7 @@ mod tests {
                     wrapped_lines: smallvec::smallvec![0..22],
                     valid_widths: WidthRange::empty(),
                     generation: 0,
+                    partial: None,
                 },
             ],
             &(),

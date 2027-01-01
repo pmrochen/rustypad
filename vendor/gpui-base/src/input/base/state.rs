@@ -608,6 +608,9 @@ pub struct InputBaseState<M: InputModeKind> {
     /// Authoritative `f64` vertical scroll offset (`<= 0.0`) to preserve precision past `2^24` px.
     pub(crate) scroll_y_f64: f64,
     pub(crate) deferred_scroll_y_f64: Option<f64>,
+    /// rustypad: `deferred_scroll_y_f64` when it was worked out while lines above its place still
+    /// waited to be wrapped. It then moves with the text there.
+    pub(crate) estimated_scroll_y: Option<f64>,
     pub(crate) last_synced_handle_y: Cell<Pixels>,
     /// Authoritative `f64` scrollable height in pixels.
     pub(crate) scroll_height_f64: f64,
@@ -1203,6 +1206,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             scroll_size: gpui::size(px(0.), px(0.)),
             scroll_y_f64: 0.0,
             deferred_scroll_y_f64: None,
+            estimated_scroll_y: None,
             last_synced_handle_y: Cell::new(px(0.)),
             scroll_height_f64: 0.0,
             editor_scrollbar_snapshot: Cell::new(None),
@@ -3744,8 +3748,21 @@ impl<M: InputModeKind> InputBaseState<M> {
         // Lines above the target that still wait to be wrapped hold their old row counts, and
         // the frame that applies this scroll wraps more of them before it, so the row would
         // be off by the difference. Wrap them now: the target's row is then exact (#5052).
+        //
+        // rustypad: for a few milliseconds only, as a large text just pasted waits altogether. After
+        // that the lines around the target are wrapped, and the scroll moves with them.
+        let mut estimated = false;
         if self.display_map.has_stale_lines_in(0..row + 1) {
-            self.display_map.wrap_stale_lines(0..row + 1, None, cx);
+            let deadline = web_time::Instant::now() + super::element::SCROLL_WRAP_BUDGET;
+            estimated = self
+                .display_map
+                .wrap_stale_lines(0..row + 1, Some(deadline), cx)
+                <= row;
+            if estimated {
+                let near = super::element::viewport_visible_lines(bounds.size.height, line_height) + 1;
+                let lines = row.saturating_sub(near)..row + near;
+                self.display_map.wrap_lines_on_screen(lines, cx);
+            }
         }
 
         // Resolve the wrapped row even when the target is outside the last layout.
@@ -3825,6 +3842,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         scroll_offset.y = px(target_y_f64 as f32);
         self.deferred_scroll_offset = Some(scroll_offset);
         self.deferred_scroll_y_f64 = Some(target_y_f64);
+        self.estimated_scroll_y = estimated.then_some(target_y_f64);
         cx.notify();
     }
 

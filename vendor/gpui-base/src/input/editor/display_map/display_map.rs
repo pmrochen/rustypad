@@ -599,6 +599,23 @@ impl DisplayMap {
         next
     }
 
+    /// rustypad: see [`super::text_wrapper::TextWrapper::set_frames_wrap`].
+    pub(crate) fn set_frames_wrap(&mut self, frames_wrap: bool) {
+        self.wrap_map.set_frames_wrap(frames_wrap);
+    }
+
+    /// rustypad: wrap the waiting lines of `lines` for a frame that shows them: of a very long line
+    /// only its start.
+    pub(crate) fn wrap_lines_on_screen(&mut self, lines: Range<usize>, cx: &mut App) {
+        let version = self.wrap_map.wrapper().version();
+        self.wrap_map.wrap_rows_on_screen(lines, cx);
+        if self.wrap_map.wrapper().version() != version {
+            self.fold_map
+                .mark_dirty_with_wrap_count(self.wrap_map.wrap_row_count());
+            self.rebuild_fold_projection();
+        }
+    }
+
     /// Set the wrapping indent for continuation lines.
     pub fn set_wrapping_indent(&mut self, wrapping_indent: WrappingIndent, cx: &mut App) {
         self.wrap_map.set_wrapping_indent(wrapping_indent, cx);
