@@ -386,6 +386,7 @@
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "يحفظ الملفات تلقائيًا كما في VS Code: بعد مهلة، أو عند الانتقال إلى علامة تبويب أو تطبيق آخر، أو عندما تفقد النافذة التركيز. أما علامات التبويب بلا عنوان فيحتفظ بها الاسترداد.",
  "Saving": "الحفظ",
  "Saving writes other characters in their place, which can damage the file.": "يكتب الحفظ أحرفًا أخرى مكانها، وقد يتلف ذلك الملف.",
+ "Saving {name}": "جارٍ حفظ {name}",
  "Scale": "المقياس",
  "Scripting": "البرمجة النصية",
  "Scroll beyond the last line": "التمرير إلى ما بعد السطر الأخير",

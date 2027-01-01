@@ -386,6 +386,7 @@
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "Salva i file da solo, come VS Code: dopo un ritardo, quando passi a un’altra scheda o app, o quando la finestra perde lo stato attivo. Le schede senza titolo vengono conservate dal recupero.",
  "Saving": "Salvataggio",
  "Saving writes other characters in their place, which can damage the file.": "Il salvataggio scrive altri caratteri al loro posto, il che può danneggiare il file.",
+ "Saving {name}": "Salvataggio di {name}",
  "Scale": "Scala",
  "Scripting": "Scripting",
  "Scroll beyond the last line": "Scorri oltre l’ultima riga",

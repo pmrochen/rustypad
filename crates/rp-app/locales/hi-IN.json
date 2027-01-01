@@ -386,6 +386,7 @@
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.": "VS Code की तरह फ़ाइलें अपने आप सहेजता है: कुछ देर बाद, जब आप किसी दूसरे टैब या ऐप पर जाते हैं, या जब विंडो का फ़ोकस हट जाता है। बिना शीर्षक वाले टैब इसके बजाय पुनर्प्राप्ति द्वारा रखे जाते हैं।",
  "Saving": "सहेजना",
  "Saving writes other characters in their place, which can damage the file.": "सहेजने पर उनकी जगह दूसरे वर्ण लिखे जाते हैं, जिससे फ़ाइल खराब हो सकती है।",
+ "Saving {name}": "{name} सहेजा जा रहा है",
  "Scale": "स्केल",
  "Scripting": "स्क्रिप्टिंग",
  "Scroll beyond the last line": "अंतिम पंक्ति से आगे स्क्रॉल करें",

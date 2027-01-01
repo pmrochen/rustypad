@@ -23,7 +23,7 @@ use rp_core::text_ops;
 
 use crate::actions::*;
 use crate::controls::{Act as _, Look as _, square};
-use crate::document::{self, DocEvent, Document};
+use crate::document::{self, DocEvent, Document, Saving};
 use crate::question::Answer;
 use crate::t;
 use crate::theme::{self, Palette};
@@ -554,6 +554,20 @@ impl Workspace {
     /// Closes a tab, asking about unsaved changes first.
     pub fn close_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let doc = self.tabs.get(ix).and_then(Tab::doc).cloned();
+        if let Some(doc) = &doc
+            && let Some(saving) = doc.read(cx).saving()
+        {
+            let doc = doc.clone();
+            let closing = cx.spawn_in(window, async move |this, cx| {
+                let _ = saving.await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    if let Some(ix) = this.tabs.iter().position(|tab| tab.doc() == Some(&doc)) {
+                        this.close_tab(ix, window, cx);
+                    }
+                });
+            });
+            return closing.detach();
+        }
         if let Some(doc) = doc.filter(|doc| doc.read(cx).dirty) {
             // (one question at a time)
             if !crate::question::is_open(window, cx) {
@@ -909,6 +923,16 @@ impl Workspace {
     /// closes a tab or window afterwards must wait for the task, and may only do it after `Saved::Done`.
     #[must_use = "a save that is not waited for must be detached"]
     pub fn save_doc(&mut self, doc: &Entity<Document>, save_as: bool, window: &mut Window, cx: &mut Context<Self>) -> Task<Saved> {
+        if let Some(saving) = doc.read(cx).saving() {
+            let doc = doc.clone();
+            return cx.spawn_in(window, async move |this, cx| {
+                let _ = saving.await;
+                match this.update_in(cx, |this, window, cx| this.save_doc(&doc, save_as, window, cx)) {
+                    Ok(saved) => saved.await,
+                    Err(_) => Saved::Cancelled,
+                }
+            });
+        }
         if save_as || doc.read(cx).path.is_none() {
             return self.save_doc_as(doc, window, cx);
         }
@@ -966,10 +990,10 @@ impl Workspace {
                     1 => {}
                     _ => return Task::ready(Saved::Cancelled),
                 }
-                Task::ready(this.write_doc(&doc, path, window, cx))
+                this.write_doc(&doc, path, window, cx)
             });
         }
-        Task::ready(self.write_doc(doc, path, window, cx))
+        self.write_doc(doc, path, window, cx)
     }
 
     /// Goes on with a save after a question, with the number of the answer (`CANCEL` when there is none).
@@ -990,14 +1014,33 @@ impl Workspace {
     }
 
     /// Writes a document to `path` (its own file when `None`), and shows an error when that fails.
-    fn write_doc(&mut self, doc: &Entity<Document>, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Saved {
-        let result = doc.update(cx, |d, cx| d.save_to(path, false, window, cx));
-        if let Err(e) = &result {
-            self.error(&crate::i18n::tf("Couldn't save: {error}", &[("error", e)]), window, cx);
+    fn write_doc(&mut self, doc: &Entity<Document>, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Task<Saved> {
+        // (an Auto Save that began while a question or the Save as dialog was open)
+        if let Some(saving) = doc.read(cx).saving() {
+            let doc = doc.clone();
+            return cx.spawn_in(window, async move |this, cx| {
+                let _ = saving.await;
+                match this.update_in(cx, |this, window, cx| this.write_doc(&doc, path, window, cx)) {
+                    Ok(saved) => saved.await,
+                    Err(_) => Saved::Cancelled,
+                }
+            });
         }
-        crate::app::session_dirty(cx);
-        cx.notify();
-        if result.is_ok() { Saved::Done } else { Saved::Failed }
+        let result = doc.update(cx, |d, cx| d.save_to(path, false, window, cx));
+        cx.spawn_in(window, async move |this, cx| {
+            result.await.unwrap_or_else(|e| {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.error(&crate::i18n::tf("Couldn't save: {error}", &[("error", &e)]), window, cx);
+                });
+                Saved::Failed
+            })
+        })
+    }
+
+    /// The saves that are going on in this window: a document may be closed, or asked about, only when they have
+    /// ended.
+    pub fn saves(&self, cx: &App) -> Vec<Saving> {
+        self.tabs.iter().filter_map(Tab::doc).filter_map(|d| d.read(cx).saving()).collect()
     }
 
     /// The file has another program's content by now: asks before that is lost.
@@ -1121,6 +1164,14 @@ impl Workspace {
         if !autosave::should_save(mode, trigger, doc.read(cx).autosave_state()) {
             return;
         }
+        if let Some(saving) = doc.read(cx).saving() {
+            let doc = doc.clone();
+            let next = cx.spawn_in(window, async move |this, cx| {
+                let _ = saving.await;
+                let _ = this.update_in(cx, |this, window, cx| this.maybe_autosave(&doc, trigger, window, cx));
+            });
+            return next.detach();
+        }
         // another program's content is never replaced unasked: asked about now if the document is in front,
         // else when its tab or window comes back
         if doc.read(cx).changed_on_disk() {
@@ -1141,18 +1192,21 @@ impl Workspace {
             return;
         }
         let typing = trigger == Trigger::DelayElapsed;
-        match doc.update(cx, |d, cx| d.save_to(None, typing, window, cx)) {
-            Ok(()) => crate::app::session_dirty(cx),
-            Err(e) => {
-                log::warn!("auto save: {e}");
+        let result = doc.update(cx, |d, cx| d.save_to(None, typing, window, cx));
+        let doc = doc.clone();
+        cx.spawn_in(window, async move |_, cx| {
+            let Err(e) = result.await else { return };
+            log::warn!("auto save: {e}");
+            let _ = cx.update(|window, cx| {
                 // (tried again after the next edit, but said once)
                 if !doc.update(cx, |d, _| std::mem::replace(&mut d.autosave_notice_given, true)) {
                     let name = doc.read(cx).title();
                     let words = crate::i18n::tf("Auto Save couldn't save {name}: {error}", &[("name", &name), ("error", &e)]);
                     notice(NotificationType::Warning, words, window, cx);
                 }
-            }
-        }
+            });
+        })
+        .detach();
     }
 
     fn on_activation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1214,6 +1268,15 @@ impl Workspace {
     /// and GPUI panics when an entity is updated again from inside its own update. A caller that
     /// gets `true` saves it once this update has returned (`app::window_closing`).
     pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let saves = self.saves(cx);
+        if !saves.is_empty() {
+            let closing = cx.spawn_in(window, async move |this, cx| {
+                futures::future::join_all(saves).await;
+                let _ = this.update_in(cx, |this, window, cx| this.close_window(window, cx));
+            });
+            closing.detach();
+            return false;
+        }
         let recover = crate::settings::get(cx).recover_unsaved;
         // (counted as `app::window_closing` counts, windows still on their way included: a window
         // that closes unasked must be the one whose tabs that saves as the session)

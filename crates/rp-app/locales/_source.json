@@ -386,6 +386,7 @@
  "Saves files by themselves, as in VS Code: after a delay, when you switch to another tab or app, or when the window loses focus. Untitled tabs are kept by recovery instead.",
  "Saving",
  "Saving writes other characters in their place, which can damage the file.",
+ "Saving {name}",
  "Scale",
  "Scripting",
  "Scroll beyond the last line",
