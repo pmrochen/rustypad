@@ -475,7 +475,7 @@ impl Workspace {
         self.active = ix;
         self.focus_active(window, cx);
         let doc = self.active_doc().cloned();
-        self.find.update(cx, |f, cx| f.retarget(doc.as_ref(), cx));
+        self.find.update(cx, |f, cx| f.retarget(doc.as_ref(), window, cx));
         if let Some(d) = self.active_doc().cloned() {
             self.check_disk(&d, window, cx);
         }
@@ -1081,7 +1081,7 @@ impl Workspace {
                 }
                 // (the highlights of the find bar follow the text)
                 if self.find.read(cx).open {
-                    self.find.update(cx, |f, cx| f.refresh(false, cx));
+                    self.find.update(cx, |f, cx| f.refresh(false, window, cx));
                 }
                 if autosave::uses_timer(crate::settings::get(cx).autosave) {
                     let delay = crate::settings::get(cx).autosave_delay_ms as u64;
