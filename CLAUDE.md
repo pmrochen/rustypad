@@ -382,6 +382,13 @@ a separate single-instance group.
   (`Document::changed_on_disk`, looked at right before writing). `session.json` is only the list of tabs: when it
   is damaged, gone or older than a recovery copy, `Session::recover` gives the copies their tabs back (and keeps
   the damaged file as `session.damaged.json`). A start on the Home page still brings back unsaved text.
+- **A save changes only what was edited** (January 2027, `Workspace::ask_then_write`): a file with bytes that are no
+  text in its encoding (`Document::lossy`; damaged UTF-8 stays UTF-8) or a program with mixed line endings is saved only
+  after a question, and so is a text with letters that the chosen encoding does not have (they would become codes such
+  as `&#28450;`; the main answer is Save as UTF-8). Auto Save leaves such a file alone and says so once. Mixed line
+  endings of a text are only mentioned, at the first edit. Another encoding or line ending chosen for a file is an
+  unsaved change, for the next start too (`TabSession::file_encoding`). GB18030 is used for what chardetng calls GBK,
+  as GBK lacks the rarer characters; not when the file has GBK's one-byte euro sign.
 - **Never block the UI thread** with file or network I/O: use `cx.background_spawn` /
   `cx.spawn_in(window, …)` and come back with `update_in`.
 - **Overlapping saves** (`rp_core::latest`): the session, the recovery copies and the settings are written

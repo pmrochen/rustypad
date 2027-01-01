@@ -32,6 +32,13 @@ pub struct TabSession {
     pub language: Option<String>,
     pub encoding: TextEncoding,
     pub eol: Eol,
+    /// The encoding the file has, where another one was chosen for the next save (None: `encoding`). Its
+    /// line ending is read from it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_encoding: Option<TextEncoding>,
+    /// The encoding was chosen for the file, not detected.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub encoding_forced: bool,
     /// Cursor as a byte offset into the text.
     pub cursor: usize,
     pub scroll_y: f64,

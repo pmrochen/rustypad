@@ -766,6 +766,14 @@ impl Workspace {
                     }
                 });
                 crate::settings::update_quiet(cx, |s| s.note_recent(&path.display().to_string(), rp_core::recent::now()));
+                if let Some(line) = doc.read(cx).first_damaged_line() {
+                    let (line, name) = (line.to_string(), doc.read(cx).title());
+                    let words = crate::i18n::tf(
+                        "Line {line} of {name} has bytes that are not text. They are shown as �.",
+                        &[("line", &line), ("name", &name)],
+                    );
+                    notice(NotificationType::Warning, words, window, cx);
+                }
                 self.replace_or_insert(doc, batch, window, cx);
             }
             Err(e) => self.error(
@@ -823,7 +831,7 @@ impl Workspace {
                 self.tabs.push(Tab { kind: TabKind::Home });
                 continue;
             }
-            let file = tab.path.as_ref().and_then(|p| document::read_file(std::path::Path::new(p), tab.dirty.then_some(tab.encoding)).ok());
+            let file = tab.path.as_ref().and_then(|p| document::read_file(std::path::Path::new(p), Document::encoding_to_read(tab)).ok());
             let backup = if tab.dirty || tab.path.is_none() { store.as_ref().and_then(|s| s.read(tab.id)) } else { None };
             // a file that is gone and had no unsaved text: nothing to bring back
             if tab.path.is_some() && file.is_none() && backup.is_none() {
@@ -891,7 +899,77 @@ impl Workspace {
         if doc.read(cx).changed_on_disk() {
             return self.ask_then_replace(doc, window, cx);
         }
-        Task::ready(self.write_doc(doc, None, window, cx))
+        self.ask_then_write(doc, None, window, cx)
+    }
+
+    /// Writes a document as `write_doc`, but asks first when that would lose something nobody has edited:
+    /// bytes of the file that are no text, or characters that the encoding does not have.
+    fn ask_then_write(
+        &mut self,
+        doc: &Entity<Document>,
+        path: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Task<Saved> {
+        let d = doc.read(cx);
+        let name = d.title();
+        // (another file is a copy: the bytes stay in the document's own)
+        let over_itself = path.is_none() || path == d.path;
+        if over_itself && d.save_damages_file() {
+            let answer = crate::question::ask(
+                crate::i18n::tf("{name} has bytes that are not text.", &[("name", &name)]),
+                Some(t!("Saving writes other characters in their place, which can damage the file.").to_string()),
+                [Answer::main(t!("Save as…")), Answer::plain(t!("Save anyway")), Answer::plain(t!("Cancel"))],
+                window,
+                cx,
+            );
+            let doc = doc.clone();
+            return self.after_answer(answer, window, cx, move |this, answer, window, cx| match answer {
+                0 => this.save_doc_as(&doc, window, cx),
+                1 => {
+                    doc.update(cx, |d, _| d.accept_damage());
+                    this.ask_then_write(&doc, path, window, cx)
+                }
+                _ => Task::ready(Saved::Cancelled),
+            });
+        }
+        if let Some(c) = d.unmappable(cx) {
+            let (encoding, code) = (d.encoding.display_name(), format!("&#{};", c as u32));
+            let answer = crate::question::ask(
+                crate::i18n::tf("{name} has characters that {encoding} doesn't have.", &[("name", &name), ("encoding", &encoding)]),
+                Some(crate::i18n::tf("They would be saved as codes: {char} as {code}.", &[("char", &c.to_string()), ("code", &code)])),
+                [Answer::main(t!("Save as UTF-8")), Answer::plain(t!("Save anyway")), Answer::plain(t!("Cancel"))],
+                window,
+                cx,
+            );
+            let doc = doc.clone();
+            return self.after_answer(answer, window, cx, move |this, answer, window, cx| {
+                match answer {
+                    0 => doc.update(cx, |d, cx| d.set_encoding(TextEncoding::Utf8, cx)),
+                    1 => {}
+                    _ => return Task::ready(Saved::Cancelled),
+                }
+                Task::ready(this.write_doc(&doc, path, window, cx))
+            });
+        }
+        Task::ready(self.write_doc(doc, path, window, cx))
+    }
+
+    /// Goes on with a save after a question, with the number of the answer (`CANCEL` when there is none).
+    fn after_answer(
+        &mut self,
+        answer: futures::channel::oneshot::Receiver<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, usize, &mut Window, &mut Context<Self>) -> Task<Saved> + 'static,
+    ) -> Task<Saved> {
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await.unwrap_or(CANCEL);
+            match this.update_in(cx, |this, window, cx| then(this, answer, window, cx)) {
+                Ok(saved) => saved.await,
+                Err(_) => Saved::Cancelled,
+            }
+        })
     }
 
     /// Writes a document to `path` (its own file when `None`), and shows an error when that fails.
@@ -916,16 +994,10 @@ impl Workspace {
             cx,
         );
         let doc = doc.clone();
-        cx.spawn_in(window, async move |this, cx| {
-            let saved = match answer.await {
-                Ok(0) => this.update_in(cx, |this, window, cx| this.save_doc_as(&doc, window, cx)),
-                Ok(1) => this.update_in(cx, |this, window, cx| Task::ready(this.write_doc(&doc, None, window, cx))),
-                _ => return Saved::Cancelled,
-            };
-            match saved {
-                Ok(saved) => saved.await,
-                Err(_) => Saved::Cancelled,
-            }
+        self.after_answer(answer, window, cx, move |this, answer, window, cx| match answer {
+            0 => this.save_doc_as(&doc, window, cx),
+            1 => this.ask_then_write(&doc, None, window, cx),
+            _ => Task::ready(Saved::Cancelled),
         })
     }
 
@@ -943,7 +1015,10 @@ impl Workspace {
         let doc = doc.clone();
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(path))) = rx.await else { return Saved::Cancelled };
-            this.update_in(cx, |this, window, cx| this.write_doc(&doc, Some(path), window, cx)).unwrap_or(Saved::Cancelled)
+            match this.update_in(cx, |this, window, cx| this.ask_then_write(&doc, Some(path), window, cx)) {
+                Ok(saved) => saved.await,
+                Err(_) => Saved::Cancelled,
+            }
         })
     }
 
@@ -984,6 +1059,9 @@ impl Workspace {
     fn on_doc_event(&mut self, doc: &Entity<Document>, ev: &DocEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             DocEvent::Changed => {
+                if let Some(words) = doc.update(cx, |d, _| d.save_notice()) {
+                    notice(NotificationType::Warning, words, window, cx);
+                }
                 // (the highlights of the find bar follow the text)
                 if self.find.read(cx).open {
                     self.find.update(cx, |f, cx| f.refresh(false, cx));
@@ -1032,6 +1110,17 @@ impl Workspace {
         if doc.read(cx).changed_on_disk() {
             if window.is_window_active() && self.active_doc() == Some(doc) {
                 self.check_disk(doc, window, cx);
+            }
+            return;
+        }
+        // (nobody is there to answer a question: the file is left alone)
+        if doc.read(cx).save_damages_file() || doc.read(cx).unmappable(cx).is_some() {
+            if !doc.update(cx, |d, _| std::mem::replace(&mut d.autosave_notice_given, true)) {
+                let words = crate::i18n::tf(
+                    "Auto Save left {name} alone, as some of its characters would be lost. Save it yourself to choose what happens.",
+                    &[("name", &doc.read(cx).title())],
+                );
+                notice(NotificationType::Warning, words, window, cx);
             }
             return;
         }
@@ -1259,14 +1348,7 @@ impl Workspace {
     }
 
     pub fn set_eol(&mut self, eol: Eol, window: &mut Window, cx: &mut Context<Self>) {
-        self.with_doc(window, cx, |d, _, cx| {
-            if d.eol != eol {
-                d.eol = eol;
-                // the line ending is part of the file: changing it is an unsaved change
-                d.dirty = true;
-                cx.emit(DocEvent::Meta);
-            }
-        });
+        self.with_doc(window, cx, |d, _, cx| d.set_eol(eol, cx));
     }
 
     pub fn set_encoding(&mut self, enc: TextEncoding, reopen: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -1278,13 +1360,7 @@ impl Workspace {
                 self.error(&e, window, cx);
             }
         } else {
-            d.update(cx, |d, cx| {
-                d.encoding = enc;
-                if d.path.is_some() {
-                    d.dirty = true;
-                }
-                cx.emit(DocEvent::Meta);
-            });
+            d.update(cx, |d, cx| d.set_encoding(enc, cx));
         }
         cx.notify();
     }
