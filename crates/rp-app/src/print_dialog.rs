@@ -28,12 +28,13 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures::channel::oneshot;
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::NotificationType;
-use gpui_kit::component::{Icon, h_flex, v_flex};
+use gpui_kit::component::{Icon, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rp_core::print::{self as layout, Duplex, Margins, Measure, PageSet, Paper, PrintPrefs, Setup, Source};
@@ -42,6 +43,7 @@ use rp_win::print::{Capabilities, Job, Printer};
 use crate::controls::{Act as _, Look as _, around, dialog_card, dialog_size, modal, switch_track, tick_box};
 use crate::ctx_menu::{self, ContextMenu, Item};
 use crate::document::Document;
+use crate::i18n::{row, rtl};
 use crate::print_pages::{self, Names, Type, measure, page_label};
 use crate::print_preview::{self, Built, Content, Measured};
 use crate::t;
@@ -49,11 +51,27 @@ use crate::tasks::{self, Progress};
 use crate::theme::{self, Palette};
 use crate::workspace::{OnPress as _, Workspace, a11y_listener, notice};
 
+/// The choices beside the pages: as wide as this, narrower where the pages would get less than `PAGES_W`.
 const PANEL_W: f32 = 340.;
+const PANEL_MIN_W: f32 = 280.;
+const PAGES_W: f32 = 300.;
 /// The export's dialog: as wide as the app's questions.
 const EXPORT_W: f32 = 440.;
 /// The page buttons' bar under the preview.
 const NAV_H: f32 = 56.;
+/// A longer text is laid out in the background.
+const LATER: usize = 256 * 1024;
+/// The widest margin that can be typed, in mm.
+const WIDEST_MARGIN: f32 = 100.;
+
+/// Pages that somebody waits for: once it is dropped, the work on them stops.
+struct Wanted(Arc<AtomicBool>);
+
+impl Drop for Wanted {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
 
 pub struct PrintDialog {
     ws: WeakEntity<Workspace>,
@@ -90,6 +108,10 @@ pub struct PrintDialog {
     more: bool,
     pages_input: Entity<InputState>,
     margin_inputs: [Entity<InputState>; 4],
+    /// Which of their boxes have no margin in them.
+    bad_margins: [bool; 4],
+    /// The margins leave room for the text.
+    room: bool,
 
     layout: layout::Layout,
     setup: Setup,
@@ -103,6 +125,7 @@ pub struct PrintDialog {
     /// The preview being made ready, and its pages being laid out (a newer one replaces it).
     build_task: Option<Task<()>>,
     pages_task: Option<Task<()>>,
+    wanted: Option<Wanted>,
     anchors: Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>,
     preview: Rc<std::cell::Cell<Bounds<Pixels>>>,
     pictures: print_preview::Shown,
@@ -239,13 +262,17 @@ impl PrintDialog {
         })];
         for (i, input) in margin_inputs.iter().enumerate() {
             subs.push(cx.subscribe_in(input, window, move |this: &mut Self, input, ev: &InputEvent, _, cx| {
-                if matches!(ev, InputEvent::Change)
-                    && let Ok(v) = input.read(cx).value().trim().replace(',', ".").parse::<f32>()
-                    && v.is_finite()
-                {
-                    this.prefs.custom_margins_mm[i] = v.clamp(0., 100.);
+                if !matches!(ev, InputEvent::Change) {
+                    return;
+                }
+                let typed = input.read(cx).value().trim().replace(',', ".").parse::<f32>();
+                let margin = typed.ok().filter(|v| (0. ..=WIDEST_MARGIN).contains(v));
+                this.bad_margins[i] = margin.is_none();
+                if let Some(v) = margin {
+                    this.prefs.custom_margins_mm[i] = v;
                     this.relayout(cx);
                 }
+                cx.notify();
             }));
         }
         let mut this = Self {
@@ -274,6 +301,8 @@ impl PrintDialog {
             more: false,
             pages_input,
             margin_inputs,
+            bad_margins: [false; 4],
+            room: true,
             layout: no_pages(),
             setup: Setup {
                 sheet_mm: (210., 297.),
@@ -296,6 +325,7 @@ impl PrintDialog {
             margins_task: None,
             build_task: None,
             pages_task: None,
+            wanted: None,
             anchors: Default::default(),
             preview: Default::default(),
             pictures: Default::default(),
@@ -414,26 +444,30 @@ impl PrintDialog {
     }
 
     fn relayout(&mut self, cx: &mut Context<Self>) {
+        let paper = self.paper();
+        self.setup = self.typ.setup(&self.prefs, &paper, self.min_margins, self.tab_size);
+        self.room = layout::has_room(&self.setup);
         // (the export's dialog shows no pages: they are made once its choices are final)
         if self.export {
             cx.notify();
             return;
         }
-        let paper = self.paper();
-        self.setup = self.typ.setup(&self.prefs, &paper, self.min_margins, self.tab_size);
         self.pages_task = None;
+        self.wanted = None;
         if self.shows_preview() {
             self.lay_out_preview(cx);
         }
         // (looked at again: there may turn out to be no preview to show)
         if !self.shows_preview() {
             let (range, first_line, cursor) = self.source_range();
-            if self.exporting {
-                // (nobody waits for these pages: the user types on)
+            // (for the export's pages nobody waits: the user types on)
+            if self.exporting || range.len() > LATER {
                 self.layout.pages.clear();
                 let (text, setup, faces, ts) = (self.text.clone(), self.setup.clone(), self.typ.faces.clone(), cx.text_system().clone());
                 self.lay_out_later(
-                    move || layout::layout(Source { text: &text[range], first_line, cursor }, &setup, &mut measure(ts, &faces)),
+                    move |stop| {
+                        layout::layout_until(Source { text: &text[range], first_line, cursor }, &setup, &mut measure(ts, &faces), stop)
+                    },
                     cx,
                 );
             } else {
@@ -488,20 +522,23 @@ impl PrintDialog {
         };
         let Ok(built) = built else { return };
         let (setup, faces, ts) = (self.setup.clone(), self.typ.faces.clone(), cx.text_system().clone());
-        let work = move || layout::rich::layout(&built.doc, built.cursor.unwrap_or(0), &setup, &mut Measured::new(ts, &faces));
+        let work =
+            move |_: &dyn Fn() -> bool| layout::rich::layout(&built.doc, built.cursor.unwrap_or(0), &setup, &mut Measured::new(ts, &faces));
         if !content.large() {
-            self.layout = work();
+            self.layout = work(&|| false);
             return;
         }
         self.layout.pages.clear();
         self.lay_out_later(work, cx);
     }
 
-    /// Lays the pages out in the background.
-    fn lay_out_later(&mut self, work: impl FnOnce() -> layout::Layout + Send + 'static, cx: &mut Context<Self>) {
+    /// Lays the pages out in the background, until other ones are wanted.
+    fn lay_out_later(&mut self, work: impl FnOnce(&dyn Fn() -> bool) -> layout::Layout + Send + 'static, cx: &mut Context<Self>) {
+        let stop = Arc::new(AtomicBool::new(false));
+        self.wanted = Some(Wanted(stop.clone()));
         self.pages_task = Some(cx.spawn(async move |this, cx| {
             let started = std::time::Instant::now();
-            let laid = cx.background_spawn(async move { work() }).await;
+            let laid = cx.background_spawn(async move { work(&|| stop.load(Ordering::Relaxed)) }).await;
             log::info!("print: {} pages laid out in {:?}", laid.pages.len(), started.elapsed());
             let _ = this.update(cx, |this, cx| {
                 this.pages_task = None;
@@ -584,7 +621,22 @@ impl PrintDialog {
     }
 
     fn can_print(&self) -> bool {
-        !self.prefs.printer.is_empty() && !self.sheets.is_empty() && !self.busy()
+        self.can_export() && !self.sheets.is_empty() && !self.busy()
+    }
+
+    fn can_export(&self) -> bool {
+        !self.prefs.printer.is_empty() && self.margins_problem().is_none()
+    }
+
+    /// What is wrong with the margins typed.
+    fn margins_problem(&self) -> Option<&'static str> {
+        if self.prefs.margins != Margins::Custom {
+            None
+        } else if self.bad_margins.contains(&true) {
+            Some(t!("Margins must be between 0 and 100 mm."))
+        } else {
+            (!self.room).then(|| t!("The margins leave no room for the text."))
+        }
     }
 
     fn print(&mut self, devmode: Option<Vec<u8>>, window: &mut Window, cx: &mut Context<Self>) {
@@ -613,6 +665,9 @@ impl PrintDialog {
 
     /// OK of the export's dialog: remembers the choices, closes it and exports.
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_export() {
+            return;
+        }
         let prefs = (&self.prefs).into();
         crate::settings::update_quiet(cx, |s| s.export_pdf = prefs);
         close(&self.ws, window, cx);
@@ -821,7 +876,12 @@ fn anchor(anchors: &Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>, id: &'st
 }
 
 fn label(p: &Palette, text: &str) -> Div {
-    div().text_color(p.text).text_sm().mb(px(6.)).child(text.to_string())
+    words().text_color(p.text).text_sm().mb(px(6.)).child(text.to_string())
+}
+
+/// Text that starts at the side where the language does.
+fn words() -> Div {
+    if rtl() { div().text_right() } else { div() }
 }
 
 /// A field that opens a list, under its name.
@@ -844,7 +904,7 @@ impl ListField {
     /// The field as it is drawn, for screen readers a combo box.
     fn draw(&self, p: &Palette) -> Stateful<Div> {
         let sign = |icon: L, side: f32| Icon::new(icon).text_color(p.text_secondary).size(px(side));
-        let el = h_flex()
+        let el = row()
             .id(self.id)
             .role(Role::ComboBox)
             .aria_label(self.name)
@@ -860,7 +920,7 @@ impl ListField {
             .w_full()
             .text_sm()
             .children(self.icon.map(|icon| sign(icon, 16.)))
-            .child(div().flex_1().one_line().child(self.shown.clone()))
+            .child(words().flex_1().one_line().child(self.shown.clone()))
             .child(sign(L::ChevronDown, 14.));
         if self.enabled { el.cursor_pointer().hover(|look| look.bg(p.pressed)) } else { el.text_color(p.text_tertiary) }
     }
@@ -905,13 +965,13 @@ impl Spin {
             .text_center()
             .when(self.unused, |d| d.text_color(p.text_tertiary))
             .child(words);
-        h_flex().items_center().gap_2().text_sm().child(sign(1, L::Minus, down)).child(number).child(sign(2, L::Plus, up))
+        row().items_center().gap_2().text_sm().child(sign(1, L::Minus, down)).child(number).child(sign(2, L::Plus, up))
     }
 }
 
 /// A check box; one that means nothing now is dimmed and keeps its state.
 fn check_box(p: &Palette, id: &'static str, on: bool, enabled: bool, text: &str) -> Stateful<Div> {
-    let el = h_flex().id(id).role(Role::CheckBox).aria_label(text.to_string()).switched(on).grayed(!enabled);
+    let el = row().id(id).role(Role::CheckBox).aria_label(text.to_string()).switched(on).grayed(!enabled);
     let el = if enabled { el.cursor_pointer() } else { el.opacity(0.4) };
     el.items_center().gap_2().py(px(5.)).text_sm().child(tick_box(p, on, p.text_secondary)).child(text.to_string())
 }
@@ -924,7 +984,7 @@ fn radio(p: &Palette, id: &'static str, on: bool, text: &str) -> Stateful<Div> {
     } else {
         ring.border_color(p.text_secondary).hover(|look| look.bg(p.hover))
     };
-    let el = h_flex().id(id).role(Role::RadioButton).aria_label(text.to_string()).switched(on);
+    let el = row().id(id).role(Role::RadioButton).aria_label(text.to_string()).switched(on);
     el.items_center().gap_2().text_sm().cursor_pointer().child(ring).child(text.to_string())
 }
 
@@ -939,10 +999,16 @@ fn button(p: &Palette, id: &'static str, text: &str, main: bool, enabled: bool) 
     el.cursor_pointer().hover(|look| look.opacity(0.9)).active(|look| look.opacity(0.8))
 }
 
+/// What is wrong with a box, under it.
+fn problem(p: &Palette, id: &'static str, text: impl Into<SharedString>) -> Stateful<Div> {
+    let text = text.into();
+    words().id(id).announced(text.clone()).text_color(p.danger).text_xs().mt_1().child(text)
+}
+
 /// A text box in a field's frame, red while what is in it is `bad`.
 fn boxed(p: &Palette, input: &Entity<InputState>, name: SharedString, bad: bool) -> Div {
     let input = Input::new(input).appearance(false).aria_label(name).text_sm();
-    let el = h_flex().framed(p).bg(p.content_bg).items_center().px_2().h(px(32.)).child(input);
+    let el = row().framed(p).bg(p.content_bg).items_center().px_2().h(px(32.)).child(input);
     if bad { el.border_color(p.danger) } else { el }
 }
 
@@ -962,7 +1028,7 @@ impl Render for PrintDialog {
             card.w(px(EXPORT_W)).max_w(relative(0.92)).max_h(size.height).child(self.render_export(&p, cx))
         } else {
             let (pages, options) = (self.render_preview(&p, cx), self.render_options(&p, window, cx));
-            card.w(size.width).h(size.height).child(crate::i18n::row().flex_1().min_h_0().child(pages).child(options))
+            card.w(size.width).h(size.height).child(row().flex_1().min_h_0().child(pages).child(options))
         };
         let keys = cx.listener(Self::on_key);
         let name = if export { t!("Export as PDF") } else { t!("Print") };
@@ -981,12 +1047,14 @@ impl PrintDialog {
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let in_box = window.focused(cx).is_some_and(|focused| focused != self.focus);
         let here = self.sheet_ix as isize;
+        // (as the arrows on the page buttons)
+        let (back, on) = if rtl() { ("right", "left") } else { ("left", "right") };
         match ev.keystroke.key.as_str() {
             "enter" if !ev.is_held && self.export => self.confirm(window, cx),
             "enter" if !ev.is_held => self.print(None, window, cx),
             "escape" => close(&self.ws, window, cx),
-            "left" | "pageup" if !in_box => return self.step_sheet(here - 1, cx),
-            "right" | "pagedown" if !in_box => return self.step_sheet(here + 1, cx),
+            key if !in_box && (key == back || key == "pageup") => return self.step_sheet(here - 1, cx),
+            key if !in_box && (key == on || key == "pagedown") => return self.step_sheet(here + 1, cx),
             "home" if !in_box => return self.step_sheet(0, cx),
             "end" if !in_box => return self.step_sheet(isize::MAX, cx),
             _ => return,
@@ -1071,44 +1139,54 @@ impl PrintDialog {
         let ix = self.sheet_ix;
         let page_text: SharedString =
             crate::i18n::tf("{page} of {count}", &[("page", &(ix + 1).min(count).to_string()), ("count", &count.to_string())]).into();
+        // in a small window there is no room for all the buttons
+        let width = f32::from(area.size.width);
+        let (wide, tight) = (width >= 288., width < 210.);
+        let [first, previous, next, last] = if rtl() {
+            [L::ChevronsRight, L::ChevronRight, L::ChevronLeft, L::ChevronsLeft]
+        } else {
+            [L::ChevronsLeft, L::ChevronLeft, L::ChevronRight, L::ChevronsRight]
+        };
+        // (numbers around a word of Arabic or Hebrew: without the marks they change places)
+        let page_shown: SharedString = if rtl() { format!("\u{200f}{page_text}\u{200f}").into() } else { page_text.clone() };
         let turn = |id: &'static str, icon: L, name: &'static str, enabled: bool, to: isize, cx: &mut Context<Self>| {
             let el = div().id(id).role(Role::Button).aria_label(name).grayed(!enabled).centred();
-            let el = el.w(px(40.)).h_full().child(Icon::new(icon).size(px(16.)));
+            let el = el.w(px(if tight { 32. } else { 40. })).h_full().child(Icon::new(icon).size(px(16.)));
             if enabled {
                 el.cursor_pointer().hover(|look| look.bg(p.hover)).on_press(cx, move |this, _, cx| this.step_sheet(to, cx))
             } else {
                 el.text_color(p.text_tertiary)
             }
         };
-        let nav = h_flex()
+        let nav = row()
             .framed(p)
             .bg(p.card_bg)
             .shadow_sm()
             .overflow_hidden()
             .h(px(36.))
             .text_sm()
-            .child(turn("pv-first", L::ChevronsLeft, t!("First page"), ix > 0, 0, cx))
-            .child(turn("pv-prev", L::ChevronLeft, t!("Previous page"), ix > 0, ix as isize - 1, cx))
+            .when(wide, |d| d.child(turn("pv-first", first, t!("First page"), ix > 0, 0, cx)))
+            .child(turn("pv-prev", previous, t!("Previous page"), ix > 0, ix as isize - 1, cx))
             .child(
                 // (heard when it changes: paging with the keys or the buttons)
                 div()
                     .id("pv-page")
-                    .announced(page_text.clone())
+                    .announced(page_text)
                     .centred()
                     .h_full()
-                    .min_w(px(96.))
-                    .px_3()
+                    .whitespace_nowrap()
+                    .map(|d| if tight { d.px_1() } else { d.min_w(px(96.)).px_3() })
                     .border_color(p.border)
                     .border_l_1()
                     .border_r_1()
-                    .child(page_text),
+                    .child(page_shown),
             )
-            .child(turn("pv-next", L::ChevronRight, t!("Next page"), ix + 1 < count, ix as isize + 1, cx))
-            .child(turn("pv-last", L::ChevronsRight, t!("Last page"), ix + 1 < count, isize::MAX, cx));
+            .child(turn("pv-next", next, t!("Next page"), ix + 1 < count, ix as isize + 1, cx))
+            .when(wide, |d| d.child(turn("pv-last", last, t!("Last page"), ix + 1 < count, isize::MAX, cx)));
         let bounds = self.preview.clone();
         // the preview's grey desk: a shade darker than the card, as Firefox's
         let desk = if p.dark { hsla(0., 0., 0.12, 1.) } else { hsla(0., 0., 0.86, 1.) };
-        let (rtl, inner) = (crate::i18n::rtl(), theme::RADIUS - px(1.));
+        let (rtl, inner) = (rtl(), theme::RADIUS - px(1.));
         v_flex()
             .id("print-preview")
             .relative()
@@ -1160,7 +1238,7 @@ impl PrintDialog {
                     None => sheet.into_any_element(),
                 }),
             )
-            .child(h_flex().h(px(NAV_H)).flex_shrink_0().items_center().justify_center().when(count > 0, |d| d.child(nav)))
+            .child(row().h(px(NAV_H)).flex_shrink_0().items_center().justify_center().when(count > 0, |d| d.child(nav)))
             .into_any_element()
     }
 
@@ -1174,12 +1252,13 @@ impl PrintDialog {
         } else {
             crate::i18n::tf("{count} sheets of paper", &[("count", &sheets.to_string())])
         };
-        let header = h_flex()
+        let header = row()
+            .gap_2()
             .px_5()
             .pt_5()
             .pb_3()
             .items_center()
-            .child(div().flex_1().text_xl().font_weight(FontWeight::SEMIBOLD).child(t!("Print")))
+            .child(words().flex_1().text_xl().font_weight(FontWeight::SEMIBOLD).child(t!("Print")))
             .child(
                 div()
                     .id("pr-sheets")
@@ -1223,9 +1302,9 @@ impl PrintDialog {
             let problem = self.built.as_ref().and_then(|b| b.as_ref().err()).cloned();
             let (enabled, name) = (problem.is_none(), t!("Print the preview"));
             let about = problem.unwrap_or_else(|| t!("Print what the preview shows instead of the text.").to_string());
-            let words = v_flex().min_w_0().flex_1().text_sm().child(name).child(div().quiet(p).child(about.clone()));
+            let texts = v_flex().min_w_0().flex_1().text_sm().child(words().child(name)).child(words().quiet(p).child(about.clone()));
             let track = switch_track(p, on, true);
-            let row = h_flex()
+            let line = row()
                 .id("pr-preview")
                 .role(Role::Switch)
                 .aria_label(name)
@@ -1234,14 +1313,14 @@ impl PrintDialog {
                 .grayed(!enabled)
                 .items_center()
                 .gap_3()
-                .child(words)
+                .child(texts)
                 .child(if enabled { track } else { track.opacity(0.4) })
                 .on_press(cx, move |this, _, cx| {
                     if enabled {
                         this.set_print_preview(!on, cx)
                     }
                 });
-            body = body.child(if enabled { row.cursor_pointer() } else { row });
+            body = body.child(if enabled { line.cursor_pointer() } else { line });
         }
 
         // Copies
@@ -1281,13 +1360,12 @@ impl PrintDialog {
                 self.pages_input.read(cx).focus_handle(cx).focus(window, cx);
             }
             // (an empty box is not wrong yet)
-            let wrong = self.selected.as_ref().is_err_and(|typed| !typed.is_empty());
+            let wrong = !self.busy() && self.selected.as_ref().is_err_and(|typed| !typed.is_empty());
             pages = pages.child(div().mt_2().child(boxed(p, &self.pages_input, t!("Pages").into(), wrong)));
             if wrong {
                 let last = self.layout.pages.len().to_string();
-                let words = crate::i18n::tf("Pages must be between 1 and {count}.", &[("count", &last)]);
-                let words = div().id("pr-pages-error").announced(words.clone()).text_color(p.danger).text_xs().mt_1().child(words);
-                pages = pages.child(words);
+                pages =
+                    pages.child(problem(p, "pr-pages-error", crate::i18n::tf("Pages must be between 1 and {count}.", &[("count", &last)])));
             }
         }
         body = body.child(pages);
@@ -1305,7 +1383,7 @@ impl PrintDialog {
         let more = self.more;
         let more_text = if more { t!("Fewer settings") } else { t!("More settings") };
         body = body.child(
-            h_flex()
+            row()
                 .id("pr-more")
                 .role(Role::Button)
                 .aria_label(more_text)
@@ -1319,7 +1397,7 @@ impl PrintDialog {
                 .items_center()
                 .cursor_pointer()
                 .text_sm()
-                .child(div().flex_1().child(more_text))
+                .child(words().flex_1().child(more_text))
                 .child(Icon::new(if more { L::ChevronUp } else { L::ChevronDown }).size(px(16.)).text_color(p.text_secondary))
                 .on_press(cx, |this, _, cx| this.show_more(!this.more, cx)),
         );
@@ -1331,7 +1409,7 @@ impl PrintDialog {
         // the link to Windows' own dialog
         if cfg!(windows) {
             body = body.child(
-                h_flex()
+                row()
                     .id("pr-system")
                     .role(Role::Link)
                     .aria_label(t!("Print using the system dialog…"))
@@ -1344,7 +1422,7 @@ impl PrintDialog {
                     .text_color(p.accent)
                     .cursor_pointer()
                     .hover(|s| s.underline())
-                    .child(div().flex_1().child(t!("Print using the system dialog…")))
+                    .child(words().flex_1().child(t!("Print using the system dialog…")))
                     .child(Icon::new(L::SquareArrowOutUpRight).size(px(14.)))
                     .on_press(cx, |this, window, cx| this.system_dialog(window, cx)),
             );
@@ -1352,8 +1430,8 @@ impl PrintDialog {
 
         // the footer: the dialog's buttons, the main one first
         let can_print = self.can_print();
-        let (rtl, inner) = (crate::i18n::rtl(), theme::RADIUS - px(1.));
-        let footer = h_flex()
+        let (rtl, inner) = (rtl(), theme::RADIUS - px(1.));
+        let footer = row()
             .px_5()
             .py_4()
             .gap_2()
@@ -1366,7 +1444,7 @@ impl PrintDialog {
             .child(button(p, "pr-cancel", t!("Cancel"), false, true).on_press(cx, |this, window, cx| close(&this.ws, window, cx)));
 
         v_flex()
-            .w(px(PANEL_W))
+            .w((dialog_size(window).width - px(PAGES_W)).clamp(px(PANEL_MIN_W), px(PANEL_W)))
             .flex_shrink_0()
             .h_full()
             .map(|d| if rtl { d.border_r_1() } else { d.border_l_1() })
@@ -1458,7 +1536,7 @@ impl PrintDialog {
                 el.text_color(p.text_secondary).hover(|look| look.bg(p.hover))
             }
         });
-        let both = h_flex().id("pr-orientation").role(Role::RadioGroup).aria_label(title);
+        let both = row().id("pr-orientation").role(Role::RadioGroup).aria_label(title);
         let both = both.framed(p).bg(p.content_bg).gap(px(2.)).p(px(2.)).children(ways);
         v_flex().child(label(p, title)).child(both)
     }
@@ -1497,7 +1575,7 @@ impl PrintDialog {
             .gap_2()
             .child(label(p, t!("Scale")).mb_0())
             .child(to_fit.on_press(cx, |this, _, cx| this.update_prefs(cx, |p| p.fit_width = true)))
-            .child(h_flex().items_center().justify_between().gap_2().child(own).child(percent))
+            .child(row().items_center().justify_between().gap_2().child(own).child(percent))
     }
 
     fn margins(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -1510,22 +1588,23 @@ impl PrintDialog {
         let set = |this: &mut Self, margins, cx: &mut Context<Self>| this.update_prefs(cx, |p| p.margins = margins);
         let mut margins_col = self.choice(p, field, |this| this.prefs.margins, all, set, cx);
         if margins == Margins::Custom {
+            let wrong = self.margins_problem();
+            let no_room = wrong.is_some() && !self.bad_margins.contains(&true);
             // top, right, bottom, left as the settings keep them; shown top/bottom, left/right
             let field = |i: usize, name: &str| {
                 let name = format!("{name} (mm)");
-                v_flex().flex_1().gap_1().child(div().text_xs().text_color(p.text_secondary).child(name.clone())).child(boxed(
-                    p,
-                    &self.margin_inputs[i],
-                    name.into(),
-                    false,
-                ))
+                let bad = no_room || self.bad_margins[i];
+                let title = words().text_xs().text_color(p.text_secondary).child(name.clone());
+                v_flex().flex_1().gap_1().child(title).child(boxed(p, &self.margin_inputs[i], name.into(), bad))
             };
             margins_col = margins_col.child(
                 v_flex()
                     .mt_2()
                     .gap_2()
-                    .child(h_flex().gap_2().child(field(0, t!("Top"))).child(field(2, t!("Bottom"))))
-                    .child(h_flex().gap_2().child(field(3, t!("Left"))).child(field(1, t!("Right")))),
+                    .child(row().gap_2().child(field(0, t!("Top"))).child(field(2, t!("Bottom"))))
+                    // (left is on the left in every language)
+                    .child(div().flex().gap_2().child(field(3, t!("Left"))).child(field(1, t!("Right"))))
+                    .children(wrong.map(|words| problem(p, "pr-margins-error", words))),
             );
         }
         margins_col
@@ -1556,13 +1635,13 @@ impl PrintDialog {
             .child(self.margins(p, cx))
             .child(self.scale(p, cx))
             .child(options);
-        let ready = !self.prefs.printer.is_empty();
+        let ready = self.can_export();
         v_flex()
             .min_h_0()
-            .child(div().px_6().pt_6().pb_4().text_lg().font_weight(FontWeight::SEMIBOLD).child(t!("Export as PDF")))
+            .child(words().px_6().pt_6().pb_4().text_lg().font_weight(FontWeight::SEMIBOLD).child(t!("Export as PDF")))
             .child(div().id("ex-options").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.options_scroll).child(body))
             .child(
-                h_flex()
+                row()
                     .px_6()
                     .py_4()
                     .gap_2()
