@@ -118,6 +118,7 @@
  "Developer": "开发者",
  "Division by zero.": "除数为零。",
  "Do you want to reload it and lose your changes here?": "是否重新加载并丢失此处的更改？",
+ "Do you want to replace those changes with yours?": "是否用您的更改替换这些更改？",
  "Do you want to save changes to {count} documents?": "是否保存对 {count} 个文档的更改？",
  "Do you want to save changes to {name}?": "是否保存对 {name} 的更改？",
  "Don't save": "不保存",

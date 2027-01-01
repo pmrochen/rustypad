@@ -7,9 +7,13 @@
 //!
 //! Both are written atomically; a backup file no tab refers to is deleted on the next save. They are
 //! written from several threads, so each write has its `Turn` (see `latest`).
+//!
+//! The recovery copies are worth more than the list of tabs: when `session.json` is damaged, gone or
+//! older than a copy, loading gives the copies it does not know tabs of their own (`Session::recover`).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
@@ -88,12 +92,104 @@ pub struct Session {
 }
 
 impl Session {
+    /// The saved session, with a tab for every recovery copy that must not be lost (`recover`).
     pub fn load() -> Self {
-        crate::paths::session_file().map(|p| Self::load_from(&p)).unwrap_or_default()
+        let (Some(file), Some(backups)) = (crate::paths::session_file(), crate::paths::backup_dir()) else {
+            return Self::default();
+        };
+        Self::recover(&file, &backups)
     }
 
-    pub fn load_from(path: &Path) -> Self {
-        std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    /// Reads the session in `file`, and brings back the unsaved text in `backup_dir` that it does not know
+    /// of: the next save would delete it.
+    ///
+    /// * The file is damaged: what can be read of it is used, each copy it has no tab for becomes an
+    ///   untitled tab, and the file is kept as `session.damaged.json`.
+    /// * It is gone: the same.
+    /// * It is all right, but a copy is newer: the process ended between writing the copy and the session.
+    pub fn recover(file: &Path, backup_dir: &Path) -> Self {
+        let (mut session, written) = match std::fs::read(file) {
+            Ok(bytes) => match serde_json::from_slice::<Self>(&bytes) {
+                Ok(session) => (session, std::fs::metadata(file).and_then(|m| m.modified()).ok()),
+                Err(e) => {
+                    log::error!("{} is damaged ({e}): the tabs are made from the recovery copies", file.display());
+                    if let Err(e) = std::fs::copy(file, file.with_file_name("session.damaged.json")) {
+                        log::warn!("keeping the damaged session: {e}");
+                    }
+                    (Self::salvage(&bytes), None)
+                }
+            },
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    log::error!("reading {}: {e}", file.display());
+                }
+                (Self::default(), None)
+            }
+        };
+        session.adopt(Backups::new(backup_dir.to_path_buf()).list(written));
+        session
+    }
+
+    /// What can be read of a session that is JSON, but not as this version writes it: every tab, without
+    /// the values that make no sense.
+    fn salvage(bytes: &[u8]) -> Self {
+        use serde_json::{Map, Value};
+        fn sound<T: serde::de::DeserializeOwned + Default>(value: &Value) -> T {
+            let fits = |k: &String, v: &Value| serde_json::from_value::<T>(Map::from_iter([(k.clone(), v.clone())]).into()).is_ok();
+            let kept = value.as_object().into_iter().flatten().filter(|(k, v)| fits(k, v));
+            serde_json::from_value(Value::Object(kept.map(|(k, v)| (k.clone(), v.clone())).collect())).unwrap_or_default()
+        }
+        let list = |v: &Value, key: &str| v.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+        let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
+            return Self::default();
+        };
+        let window = |w: &Value| WindowSession {
+            tabs: list(w, "tabs").iter().map(sound::<TabSession>).filter(|t| t.home || t.id > 0).collect(),
+            ..sound(w)
+        };
+        Self { windows: list(&value, "windows").iter().map(window).collect(), ..sound(&value) }
+    }
+
+    /// Gives the recovery copies `found` their tabs: one that is there has unsaved text then, the others are
+    /// new untitled ones in the last window.
+    fn adopt(&mut self, found: Vec<u64>) {
+        let mut tabs: HashMap<u64, &mut TabSession> = self.windows.iter_mut().flat_map(|w| &mut w.tabs).map(|t| (t.id, t)).collect();
+        let mut lost = Vec::new();
+        for id in found {
+            match tabs.get_mut(&id) {
+                Some(tab) => tab.dirty = true,
+                None => lost.push(id),
+            }
+        }
+        if !lost.is_empty() {
+            log::warn!("{} recovery copies had no tab in the session", lost.len());
+            let named = self.windows.iter().flat_map(|w| &w.tabs).filter(|t| t.path.is_none()).map(|t| t.untitled).max().unwrap_or(0);
+            if self.windows.is_empty() {
+                self.windows.push(WindowSession::default());
+            }
+            let window = self.windows.last_mut().expect("there is one");
+            window.tabs.extend((named + 1..).zip(lost).map(|(untitled, id)| TabSession {
+                id,
+                untitled,
+                dirty: true,
+                ..TabSession::default()
+            }));
+        }
+        self.next_id = self.next_id.max(self.max_id() + 1);
+    }
+
+    /// The tabs with unsaved text only, behind the Home page: for a start that does not continue where the
+    /// last one ended.
+    pub fn only_unsaved(mut self) -> Self {
+        for w in &mut self.windows {
+            w.tabs.retain(|t| !t.home && (t.dirty || t.path.is_none()));
+            w.active = 0;
+        }
+        self.windows.retain(|w| !w.tabs.is_empty());
+        if let Some(first) = self.windows.first_mut() {
+            first.tabs.insert(0, TabSession::home());
+        }
+        self
     }
 
     /// `turn`: when the session was collected.
@@ -170,8 +266,26 @@ impl Backups {
         in_turn(&file, turn, || crate::paths::write_atomic(&file, text.as_bytes()))
     }
 
+    /// The copy's text. One that is damaged is still shown, as far as it can be read.
     pub fn read(&self, id: u64) -> Option<String> {
-        std::fs::read_to_string(self.file(id)).ok()
+        let bytes = std::fs::read(self.file(id)).inspect_err(|e| {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                log::error!("reading recovery copy {id}: {e}");
+            }
+        });
+        bytes.ok().map(|b| String::from_utf8(b).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
+    }
+
+    /// The ids of the copies that have text, or only of those written after `since`, in order.
+    fn list(&self, since: Option<SystemTime>) -> Vec<u64> {
+        let newer = |m: &std::fs::Metadata| since.is_none_or(|since| m.modified().is_ok_and(|t| t > since));
+        let files = std::fs::read_dir(&self.dir).into_iter().flatten().flatten();
+        let mut ids: Vec<u64> = files
+            .filter(|e| e.metadata().is_ok_and(|m| m.len() > 0 && newer(&m)))
+            .filter_map(|e| e.file_name().to_str()?.strip_suffix(".txt")?.parse().ok())
+            .collect();
+        ids.sort_unstable();
+        ids
     }
 
     /// A text read from the tab before `turn` and still on its way to the disk is not written after this.
@@ -221,8 +335,9 @@ mod tests {
             ],
             active: 1,
         });
+        s.next_id = 5;
         s.save_to(&file, &bdir, Turn::next()).unwrap();
-        assert_eq!(Session::load_from(&file), s);
+        assert_eq!(Session::recover(&file, &bdir), s);
         assert_eq!(store.read(1).as_deref(), Some("untitled text"));
         assert_eq!(store.read(2).as_deref(), Some("unsaved edit"));
         assert_eq!(store.read(3), None, "no tab refers to it");
@@ -244,7 +359,7 @@ mod tests {
         store.write(1, "typed since", Turn::next()).unwrap();
         one_tab(true).save_to(&file, &bdir, Turn::next()).unwrap();
         one_tab(false).save_to(&file, &bdir, early).unwrap();
-        assert_eq!(Session::load_from(&file), one_tab(true));
+        assert_eq!(Session::recover(&file, &bdir), one_tab(true));
         assert_eq!(store.read(1).as_deref(), Some("typed since"));
     }
 
@@ -295,11 +410,81 @@ mod tests {
         assert_eq!(s.take_id(), 10);
     }
 
-    #[test]
-    fn a_broken_session_file_is_an_empty_session() {
+    /// A profile with the recovery copies 1 and 7, and `session` as its session file.
+    fn profile(session: Option<&str>) -> (tempfile::TempDir, PathBuf, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
-        let f = dir.path().join("s.json");
-        std::fs::write(&f, "{ not json").unwrap();
-        assert!(Session::load_from(&f).is_empty());
+        let (file, bdir) = (dir.path().join("session.json"), dir.path().join("backup"));
+        for id in [1, 7] {
+            Backups::new(bdir.clone()).write(id, "unsaved", Turn::next()).unwrap();
+        }
+        if let Some(text) = session {
+            std::fs::write(&file, text).unwrap();
+        }
+        (dir, file, bdir)
+    }
+
+    fn tabs(s: &Session) -> Vec<(u64, bool, Option<&str>)> {
+        s.windows.iter().flat_map(|w| &w.tabs).map(|t| (t.id, t.dirty, t.path.as_deref())).collect()
+    }
+
+    #[test]
+    fn unsaved_text_outlives_a_damaged_or_missing_session() {
+        let zeros = "\0".repeat(300);
+        for damaged in [Some("{ \"windows\": [ { \"tabs\": [ { \"id\": 1, \"pa"), Some(""), Some(zeros.as_str()), None] {
+            let (_dir, file, bdir) = profile(damaged);
+            let s = Session::recover(&file, &bdir);
+            assert_eq!(tabs(&s), [(1, true, None), (7, true, None)], "{damaged:?}");
+            assert_eq!(s.windows[0].tabs.iter().map(|t| t.untitled).collect::<Vec<_>>(), [1, 2]);
+            assert_eq!(s.next_id, 8);
+            let kept = std::fs::read_to_string(file.with_file_name("session.damaged.json")).ok();
+            assert_eq!(kept.as_deref(), damaged);
+            // and the next save keeps the copies
+            s.save_to(&file, &bdir, Turn::next()).unwrap();
+            assert_eq!(Backups::new(bdir).read(7).as_deref(), Some("unsaved"));
+        }
+    }
+
+    #[test]
+    fn a_value_that_makes_no_sense_costs_no_tab() {
+        let json = r#"{ "windows": [ { "active": 1, "tabs": [
+            { "id": 1, "path": "a.txt", "dirty": true, "encoding": "klingon", "cursor": 5 },
+            { "id": 2, "path": "b.txt", "cursor": -3 } ] } ], "next_id": 12 }"#;
+        let (_dir, file, bdir) = profile(Some(json));
+        let s = Session::recover(&file, &bdir);
+        assert_eq!(tabs(&s), [(1, true, Some("a.txt")), (2, false, Some("b.txt")), (7, true, None)]);
+        assert_eq!((s.windows[0].active, s.windows[0].tabs[0].cursor, s.next_id), (1, 5, 12));
+    }
+
+    #[test]
+    fn only_copies_newer_than_a_sound_session_get_a_tab() {
+        let (_dir, file, bdir) = profile(None);
+        let store = Backups::new(bdir.clone());
+        let at = |path: &Path, secs: u64| {
+            let time = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000 + secs);
+            std::fs::File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
+        };
+        store.write(8, "", Turn::next()).unwrap();
+        std::fs::write(&file, serde_json::to_vec(&one_tab(false)).unwrap()).unwrap();
+        at(&file, 50);
+        // left behind long ago (its deletion failed), and typed just before the process ended
+        at(&store.file(7), 10);
+        at(&store.file(1), 60);
+        assert_eq!(tabs(&Session::recover(&file, &bdir)), [(1, true, Some("a.txt"))]);
+        at(&store.file(7), 60);
+        assert_eq!(tabs(&Session::recover(&file, &bdir)), [(1, true, Some("a.txt")), (7, true, None)]);
+    }
+
+    #[test]
+    fn a_start_on_the_home_page_keeps_unsaved_text() {
+        let tab = |id, path: Option<&str>, dirty| TabSession { id, path: path.map(Into::into), dirty, ..Default::default() };
+        let window = |tabs| WindowSession { tabs, active: 1 };
+        let windows = vec![
+            window(vec![tab(1, Some("saved.txt"), false), TabSession::home()]),
+            window(vec![tab(2, Some("saved.txt"), false), tab(3, Some("edited.txt"), true), tab(4, None, true)]),
+        ];
+        let s = Session { windows, next_id: 5 }.only_unsaved();
+        assert_eq!(tabs(&s), [(0, false, None), (3, true, Some("edited.txt")), (4, true, None)]);
+        assert!(s.windows[0].tabs[0].home && s.windows[0].active == 0 && s.next_id == 5);
+        assert!(one_tab(false).only_unsaved().is_empty());
     }
 }

@@ -118,6 +118,7 @@
  "Developer": "المطوّر",
  "Division by zero.": "القسمة على صفر.",
  "Do you want to reload it and lose your changes here?": "هل تريد إعادة تحميله وفقدان تغييراتك هنا؟",
+ "Do you want to replace those changes with yours?": "هل تريد استبدال تلك التغييرات بتغييراتك؟",
  "Do you want to save changes to {count} documents?": "هل تريد حفظ التغييرات في {count} من المستندات؟",
  "Do you want to save changes to {name}?": "هل تريد حفظ التغييرات في {name}؟",
  "Don't save": "عدم الحفظ",

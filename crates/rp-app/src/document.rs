@@ -799,7 +799,7 @@ impl Document {
         if lossy {
             log::warn!("{}: some characters cannot be written in {}", target.display(), self.encoding);
         }
-        write_file(&target, &bytes).map_err(|e| e.to_string())?;
+        rp_win::files::save(&target, &bytes).map_err(|e| e.to_string())?;
         let renamed = self.path.as_ref() != Some(&target);
         self.path = Some(target.clone());
         self.untitled = 0;
@@ -1205,15 +1205,4 @@ fn write_backup(id: u64, text: Option<&String>, turn: Turn) -> bool {
             true
         }
     }
-}
-
-/// Writes a file in place (keeping its permissions, links and alternate streams), after
-/// creating its folder.
-fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    if let Some(dir) = path.parent()
-        && !dir.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(path, bytes)
 }

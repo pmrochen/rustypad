@@ -118,6 +118,7 @@
  "Developer",
  "Division by zero.",
  "Do you want to reload it and lose your changes here?",
+ "Do you want to replace those changes with yours?",
  "Do you want to save changes to {count} documents?",
  "Do you want to save changes to {name}?",
  "Don't save",

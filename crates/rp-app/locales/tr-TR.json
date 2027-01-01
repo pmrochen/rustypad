@@ -118,6 +118,7 @@
  "Developer": "Geliştirici",
  "Division by zero.": "Sıfıra bölme.",
  "Do you want to reload it and lose your changes here?": "Yeniden yüklenip buradaki değişiklikleriniz silinsin mi?",
+ "Do you want to replace those changes with yours?": "O değişikliklerin yerine sizinkiler yazılsın mı?",
  "Do you want to save changes to {count} documents?": "{count} belgedeki değişiklikler kaydedilsin mi?",
  "Do you want to save changes to {name}?": "{name} dosyasındaki değişiklikler kaydedilsin mi?",
  "Don't save": "Kaydetme",

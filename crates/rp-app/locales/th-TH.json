@@ -118,6 +118,7 @@
  "Developer": "นักพัฒนา",
  "Division by zero.": "หารด้วยศูนย์",
  "Do you want to reload it and lose your changes here?": "คุณต้องการโหลดใหม่และทิ้งการเปลี่ยนแปลงของคุณที่นี่หรือไม่",
+ "Do you want to replace those changes with yours?": "คุณต้องการแทนที่การเปลี่ยนแปลงเหล่านั้นด้วยของคุณหรือไม่",
  "Do you want to save changes to {count} documents?": "คุณต้องการบันทึกการเปลี่ยนแปลงในเอกสาร {count} รายการหรือไม่",
  "Do you want to save changes to {name}?": "คุณต้องการบันทึกการเปลี่ยนแปลงใน {name} หรือไม่",
  "Don't save": "ไม่บันทึก",

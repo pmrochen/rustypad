@@ -118,6 +118,7 @@
  "Developer": "開発者",
  "Division by zero.": "0 で除算しています。",
  "Do you want to reload it and lose your changes here?": "再読み込みして、ここでの変更を破棄しますか?",
+ "Do you want to replace those changes with yours?": "その変更をここでの変更で置き換えますか?",
  "Do you want to save changes to {count} documents?": "{count} 個のドキュメントの変更内容を保存しますか?",
  "Do you want to save changes to {name}?": "{name} の変更内容を保存しますか?",
  "Don't save": "保存しない",

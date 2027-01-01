@@ -67,7 +67,11 @@ pub fn move_lines(text: &str, sel: Range<usize>, up: bool) -> Option<Edit> {
         let next_end = text[span.end + 1..].find('\n').map_or(text.len(), |i| span.end + 1 + i);
         let next = &text[span.end + 1..next_end];
         let shift = next.len() + 1;
-        Some(Edit { range: span.start..next_end, replacement: format!("{next}\n{block}"), selection: sel.start + shift..sel.end + shift })
+        Some(Edit {
+            range: span.start..next_end,
+            replacement: format!("{next}\n{block}"),
+            selection: sel.start + shift..(sel.end + shift).min(text.len()),
+        })
     }
 }
 
@@ -100,42 +104,46 @@ pub fn toggle_comment(text: &str, sel: Range<usize>, prefix: &str, block: (&str,
         return None;
     }
     let all_commented = content.iter().all(|l| l.trim_start().starts_with(prefix));
-    let indent = content.iter().map(|l| l.len() - l.trim_start().len()).min().unwrap_or(0);
+    // (in characters: indents can be of different ones, and a place in bytes can be inside one of them)
+    let indent = content.iter().map(|l| l.chars().take_while(|c| c.is_whitespace()).count()).min().unwrap_or(0);
+    // what changes in a line: where, how many bytes go, how many come
+    let change = |l: &str| -> (usize, usize, usize) {
+        if l.trim().is_empty() {
+            (0, 0, 0)
+        } else if all_commented {
+            let lead = l.len() - l.trim_start().len();
+            (lead, prefix.len() + l[lead + prefix.len()..].starts_with(' ') as usize, 0)
+        } else {
+            (l.char_indices().nth(indent).map_or(l.len(), |(i, _)| i), 0, prefix.len() + 1)
+        }
+    };
     let out: Vec<String> = lines
         .iter()
         .map(|l| {
-            if l.trim().is_empty() {
-                l.to_string()
-            } else if all_commented {
-                let lead = l.len() - l.trim_start().len();
-                let rest = &l[lead + prefix.len()..];
-                format!("{}{}", &l[..lead], rest.strip_prefix(' ').unwrap_or(rest))
-            } else {
-                format!("{}{prefix} {}", &l[..indent], &l[indent..])
-            }
+            let (at, gone, come) = change(l);
+            if come > 0 { format!("{}{prefix} {}", &l[..at], &l[at..]) } else { format!("{}{}", &l[..at], &l[at + gone..]) }
         })
         .collect();
     let replacement = out.join("\n");
-    let delta = replacement.len() as isize - (span.end - span.start) as isize;
-    let first_delta: isize = if all_commented {
-        let l = lines[0];
-        if l.trim().is_empty() { 0 } else { -((prefix.len() + l.trim_start()[prefix.len()..].starts_with(' ') as usize) as isize) }
-    } else if lines[0].trim().is_empty() {
-        0
-    } else {
-        (prefix.len() + 1) as isize
+    // where a place of the old text is in the new one
+    let moved = |pos: usize| {
+        let (mut old, mut new) = (span.start, span.start);
+        for l in &lines {
+            let (at, gone, come) = change(l);
+            if pos <= old + l.len() {
+                let col = pos - old;
+                // (the line's start stays one, so that a selection of whole lines still is)
+                let col = if col < at || col == 0 { col } else { at + come + col.saturating_sub(at + gone) };
+                return new + col;
+            }
+            old += l.len() + 1;
+            new += l.len() + 1 + come - gone;
+        }
+        // (the start of the line after the block)
+        new
     };
-    let start = if sel.start == sel.end && sel.start == span.start {
-        sel.start
-    } else {
-        (sel.start as isize + first_delta).max(span.start as isize) as usize
-    };
-    let end = if sel.start == sel.end {
-        start.max((sel.end as isize + first_delta).max(span.start as isize) as usize)
-    } else {
-        (sel.end as isize + delta) as usize
-    };
-    Some(Edit { range: span, replacement, selection: start..end.max(start) })
+    let (start, end) = (moved(sel.start), moved(sel.end));
+    Some(Edit { range: span.clone(), replacement, selection: start..end.max(start) })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -399,6 +407,48 @@ mod tests {
         assert_eq!(apply("<b>", &e), "<!-- <b> -->");
         let back = toggle_comment("<!-- <b> -->", 0..0, "", ("<!--", "-->")).unwrap();
         assert_eq!(apply("<!-- <b> -->", &back), "<b>");
+    }
+
+    #[test]
+    fn comments_go_between_characters() {
+        // a no-break space, an ideographic one and an ordinary one: 2, 3 and 1 bytes
+        let t = "\u{a0}a\n\u{3000}\u{3000}b\n c";
+        let e = toggle_comment(t, 0..t.len(), "//", ("", "")).unwrap();
+        let once = apply(t, &e);
+        assert_eq!(once, "\u{a0}// a\n\u{3000}// \u{3000}b\n // c");
+        assert_eq!(e.selection, 0..once.len());
+        let back = toggle_comment(&once, e.selection, "//", ("", "")).unwrap();
+        assert_eq!(apply(&once, &back), t);
+    }
+
+    /// Every text of a few characters that break easily, with every selection: no command may cut inside a
+    /// character, and the selection it leaves must be one in the new text.
+    #[test]
+    fn no_command_cuts_a_character() {
+        let pieces = ["\n", " ", "\u{a0}", "\u{3000}", "ż", "//", "// "];
+        let mut texts = vec![String::new()];
+        for from in [0, 1, 8] {
+            let longer: Vec<String> = texts[from..].iter().flat_map(|t| pieces.iter().map(move |p| format!("{t}{p}"))).collect();
+            texts.extend(longer);
+        }
+        for t in &texts {
+            let places: Vec<usize> = (0..=t.len()).filter(|i| t.is_char_boundary(*i)).collect();
+            for (n, &a) in places.iter().enumerate() {
+                for &b in &places[n..] {
+                    let mut edits = vec![duplicate_lines(t, a..b), delete_lines(t, a..b)];
+                    edits.extend([true, false].into_iter().filter_map(|up| move_lines(t, a..b, up)));
+                    edits.extend([("//", ("", "")), ("", ("/*", "*/"))].into_iter().filter_map(|(p, d)| toggle_comment(t, a..b, p, d)));
+                    edits.extend([Case::Upper, Case::Title].map(|c| change_case(t, a..b, c)));
+                    edits.extend([Sort::Ascending, Sort::Unique].map(|s| sort_lines(t, a..b, s)));
+                    edits.extend(join_lines(t, a..b));
+                    for (i, e) in edits.iter().enumerate() {
+                        let new = apply(t, e);
+                        let sel = &e.selection;
+                        assert!(new.get(sel.clone()).is_some(), "{t:?} {a}..{b} #{i}: {sel:?} in {new:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

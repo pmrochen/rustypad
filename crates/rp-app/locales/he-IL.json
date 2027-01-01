@@ -118,6 +118,7 @@
  "Developer": "מפתח",
  "Division by zero.": "חלוקה באפס.",
  "Do you want to reload it and lose your changes here?": "לטעון אותו מחדש ולאבד את השינויים שלכם כאן?",
+ "Do you want to replace those changes with yours?": "להחליף את השינויים האלה בשינויים שלכם?",
  "Do you want to save changes to {count} documents?": "לשמור את השינויים ב-{count} מסמכים?",
  "Do you want to save changes to {name}?": "לשמור את השינויים ב-{name}?",
  "Don't save": "אל תשמור",

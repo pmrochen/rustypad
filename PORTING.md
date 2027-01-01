@@ -534,6 +534,14 @@ a "remote" server: its own `cupsd.conf` (`Listen 127.0.0.1:6631`) and `cups-file
 ServerRoot, spool, cache, state and log folders), started with `cupsd -c … -s …`; do not copy
 `/etc/cups`' `printers.conf*`, or it serves the local queues too.
 
+### Saving files (January 2027)
+
+`rp_win::files::save` puts a new file in the place of the old one (`rename`, after `fsync`), so that a full
+disk or a crash leaves the old one whole. The new file gets the old one's owner, group and permissions. Where
+that is not possible the old file is written in place, with room for it reserved first: a file with hard links,
+with another owner, or with extended attributes other than SELinux's label. Symbolic links are followed. On
+macOS every file is written in place so far.
+
 ### Yet to be built
 
 - **The expression evaluator on Wayland** (`rp_win::hotkey`, December 2026). A shortcut that works in every app

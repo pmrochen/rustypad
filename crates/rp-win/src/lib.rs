@@ -6,6 +6,7 @@ pub mod activation;
 pub mod assoc;
 pub mod clipboard;
 pub mod desktop;
+pub mod files;
 pub mod hotkey;
 pub mod notepad;
 pub mod package;

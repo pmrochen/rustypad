@@ -118,6 +118,7 @@
  "Developer": "개발자",
  "Division by zero.": "0으로 나눌 수 없습니다.",
  "Do you want to reload it and lose your changes here?": "다시 불러오고 여기서 변경한 내용을 버리시겠습니까?",
+ "Do you want to replace those changes with yours?": "그 변경 내용을 여기서 변경한 내용으로 바꾸시겠습니까?",
  "Do you want to save changes to {count} documents?": "문서 {count}개의 변경 내용을 저장하시겠습니까?",
  "Do you want to save changes to {name}?": "{name}의 변경 내용을 저장하시겠습니까?",
  "Don't save": "저장 안 함",

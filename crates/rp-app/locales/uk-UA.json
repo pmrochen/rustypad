@@ -118,6 +118,7 @@
  "Developer": "Розробник",
  "Division by zero.": "Ділення на нуль.",
  "Do you want to reload it and lose your changes here?": "Перезавантажити його й утратити ваші зміни?",
+ "Do you want to replace those changes with yours?": "Замінити ці зміни вашими?",
  "Do you want to save changes to {count} documents?": "Зберегти зміни в документах ({count})?",
  "Do you want to save changes to {name}?": "Зберегти зміни в {name}?",
  "Don't save": "Не зберігати",
