@@ -402,18 +402,63 @@ pub fn detect(bytes: &[u8]) -> TextEncoding {
     {
         return TextEncoding::Utf8;
     }
-    if nearly_utf8(bytes) {
+    let parts = telling_parts(bytes);
+    if nearly_utf8(&parts) {
         return TextEncoding::Utf8;
     }
-    let mut det = chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Allow);
-    det.feed(bytes, true);
-    let guess = det.guess(None, chardetng::Utf8Detection::Deny);
+    let guess = guess_legacy(&parts);
     // GB18030 is GBK and every other character: a file that has some of those would lose them if it were
     // saved as GBK. The two write the euro sign differently (GBK as 0x80), so a file with GBK's stays GBK.
     if guess == encoding_rs::GBK && !has_gbk_euro(bytes) {
         return TextEncoding::Legacy(encoding_rs::GB18030);
     }
     TextEncoding::from_encoding(guess, false)
+}
+
+fn guess_legacy(bytes: &[u8]) -> &'static Encoding {
+    let mut det = chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Allow);
+    det.feed(bytes, true);
+    det.guess(None, chardetng::Utf8Detection::Deny)
+}
+
+/// What the encoding of a large text is guessed from, as the guess takes 30 ms for each megabyte: words with
+/// letters beyond ASCII, as many from each part of the text. A small text is taken whole.
+fn telling_parts(bytes: &[u8]) -> Cow<'_, [u8]> {
+    const WHOLE: usize = 512 * 1024;
+    const PARTS: usize = 32;
+    const FROM_EACH: usize = 8 * 1024;
+    /// The ASCII kept after a word, as the letters are judged by what is beside them.
+    const AFTER: usize = 16;
+    if bytes.len() <= WHOLE {
+        return Cow::Borrowed(bytes);
+    }
+    // (a space, a line break, a comma… is never the second byte of a character, so a word can begin after one)
+    let between = |b: &u8| *b < 0x30;
+    let mut out = Vec::with_capacity(PARTS * (FROM_EACH + 1024));
+    // (up to here it is taken or looked through)
+    let mut done = 0;
+    for part in 0..PARTS {
+        let end = if part + 1 == PARTS { bytes.len() } else { bytes.len() / PARTS * (part + 1) };
+        let mut at = done.max(bytes.len() / PARTS * part);
+        let full = out.len() + FROM_EACH;
+        while out.len() < full
+            && at < end
+            && let Some(letter) = bytes[at..end].iter().position(|b| *b >= 0x80)
+        {
+            let letter = at + letter;
+            let from = bytes[done..letter].iter().rposition(between).map_or(done, |n| done + n);
+            let mut to = letter;
+            // (to the end of a word, as half a character would rule its encoding out)
+            let enough = |to: usize| to - from >= FROM_EACH || bytes[to.saturating_sub(AFTER)..to].is_ascii();
+            while to < bytes.len() && !(between(&bytes[to]) && enough(to)) {
+                to += 1;
+            }
+            out.extend_from_slice(&bytes[from..to]);
+            (at, done) = (to, to);
+        }
+        out.push(b'\n');
+    }
+    Cow::Owned(out)
 }
 
 /// 0x80 as a character of its own in GBK text, not as the second byte of one.
@@ -572,6 +617,60 @@ mod tests {
         let choices = TextEncoding::choices();
         assert_eq!(listed.len(), choices.len());
         assert!(choices.iter().all(|c| listed.contains(c)));
+    }
+
+    #[test]
+    fn a_large_text_is_guessed_as_a_small_one() {
+        let texts = [
+            (encoding_rs::WINDOWS_1250, "Zażółć gęślą jaźń, a potem śpij: wiele źdźbeł i łąk.\r\n"),
+            (encoding_rs::ISO_8859_2, "Zażółć gęślą jaźń, a potem śpij: wiele źdźbeł i łąk.\n"),
+            (encoding_rs::WINDOWS_1251, "Съешь ещё этих мягких французских булок, да выпей чаю.\n"),
+            (encoding_rs::IBM866, "Съешь ещё этих мягких французских булок, да выпей чаю.\n"),
+            (encoding_rs::WINDOWS_1253, "Ξεσκεπάζω την ψυχοφθόρα βδελυγμία, και άλλα πολλά.\n"),
+            (encoding_rs::SHIFT_JIS, "いろはにほへとちりぬるを。漢字とカタカナも入っています。\n"),
+            (encoding_rs::EUC_JP, "いろはにほへとちりぬるを。漢字とカタカナも入っています。\n"),
+            (encoding_rs::BIG5, "天地玄黃，宇宙洪荒。日月盈昃，辰宿列張。這是繁體中文。\n"),
+            (encoding_rs::EUC_KR, "다람쥐 헌 쳇바퀴에 타고파. 한국어 문장입니다.\n"),
+            (encoding_rs::GB18030, "天地玄黄，宇宙洪荒。日月盈昃，辰宿列张。这是简体中文。"),
+        ];
+        for (encoding, text) in texts {
+            let bytes = encoding.encode(text).0;
+            let text = encoding.encode(&text.repeat(1 + (1 << 21) / bytes.len())).0.into_owned();
+            assert_eq!(detect(&text), TextEncoding::Legacy(encoding));
+            // mostly English, with a few words of it here and there
+            let mut text = "Plain words of another language, and numbers: 12, 13.\n".repeat(40_000).into_bytes();
+            for at in (1..40).rev() {
+                let at = text[..at * 50_000].iter().rposition(|b| *b == b'\n').unwrap() + 1;
+                text.splice(at..at, bytes.iter().copied());
+            }
+            assert_eq!(detect(&text), TextEncoding::Legacy(encoding));
+            assert!(telling_parts(&text).len() < 20_000);
+            // (one word, wherever it is)
+            for at in [0, 65_536, 1_000_000, 2_200_000] {
+                let mut text = b"plain words\n".repeat(200_000);
+                text.splice(at..at, bytes.iter().copied());
+                assert_eq!(detect(&text), detect(&bytes), "{encoding:?} at {at}");
+            }
+        }
+        // a large text in UTF-8 with a little damage
+        let mut text = "Zażółć gęślą jaźń. ".repeat(100_000).into_bytes();
+        text[1_000_002] = 0xff;
+        assert_eq!(detect(&text), TextEncoding::Utf8);
+    }
+
+    /// How the texts in the folder RP_TEXTS are recognised, and how long a large one takes.
+    #[test]
+    #[ignore = "needs a folder of texts"]
+    fn recognise_a_folder() {
+        for file in std::fs::read_dir(std::env::var("RP_TEXTS").unwrap()).unwrap().flatten() {
+            let small = std::fs::read(file.path()).unwrap();
+            let large = small.repeat(1 + (20 << 20) / small.len().max(1));
+            let start = std::time::Instant::now();
+            let found = detect(&large);
+            let took = start.elapsed();
+            let same = if std::str::from_utf8(&large).is_ok() { "" } else { guess_legacy(&large).name() };
+            println!("{:28} {:12} {:12} whole: {same:12} {took:?}", file.file_name().display(), detect(&small).label(), found.label());
+        }
     }
 
     #[test]
