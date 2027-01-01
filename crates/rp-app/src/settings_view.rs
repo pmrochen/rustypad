@@ -2098,12 +2098,6 @@ fn about(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Entry> {
         .link(p, "coffee", |_, _| rp_win::system::open_url(rp_core::DONATE_URL)),
         link("gh-issue", L::MessageSquare, t!("Report a bug or suggest something"), None, "/issues/new"),
         link("gh-notes", L::ScrollText, t!("Release notes"), None, RELEASES),
-        heading(p, t!("Companion")),
-        Face { icon: L::FolderOpen, title: "rustyfiles", desc: Some(t!("The fast file manager rustypad is made to go with.")) }.link(
-            p,
-            "rustyfiles",
-            |_, _| rp_win::system::open_url("https://rustyfiles.com"),
-        ),
         heading(p, t!("Open source")),
         expander!("libs", p, L::Library, t!("Third-party libraries"), None, None, libraries.collect(), cx),
     ]
