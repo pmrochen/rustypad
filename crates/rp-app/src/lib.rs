@@ -1,8 +1,8 @@
 //! rustypad: a fast Notepad replacement with syntax highlighting.
 //!
-//! Start-up order matters for speed and for the installer: Velopack's hooks first (they may exit),
-//! then the elevated helper commands, the export from the command line (it writes its files and exits)
-//! and the window shown while an update is applied, then the
+//! Start-up order matters for speed and for the installer: first the way out of another app's package
+//! (`other_packages`), then the elevated helper commands, the export from the command line (it writes its
+//! files and exits) and the window shown while an update is applied, Velopack's hooks (they may exit), the
 //! single-instance check (a second launch hands its files over and exits before any window code
 //! runs), and only then GPUI.
 
@@ -28,6 +28,7 @@ pub mod later;
 pub mod menu_metrics;
 pub mod menus;
 pub mod minimap;
+pub mod other_packages;
 pub mod palette;
 pub mod preview;
 pub mod print_dialog;
@@ -66,10 +67,19 @@ pub struct OpenPath(pub String);
 pub struct ShowQuickSetup;
 
 pub fn main() {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let helper = is_helper(&args);
+    // (before the log file is opened: it would be in the package's storage)
+    let left = if helper { Ok(false) } else { other_packages::leave(&args) };
+    if matches!(left, Ok(true)) {
+        return;
+    }
     init_logging();
+    if let Err(e) = left {
+        log::error!("rustypad stays in another app's package, where unsaved text is not found at an ordinary start: {e}");
+    }
     // before anything starts another process (Velopack's updater at start-up included)
     rp_win::desktop::release_appimage_mounts();
-    let mut args: Vec<String> = std::env::args().skip(1).collect();
     // the elevated helper of "Replace Notepad": write the registry value and leave
     let set_prefix = format!("{}=", rp_win::notepad::SET_ARG);
     if let Some(v) = args.iter().find_map(|a| a.strip_prefix(&set_prefix)) {
@@ -167,6 +177,13 @@ pub fn main() {
         .detach();
         start(parsed, cx);
     });
+}
+
+/// A start that only does a small job and ends: no session, and somebody may wait for it (`main` does the jobs).
+fn is_helper(args: &[String]) -> bool {
+    args.iter().any(|a| a.starts_with(rp_win::notepad::SET_ARG))
+        || args.first().map(String::as_str) == Some(update_splash::ARG)
+        || cli::parse_export(args).is_some()
 }
 
 fn init_logging() {
@@ -372,7 +389,7 @@ fn front_target(cx: &mut App) -> Option<Target> {
 }
 
 /// The open window to send files to: the active one, else the last opened.
-fn front_workspace(cx: &mut App) -> Option<(WindowHandle<gpui_kit::base::Root>, Entity<Workspace>)> {
+pub(crate) fn front_workspace(cx: &mut App) -> Option<(WindowHandle<gpui_kit::base::Root>, Entity<Workspace>)> {
     let windows = app::state(cx).windows.clone();
     let active = cx.active_window();
     let open = |w: &WindowHandle<gpui_kit::base::Root>, cx: &App| w.read(cx).is_ok();
@@ -599,6 +616,10 @@ fn window_ready(handle: WindowHandle<gpui_kit::base::Root>, ws: Entity<Workspace
     // (it was only finishing its work, and is in use again)
     app::state(cx).leaving = false;
     let _ = handle.update(cx, |_, window, cx| settings::tell_mistakes(window, cx));
+    // (with every window of the session there, as a text may belong to a file open in one of them)
+    if app::state(cx).opening.is_empty() {
+        cx.defer(other_packages::bring_back);
+    }
     let Some(w) = waiting else { return };
     if w.activate {
         let _ = handle.update(cx, |_, window, _| window.activate_window());

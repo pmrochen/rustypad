@@ -504,6 +504,7 @@
  "Universal": "ユニバーサル",
  "Unsaved changes": "未保存の変更",
  "Unsaved text and untitled tabs are kept and come back after a restart, without asking at close. Off: closing asks to save.": "未保存のテキストと無題のタブは保持され、閉じるときに確認せず再起動後に戻ります。オフ: 閉じるときに保存を確認します。",
+ "Unsaved text that was kept in another app's storage is back, in new tabs.": "別のアプリの保存領域にあった未保存のテキストを、新しいタブに戻しました。",
  "Untitled": "無題",
  "Updates": "更新",
  "Updates come from GitHub.": "更新プログラムは GitHub から届きます。",

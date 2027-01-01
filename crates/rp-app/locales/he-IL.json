@@ -504,6 +504,7 @@
  "Universal": "אוניברסלי",
  "Unsaved changes": "שינויים שלא נשמרו",
  "Unsaved text and untitled tabs are kept and come back after a restart, without asking at close. Off: closing asks to save.": "טקסט שלא נשמר וכרטיסיות ללא שם נשמרים וחוזרים אחרי הפעלה מחדש, בלי לשאול בסגירה. כבוי: הסגירה שואלת אם לשמור.",
+ "Unsaved text that was kept in another app's storage is back, in new tabs.": "הטקסט שלא נשמר שהיה באחסון של יישום אחר חזר, בכרטיסיות חדשות.",
  "Untitled": "ללא שם",
  "Updates": "עדכונים",
  "Updates come from GitHub.": "העדכונים מגיעים מ-GitHub.",

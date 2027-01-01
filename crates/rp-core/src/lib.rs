@@ -16,6 +16,7 @@ pub mod language;
 pub mod latest;
 pub mod markdown;
 pub mod markers;
+pub mod other_packages;
 pub mod paths;
 pub mod print;
 pub mod recent;

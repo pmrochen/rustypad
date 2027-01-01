@@ -504,6 +504,7 @@
  "Universal": "Universal",
  "Unsaved changes": "Alterações não salvas",
  "Unsaved text and untitled tabs are kept and come back after a restart, without asking at close. Off: closing asks to save.": "Texto não salvo e guias sem título são mantidos e voltam após reiniciar, sem perguntar ao fechar. Desativado: ao fechar, pergunta se deseja salvar.",
+ "Unsaved text that was kept in another app's storage is back, in new tabs.": "O texto não salvo que estava no armazenamento de outro aplicativo voltou, em novas guias.",
  "Untitled": "Sem título",
  "Updates": "Atualizações",
  "Updates come from GitHub.": "As atualizações vêm do GitHub.",

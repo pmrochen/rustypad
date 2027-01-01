@@ -504,6 +504,7 @@
  "Universal": "Universeel",
  "Unsaved changes": "Niet-opgeslagen wijzigingen",
  "Unsaved text and untitled tabs are kept and come back after a restart, without asking at close. Off: closing asks to save.": "Niet-opgeslagen tekst en naamloze tabbladen worden bewaard en komen terug na een herstart, zonder vraag bij het sluiten. Uit: bij het sluiten wordt gevraagd om op te slaan.",
+ "Unsaved text that was kept in another app's storage is back, in new tabs.": "Niet-opgeslagen tekst die in de opslag van een andere app stond, is terug in nieuwe tabbladen.",
  "Untitled": "Naamloos",
  "Updates": "Updates",
  "Updates come from GitHub.": "Updates komen van GitHub.",

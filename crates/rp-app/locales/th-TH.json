@@ -504,6 +504,7 @@
  "Universal": "สากล",
  "Unsaved changes": "การเปลี่ยนแปลงที่ยังไม่ได้บันทึก",
  "Unsaved text and untitled tabs are kept and come back after a restart, without asking at close. Off: closing asks to save.": "ข้อความที่ยังไม่ได้บันทึกและแท็บที่ไม่มีชื่อจะถูกเก็บไว้และกลับมาหลังจากเริ่มใหม่ โดยไม่ถามเมื่อปิด ปิด: จะถามให้บันทึกเมื่อปิด",
+ "Unsaved text that was kept in another app's storage is back, in new tabs.": "ข้อความที่ยังไม่ได้บันทึกซึ่งอยู่ในที่เก็บข้อมูลของแอปอื่นกลับมาแล้วในแท็บใหม่",
  "Untitled": "ไม่มีชื่อ",
  "Updates": "การอัปเดต",
  "Updates come from GitHub.": "การอัปเดตมาจาก GitHub",

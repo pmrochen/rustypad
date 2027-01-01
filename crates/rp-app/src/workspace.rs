@@ -485,7 +485,7 @@ impl Workspace {
         self.insert_tab_at(at, tab, focus, window, cx);
     }
 
-    fn insert_tab_at(&mut self, at: usize, tab: Tab, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn insert_tab_at(&mut self, at: usize, tab: Tab, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.tabs.insert(at.min(self.tabs.len()), tab);
         if focus || self.tabs.len() == 1 {
             self.activate(at.min(self.tabs.len() - 1), window, cx);
