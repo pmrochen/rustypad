@@ -477,7 +477,9 @@ a separate single-instance group.
   through `a11y_synthetic_children(|b| b.parent_node().set_disabled())`. A `Role::Label`'s words are
   its value (`aria_value`), not its label. Text that changes and should be heard (the find bar's
   count, warnings) is a live region (`set_live(Live::Polite)` the same way); a message in the window's
-  corner goes through `workspace::notice`, which says it once from the window's own live region. In Settings a control is
+  corner goes through `workspace::notice`, which says it once from the window's own live region. A place in a
+  list ("3 of 12"): AccessKit counts places from 0 and takes the count from the list, not from its row, so
+  `aria_position_in_set(i)` on the row and `aria_size_of_set` on the list. In Settings a control is
   named by its card: build cards with `card!` / `card_with_notes!` / `expander!` / `sub_row!`, or
   `named(title, desc, || control)` for a control made earlier.
 
@@ -727,7 +729,8 @@ release build and a start-up check (PORTING.md).
   base dialog, so Go to line was an unnamed dialog (its box is named); 1.0 names a dialog by a
   plain-text `title`: Go to line is now a dialog named "Go to line" (checked with a UIA client,
   December 2026);
-  the items of its dropdown menus (Settings' lists) have no Invoke (the keyboard works); a Settings
+  the items of its dropdown menus (Settings' lists) have no Invoke (the keyboard works), and their places no count,
+  as it is set on the item (`menu_item.rs`; "1" instead of "1 of 3", January 2027); a Settings
   list opens for a screen reader by `settings_view::press`, a click where the button is drawn, as
   GPUI does for a Click without a handler. The command palette keeps the keyboard in its box, so the
   chosen entry is announced through a live region rather than as the focus. A question (`question.rs`)
@@ -1004,9 +1007,6 @@ release build and a start-up check (PORTING.md).
   - *Start-up* (Linux sandbox, `--profile fast`, median of 10): drawn 291 ms after the start with six recent
     files, an empty document after 280 ms, the difference within the runs' spread.
   - An element takes `hover` and `active` only once: GPUI's debug assertion ends the app at the second one.
-  - *Places in a list* for screen readers: AccessKit counts from 0 and takes the count from the list, not from its
-    row (`aria_position_in_set(i)`, `aria_size_of_set` on the list). The tabs, Settings' pages, the menus and the command
-    palette still say "2 of 0" for the first one: older than this, not fixed yet.
   - A recent file that is gone opens as an empty tab with its name, as from File › Recent.
   - *Checked* on Linux (x86_64, X11 in the sandbox) and Windows 11 (build 26300, x64, 150 %, Polish regional format,
     posted input and UI Automation on a hidden desktop), debug builds, 31 December 2026: each switch, the recent files'
