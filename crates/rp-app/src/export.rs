@@ -86,7 +86,7 @@ impl HtmlSource {
                 return self.with_markdown(&code, &|| names.css(), cancelled, |options| html::page(&self.text, options));
             }
             Some(kind @ (PreviewKind::Csv | PreviewKind::Tsv)) => {
-                let rows = rows(&self.text, kind);
+                let rows = rows(&self.text, preview::delimiter(kind, &self.text));
                 if !rows.is_empty() {
                     return pages::table_page(&self.title, &rows);
                 }
@@ -171,7 +171,7 @@ impl HtmlSource {
             Some(kind @ (PreviewKind::Csv | PreviewKind::Tsv)) => {
                 for range in ranges {
                     let piece = &self.text[range.clone()];
-                    let rows = rows(piece, kind);
+                    let rows = rows(piece, preview::delimiter(kind, &self.text));
                     // (a word of a cell is no table)
                     if rows.len() > 1 || rows.first().is_some_and(|r| r.len() > 1) {
                         add(&pages::table_fragment(&rows, range.start == 0), false);
@@ -229,8 +229,7 @@ impl HtmlSource {
     }
 }
 
-fn rows(text: &str, kind: PreviewKind) -> Vec<Vec<String>> {
-    let delimiter = if kind == PreviewKind::Csv { b',' } else { b'\t' };
+fn rows(text: &str, delimiter: u8) -> Vec<Vec<String>> {
     preview::every_record(text, delimiter).map(|r| r.iter().map(str::to_string).collect()).collect()
 }
 
@@ -254,7 +253,7 @@ pub fn export_html(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Wor
             // (a page cut short is not written; the highlighter cannot stop, so it is not waited for)
             let Some(page) = progress.unless_cancelled(page, cx).await.filter(|_| !progress.cancelled()) else { return Ok(None) };
             cx.background_spawn(async move {
-                rp_core::paths::write_atomic(&to, page.as_bytes()).map_err(|e| anyhow::anyhow!("{}: {e}", to.display()))?;
+                rp_core::paths::write_atomic(&to, page.as_bytes())?;
                 anyhow::Ok(Some(to))
             })
             .await
@@ -335,7 +334,10 @@ pub fn tell(result: anyhow::Result<Option<PathBuf>>, ws: &Workspace, window: &mu
             notice(NotificationType::Success, crate::i18n::tf("Exported to {file}", &[("file", &name)]), window, cx);
         }
         Ok(None) => {}
-        Err(e) => ws.error(&crate::i18n::tf("Couldn't export: {error}", &[("error", &e.to_string())]), window, cx),
+        Err(e) => {
+            log::warn!("export: {e:#}");
+            ws.error(&crate::i18n::tf("Couldn't export: {error}", &[("error", &crate::formats::problem(&e))]), window, cx)
+        }
     }
 }
 

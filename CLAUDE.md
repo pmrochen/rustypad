@@ -108,7 +108,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       The Preview button (`preview_button`: an open eye while the preview is on, a crossed-out one
                       while it is off) is on each tab whose document can have a preview: always seen on the
                       active tab, on the others while the pointer is on them, as rustyfiles' Open in
-                      terminal; its room is kept, and a tab too narrow for it (under 140 px) leaves it out.
+                      terminal; its room is kept, and a tab too narrow for it (under 160 px) leaves it out. Tabs under 130 px keep no
+                      room for a close button that is not seen either, so that 100 px wide ones show some of their names.
                       The switch is the tab's own (`Document::preview_on`, saved in the session), as are
                       View › Preview and its shortcut; `Settings::preview` is only what a newly opened document starts with
   src/document.rs     one document: EditorState + path/encoding/EOL/dirty, markers, recovery, reload, the
@@ -123,6 +124,8 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       pictures resolved next to the file, `data:` decoded here; links: web in the
                       browser, files as tabs, `#anchors` scrolled), CSV/TSV table, JSON tree. What a
                       preview shows is kept in `Document::preview` and made again only after an edit:
+                      (a .csv file's separator is found from its first rows, `delimiter`: comma, semicolon or tab, the same for
+                      printing and HTML; a table or tree cut at 50,000 rows says so under them)
                       at once up to 64 KB, else in the background once typing pauses (300 ms + 1 ms
                       per 2 KB; Notepad Pro's is 1 ms per 500 bytes), as the word count. Each view draws
                       only the rows in sight (the text view's list, `uniform_list`)
@@ -130,7 +133,10 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       one). A text over 256 KB is searched in the background; what is pressed meanwhile waits
                       for the matches (`Then`)
   src/formats.rs      files' sizes and times as Settings › General has them written (Date format, Size format):
-                      use it wherever the app shows either
+                      use it wherever the app shows either. Why something failed with a file, in plain words
+                      (`io_problem`, `problem`): use it in every message, not the system's text with its number
+  src/control_signs.rs  form feed, vertical tab and next line (U+0085) in the editor as small signs (␌ ␋ ␤), which are
+                      inlay hints: DirectWrite breaks the line at each, and the rest was drawn over its start
   src/print_dialog.rs the Print dialog (Ctrl+P), Firefox's layout in rustyfiles' look: preview left,
                       options right, the window dimmed (0.35, as rustyfiles' prompts); a text over 256 KB is laid
                       out in the background, until other pages are wanted (`Wanted`), and Print waits; printers that save

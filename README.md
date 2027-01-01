@@ -34,7 +34,7 @@ heavier: no compiler, no terminal, no debugger.
   comment, sort, case conversion, trim whitespace, format / minify JSON, folding, bracket closing,
   smart indent, indentation detection, show whitespace, line numbers (wrap-aware, current line styled),
   change markers in the gutter, minimap, indent guides, an outline around matching brackets, live preview
-  for Markdown, CSV/TSV and JSON (View › Preview, or the eye button on the tab, crossed out while the
+  for Markdown, CSV/TSV (commas, semicolons or tabs) and JSON (View › Preview, or the eye button on the tab, crossed out while the
   preview is off). Each tab has its own
   switch; Settings › Editor says whether newly opened documents start with it (off by default).
 - **Math expressions**: type `=2+2` and the result shows as you type; press Enter, and the line becomes

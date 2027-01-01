@@ -12,6 +12,7 @@ pub mod assets;
 pub mod background;
 pub mod calc;
 pub mod cli_export;
+pub mod control_signs;
 pub mod controls;
 pub mod ctx_menu;
 pub mod document;
@@ -504,14 +505,14 @@ pub fn open_window(init: WindowInit, cx: &mut App) -> u64 {
     // (windows on their way count, or several opened at once would land on each other)
     let others = app::window_count(cx);
     let default = Bounds::centered(None, size(px(1100.), px(720.)), cx);
+    // a further window steps down and right from the remembered place, or from the middle before there is one
+    let step = px(30. * others as f32);
     let bounds = match s.window {
         Some(g) => {
-            // a further window steps down and right from the remembered place
-            let step = px(30. * others as f32);
             let b = Bounds::new(point(px(g.x) + step, px(g.y) + step), size(px(g.w.max(480.)), px(g.h.max(320.))));
             if g.maximized && others == 0 { WindowBounds::Maximized(b) } else { WindowBounds::Windowed(b) }
         }
-        None => WindowBounds::Windowed(default),
+        None => WindowBounds::Windowed(default + point(step, step)),
     };
     #[allow(unused_mut)]
     let mut options = WindowOptions {

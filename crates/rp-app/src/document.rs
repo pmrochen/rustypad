@@ -200,7 +200,11 @@ pub struct Loaded {
 
 /// Reads a file (off the UI thread). Errors are user-readable.
 pub fn read_file(path: &Path, forced: Option<TextEncoding>) -> Result<Loaded, String> {
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let bytes = std::fs::read(path).map_err(|e| match path.is_dir() {
+        // (Windows says "Access is denied" of it)
+        true => t!("This is a folder, not a file.").to_string(),
+        false => crate::formats::io_problem(&e),
+    })?;
     let binary = encoding::looks_binary(&bytes);
     if binary {
         log::info!("{} looks binary; opening anyway", path.display());
@@ -248,6 +252,7 @@ impl Document {
                 .show_whitespaces(s.show_whitespace)
                 .scroll_beyond_last_line(beyond_rows(s.scroll_beyond_last_line));
             crate::scrollbar::in_editor(&mut editor);
+            crate::control_signs::in_editor(&mut editor);
             editor
         });
         let subs = vec![
@@ -977,7 +982,7 @@ impl Document {
             let bytes = encoding::encode(&text, encoding, eol).0;
             let read = (self.path.as_ref() == Some(&target)).then_some(self.baseline.as_str());
             let written = crate::settings::write_edited(read, &text, cx, || rp_win::files::save(&target, &bytes));
-            return Task::ready(written.map_err(|e| e.to_string()).map(|()| {
+            return Task::ready(written.map_err(|e| crate::formats::io_problem(&e)).map(|()| {
                 self.written(Written::new(target, text, encoding, eol, serial), cx);
                 Saved::Done
             }));
@@ -995,7 +1000,7 @@ impl Document {
             if progress.cancelled() {
                 return Ok(None);
             }
-            rp_win::files::save(&target, &bytes).map_err(|e| e.to_string())?;
+            rp_win::files::save(&target, &bytes).map_err(|e| crate::formats::io_problem(&e))?;
             Ok(Some((Written::new(target, text, encoding, eol, serial), progress)))
         });
         let (ended, saving) = oneshot::channel();

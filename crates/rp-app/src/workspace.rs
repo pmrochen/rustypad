@@ -151,7 +151,7 @@ fn close_button(
     };
     tab_button(("tab-close", ix), t!("Close tab"), p)
         .when_some(crate::ctx_menu::hint("CloseTab", cx).filter(|_| active), |d, keys| d.aria_keyshortcuts(keys))
-        .when(!(always || active || unsaved), |d| d.invisible())
+        .when(!(always || active || unsaved), |d| d.absolute().right_1().invisible())
         .child(div().relative().size(px(12.)).children(signs))
         .on_press(cx, move |this, window, cx| {
             cx.stop_propagation();
@@ -168,14 +168,18 @@ fn tab_button(id: impl Into<ElementId>, name: &'static str, p: &Palette) -> Stat
         .group_hover(TAB, |look| look.visible())
 }
 
-const TAB_MIN_W: f32 = 72.;
+/// The narrowest tab: of equally wide ones, which still show the start of their names, and of one as wide as its
+/// name.
+const TAB_MIN_W: f32 = 100.;
+const TAB_NAMED_MIN_W: f32 = 72.;
 const TAB_MAX_W: f32 = 220.;
 /// Icon, gaps, close button, paddings of a tab (for "tabs as wide as their names").
 const TAB_CHROME_W: f32 = 12. + 14. + 8. + 8. + 22. + 4. + 2.;
 /// The Preview button and its gap, on a tab whose document can have a preview.
 const TAB_PREVIEW_W: f32 = 22. + 8.;
-/// A tab this wide shows its close button all the time.
-const TAB_ROOMY_W: f32 = 110.;
+/// A tab this wide shows its close button all the time. On a narrower one the button has no room of its own until
+/// it is seen: while the pointer is on the tab, on the active tab, and as the dot of unsaved changes.
+const TAB_ROOMY_W: f32 = 130.;
 /// A tab's height and the gap under it while the menu bar is there (see `tab_strip`); the app's icon
 /// beside the tabs has the same, to be level with them.
 const TAB_H: f32 = 28.;
@@ -255,6 +259,8 @@ pub struct Workspace {
     focus: FocusHandle,
     tab_scroll: ScrollHandle,
     tab_scrolled_to: Option<usize>,
+    /// The tab that the pointer is on.
+    tab_under_pointer: Option<usize>,
     /// The title bar's width for the icon and the tabs (see `title_strip_w`), from the last frame.
     pub title_w: f32,
     pub settings_scroll: ScrollHandle,
@@ -385,6 +391,7 @@ impl Workspace {
             focus: cx.focus_handle(),
             tab_scroll: ScrollHandle::new(),
             tab_scrolled_to: None,
+            tab_under_pointer: None,
             title_w: 1000.,
             settings_scroll: ScrollHandle::new(),
             home: Default::default(),
@@ -1740,7 +1747,7 @@ impl Workspace {
             let run = window.text_style().to_run(face.name.len());
             let name = window.text_system().layout_line(&face.name, size, &[run], None).width;
             let buttons = if preview.is_some() { TAB_PREVIEW_W } else { 0. };
-            (TAB_CHROME_W + buttons + f32::from(name)).clamp(TAB_MIN_W, TAB_MAX_W)
+            (TAB_CHROME_W + buttons + f32::from(name)).clamp(TAB_NAMED_MIN_W, TAB_MAX_W)
         });
         let ink = if active { p.accent } else { p.text_secondary };
         // (the path's tooltip is on the icon and the name: on the whole tab it would hide the Preview button's)
@@ -1777,7 +1784,17 @@ impl Workspace {
             .text_sm()
             .child(name)
             .children(preview.map(|on| self.preview_button(ix, on, active, shown.tips, p, cx)))
-            .child(close_button(ix, active, face.unsaved, shown.always_close, p, cx));
+            .child(close_button(ix, active, face.unsaved, shown.always_close || self.tab_under_pointer == Some(ix), p, cx))
+            .when(!shown.always_close, |d| {
+                d.on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                    if *over {
+                        this.tab_under_pointer = Some(ix);
+                    } else if this.tab_under_pointer == Some(ix) {
+                        this.tab_under_pointer = None;
+                    }
+                    cx.notify();
+                }))
+            });
         let el = if active { el.bg(p.tab_active) } else { el.text_color(p.text_secondary).hover(|look| look.bg(p.hover)) };
         let el = el
             .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.close_tab(ix, window, cx)))

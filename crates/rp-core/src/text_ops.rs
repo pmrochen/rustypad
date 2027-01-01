@@ -164,7 +164,10 @@ pub fn change_case(text: &str, sel: Range<usize>, case: Case) -> Edit {
             let mut out = String::with_capacity(s.len());
             let mut start = true;
             for c in s.chars() {
-                if c.is_alphanumeric() {
+                // (an apostrophe within a word does not begin another: "don't", "l'été"; nor does a mark over a letter)
+                if !start && matches!(c, '\'' | '’' | 'ʼ' | '\u{300}'..='\u{36f}') {
+                    out.push(c);
+                } else if c.is_alphanumeric() {
                     if start {
                         out.extend(c.to_uppercase());
                     } else {
@@ -496,6 +499,10 @@ mod tests {
         assert_eq!(change_case("hello world", 7..7, Case::Upper).replacement, "WORLD");
         let t = "ZAŻÓŁĆ gęślą";
         assert_eq!(change_case(t, 0..t.len(), Case::Title).replacement, "Zażółć Gęślą");
+        let title = |t: &str| change_case(t, 0..t.len(), Case::Title).replacement;
+        assert_eq!(title("DON'T stop l’ÉTÉ"), "Don't Stop L’été");
+        assert_eq!(title("the 'quoted' dogs' bones rock-n-roll"), "The 'Quoted' Dogs' Bones Rock-N-Roll");
+        assert_eq!(title("e\u{301}te\u{301}"), "E\u{301}te\u{301}");
     }
 
     #[test]

@@ -492,12 +492,13 @@ struct Table {
     rows: Vec<Vec<SharedString>>,
     /// Each column's width.
     widths: Vec<f32>,
+    /// There are more rows than are shown.
+    cut: bool,
 }
 
 fn parse(kind: PreviewKind, text: &str) -> Data {
     match kind {
-        PreviewKind::Csv => Data::Table(parse_table(text, b',')),
-        PreviewKind::Tsv => Data::Table(parse_table(text, b'\t')),
+        PreviewKind::Csv | PreviewKind::Tsv => Data::Table(parse_table(text, delimiter(kind, text))),
         _ => Data::Json(text.parse()),
     }
 }
@@ -563,19 +564,82 @@ fn data(doc: &Entity<Document>, kind: PreviewKind, p: &Palette, cx: &mut App) ->
     match &*data {
         Data::TooLarge => note(p, t!("The document is too large to preview.")),
         Data::Json(Err(e)) => note(p, &crate::i18n::tf("Not valid JSON: {error}", &[("error", e)])),
-        Data::Json(Ok(_)) => tree_view(doc_id, tree.unwrap_or_default(), doc.entity_id(), p),
+        Data::Json(Ok(_)) => {
+            let tree = tree.unwrap_or_default();
+            let cut = tree.len() >= MAX_NODES;
+            with_cut(tree_view(doc_id, tree, doc.entity_id(), p), cut, p)
+        }
         Data::Table(t) if t.rows.is_empty() => note(p, t!("Nothing to show.")),
-        Data::Table(_) => table_view(data.clone(), doc.entity_id(), p),
+        Data::Table(t) => with_cut(table_view(data.clone(), doc.entity_id(), p), t.cut, p),
     }
+}
+
+/// That a table or a tree goes on after its last row.
+pub(crate) fn only_first() -> String {
+    const { assert!(MAX_ROWS == MAX_NODES) };
+    crate::i18n::tf("Only the first {count} rows are shown.", &[("count", &MAX_ROWS.to_string())])
+}
+
+/// The rows, and under them, when it is so, that there are more.
+fn with_cut(rows: AnyElement, cut: bool, p: &Palette) -> AnyElement {
+    if !cut {
+        return rows;
+    }
+    let words = div()
+        .id("preview-cut")
+        .role(Role::Label)
+        .aria_value(only_first())
+        .flex_shrink_0()
+        .px_4()
+        .py_1()
+        .border_t_1()
+        .border_color(p.divider)
+        .text_xs()
+        .text_color(p.text_secondary)
+        .child(only_first());
+    div().size_full().flex().flex_col().child(div().flex_1().min_h_0().child(rows)).child(words).into_any_element()
 }
 
 fn note(p: &Palette, text: &str) -> AnyElement {
     div().p_4().text_sm().text_color(p.text_secondary).child(text.to_string()).into_any_element()
 }
 
-/// A CSV or TSV text's rows as far as they are shown.
-pub(crate) fn records(text: &str, delimiter: u8) -> Vec<csv::StringRecord> {
-    every_record(text, delimiter).take(MAX_ROWS).collect()
+/// What separates a table's cells. A .csv file may have semicolons (Excel's, where the comma is for decimals) or
+/// tabs as well: the one that gives the first rows the same number of cells, before one that gives them more.
+pub(crate) fn delimiter(kind: PreviewKind, text: &str) -> u8 {
+    const LOOKED_AT: usize = 64 * 1024;
+    const ROWS: usize = 50;
+    if kind != PreviewKind::Csv {
+        return b'\t';
+    }
+    // (Excel's own way to say it)
+    let first = text.lines().next().unwrap_or_default();
+    if let Some(&[sign @ (b',' | b';' | b'\t')]) = first.strip_prefix("sep=").map(str::as_bytes) {
+        return sign;
+    }
+    let start = &text[..text.floor_char_boundary(LOOKED_AT)];
+    // how many rows in a thousand have as many cells as most have, and how many those are
+    let fit = |sign: u8| {
+        let mut cells: Vec<usize> = every_record(start, sign).take(ROWS + 1).map(|row| row.len()).collect();
+        // (the last one may be cut short)
+        if start.len() < text.len() && cells.len() > 1 {
+            cells.pop();
+        }
+        let usual = cells.iter().copied().filter(|n| *n > 1).max_by_key(|n| cells.iter().filter(|m| *m == n).count())?;
+        let share = cells.iter().filter(|n| **n == usual).count() * 1000 / cells.len();
+        // (a single row tells nothing by that)
+        Some((share, if cells.len() > 1 { 0 } else { usual }))
+    };
+    // (of equals the last: "12,50;13,40" has two cells in each row, not three)
+    let signs = *b",;\t";
+    signs.into_iter().filter_map(|sign| Some((fit(sign)?, sign))).max_by_key(|(fit, _)| *fit).map_or(b',', |(_, sign)| sign)
+}
+
+/// A CSV or TSV text's rows as far as they are shown, and whether there are more.
+pub(crate) fn records(text: &str, delimiter: u8) -> (Vec<csv::StringRecord>, bool) {
+    let mut all = every_record(text, delimiter);
+    let rows = all.by_ref().take(MAX_ROWS).collect();
+    (rows, all.next().is_some())
 }
 
 /// All its rows, for an export to HTML.
@@ -585,8 +649,8 @@ pub(crate) fn every_record(text: &str, delimiter: u8) -> impl Iterator<Item = cs
 }
 
 fn parse_table(text: &str, delimiter: u8) -> Table {
-    let rows: Vec<Vec<SharedString>> =
-        records(text, delimiter).iter().map(|r| r.iter().map(|c| SharedString::from(c.to_string())).collect()).collect();
+    let (rows, cut) = records(text, delimiter);
+    let rows: Vec<Vec<SharedString>> = rows.iter().map(|r| r.iter().map(|c| SharedString::from(c.to_string())).collect()).collect();
     let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
     // column widths from the longest cell (in characters), within limits
     let widths = (0..cols)
@@ -594,7 +658,7 @@ fn parse_table(text: &str, delimiter: u8) -> Table {
             rows.iter().take(200).map(|r| r.get(c).map_or(0, |s| s.chars().count())).max().unwrap_or(0).clamp(3, 40) as f32 * 7.5 + 16.
         })
         .collect();
-    Table { rows, widths }
+    Table { rows, widths, cut }
 }
 
 /// The table, drawing only the rows in sight (rows have one height: their cells do not wrap).
@@ -788,4 +852,38 @@ fn tree_row(doc_id: u64, row: &JsonRow, p: &Palette) -> AnyElement {
             toggle(doc_id, &a11y, window, cx)
         })
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    // (not everything: GPUI has a `test` of its own)
+    use super::{MAX_ROWS, PreviewKind, delimiter, parse_table};
+
+    #[test]
+    fn a_table_s_separator_is_found() {
+        let csv = |text: &str| delimiter(PreviewKind::Csv, text) as char;
+        assert_eq!(csv("a,b\n1,2\n"), ',');
+        assert_eq!(csv("Nazwa;Cena\nChleb;12,50\nMleko;3,20\n"), ';');
+        assert_eq!(csv("12,50;13,40\n1,00;2,00\n"), ';');
+        assert_eq!(csv("a\tb\n1,5\t2\n"), '\t');
+        // a list within a cell, a separator in quotes, one column
+        assert_eq!(csv("id,tags\n1,a;b\n2,c;d\n3,e;f;g\n"), ',');
+        assert_eq!(csv("\"a;b\",c\n\"d;e\",f\n"), ',');
+        assert_eq!(csv("name\nAnna\n"), ',');
+        assert_eq!(csv("a;b;c,d"), ';');
+        assert_eq!(csv(""), ',');
+        // a title above the table, and what Excel writes itself
+        assert_eq!(csv("Report, 2026\n\nname;price\na;1\nb;2\nc;3\n"), ';');
+        assert_eq!(csv("sep=;\na,b\n"), ';');
+        // (a text cut within a row)
+        assert_eq!(csv(&"ż;1,5;2\n".repeat(20_000)), ';');
+        assert_eq!(delimiter(PreviewKind::Tsv, "a,b\n1,2\n"), b'\t');
+    }
+
+    #[test]
+    fn a_long_table_says_that_it_goes_on() {
+        assert!(!parse_table(&"a,b\n".repeat(MAX_ROWS), b',').cut);
+        let table = parse_table(&"a,b\n".repeat(MAX_ROWS + 1), b',');
+        assert!(table.cut && table.rows.len() == MAX_ROWS);
+    }
 }
