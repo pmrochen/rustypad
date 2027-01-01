@@ -237,6 +237,7 @@
  "Line operations": "การดำเนินการกับบรรทัด",
  "Line spacing": "ระยะห่างบรรทัด",
  "Line {line} of {name} has bytes that are not text. They are shown as �.": "บรรทัดที่ {line} ของ {name} มีไบต์ที่ไม่ใช่ข้อความ ซึ่งแสดงเป็น �",
+ "Lines of settings.toml that can't be read and were left out: {lines}. The file as it was is kept as settings.damaged.toml.": "บรรทัดใน settings.toml ที่อ่านไม่ได้และถูกข้ามไป: {lines} ไฟล์เดิมเก็บไว้เป็น settings.damaged.toml",
  "Ln {line}, Col {col}": "บรรทัด {line}, คอลัมน์ {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "บรรทัดยาวจะต่อในแถวถัดไปแทนการเลื่อนด้านข้าง แต่ละแท็บเปลี่ยนได้ (Alt+Z)",
  "Looking for printers…": "กำลังค้นหาเครื่องพิมพ์…",

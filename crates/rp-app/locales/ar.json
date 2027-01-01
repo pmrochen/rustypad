@@ -237,6 +237,7 @@
  "Line operations": "عمليات الأسطر",
  "Line spacing": "تباعد الأسطر",
  "Line {line} of {name} has bytes that are not text. They are shown as �.": "يحتوي السطر {line} من {name} على بايتات ليست نصًا. تظهر على شكل �.",
+ "Lines of settings.toml that can't be read and were left out: {lines}. The file as it was is kept as settings.damaged.toml.": "أسطر من settings.toml تعذرت قراءتها وتم تجاهلها: {lines}. الملف كما كان محفوظ باسم settings.damaged.toml.",
  "Ln {line}, Col {col}": "سطر {line}، عمود {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "تستمر الأسطر الطويلة في الصف التالي بدلًا من التمرير جانبيًا. يمكن لكل علامة تبويب تغيير ذلك (Alt+Z).",
  "Looking for printers…": "جارٍ البحث عن طابعات…",

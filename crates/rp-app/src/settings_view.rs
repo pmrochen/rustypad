@@ -1942,7 +1942,7 @@ fn advanced(p: &Palette, s: &Settings) -> Vec<Entry> {
     v.push(link("edit-file", L::FilePen, t!("Edit settings file"), Some(t!("settings.toml opens in rustypad")), |window, cx| {
         let Some(path) = rp_core::paths::settings_file() else { return };
         // (as they are now, also when nothing was changed yet and there is no file)
-        let _ = cfg::get(cx).save(rp_core::latest::Turn::next());
+        cfg::save_now(cx);
         window.dispatch_action(Box::new(crate::OpenPath(path.display().to_string())), cx);
     }));
     v.push(link("export", L::Upload, t!("Export settings"), None, |_, cx| export_settings(cx)));

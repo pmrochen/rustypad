@@ -237,6 +237,7 @@
  "Line operations": "行操作",
  "Line spacing": "行距",
  "Line {line} of {name} has bytes that are not text. They are shown as �.": "{name} 的第 {line} 行包含不是文本的字节，显示为 �。",
+ "Lines of settings.toml that can't be read and were left out: {lines}. The file as it was is kept as settings.damaged.toml.": "settings.toml 中无法读取而被忽略的行：{lines}。原文件已保留为 settings.damaged.toml。",
  "Ln {line}, Col {col}": "第 {line} 行，第 {col} 列",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "长行在下一行继续显示，而不是横向滚动。每个标签页都可以更改 (Alt+Z)。",
  "Looking for printers…": "正在查找打印机…",

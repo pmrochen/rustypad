@@ -237,6 +237,7 @@
  "Line operations": "פעולות על שורות",
  "Line spacing": "מרווח בין שורות",
  "Line {line} of {name} has bytes that are not text. They are shown as �.": "יש בשורה {line} של {name} בתים שאינם טקסט. הם מוצגים כ-�.",
+ "Lines of settings.toml that can't be read and were left out: {lines}. The file as it was is kept as settings.damaged.toml.": "שורות ב-settings.toml שלא ניתן לקרוא והושמטו: {lines}. הקובץ המקורי נשמר בשם settings.damaged.toml.",
  "Ln {line}, Col {col}": "שורה {line}, עמודה {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "שורות ארוכות ממשיכות בשורה הבאה במקום לגלול הצידה. כל כרטיסייה יכולה לשנות זאת (Alt+Z).",
  "Looking for printers…": "מחפש מדפסות…",

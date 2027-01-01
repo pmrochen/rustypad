@@ -237,6 +237,7 @@
  "Line operations": "Операции со строками",
  "Line spacing": "Межстрочный интервал",
  "Line {line} of {name} has bytes that are not text. They are shown as �.": "В строке {line} файла {name} есть байты, которые не являются текстом. Они показаны как �.",
+ "Lines of settings.toml that can't be read and were left out: {lines}. The file as it was is kept as settings.damaged.toml.": "Строки settings.toml, которые не удалось прочитать и которые пропущены: {lines}. Исходный файл сохранён как settings.damaged.toml.",
  "Ln {line}, Col {col}": "Стр {line}, стлб {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "Длинные строки продолжаются ниже вместо прокрутки вбок. Каждая вкладка может это изменить (Alt+Z).",
  "Looking for printers…": "Поиск принтеров…",

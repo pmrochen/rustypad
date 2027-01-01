@@ -237,6 +237,7 @@
  "Line operations": "Operasi baris",
  "Line spacing": "Spasi baris",
  "Line {line} of {name} has bytes that are not text. They are shown as �.": "Baris {line} dari {name} berisi byte yang bukan teks. Byte itu ditampilkan sebagai �.",
+ "Lines of settings.toml that can't be read and were left out: {lines}. The file as it was is kept as settings.damaged.toml.": "Baris di settings.toml yang tidak dapat dibaca dan dilewati: {lines}. File aslinya disimpan sebagai settings.damaged.toml.",
  "Ln {line}, Col {col}": "Brs {line}, Kol {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "Baris panjang berlanjut ke baris berikutnya alih-alih menggulir ke samping. Setiap tab dapat mengubahnya (Alt+Z).",
  "Looking for printers…": "Mencari printer…",

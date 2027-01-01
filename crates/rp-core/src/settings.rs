@@ -446,34 +446,9 @@ pub const ZOOM_MIN: u16 = 10;
 pub const ZOOM_MAX: u16 = 500;
 
 impl Settings {
-    /// Reads `settings.toml`; a missing or unreadable file gives the defaults.
-    pub fn load() -> Self {
-        crate::paths::settings_file().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| Self::parse_lenient(&t)).unwrap_or_default()
-    }
-
-    /// Parses settings, dropping only the keys whose values no longer parse.
+    /// Parses settings, dropping only the lines that cannot be read (`settings_file::read`).
     pub fn parse_lenient(text: &str) -> Self {
-        if let Ok(s) = toml::from_str::<Self>(text) {
-            return s.sanitized();
-        }
-        let Ok(mut table) = text.parse::<toml::Table>() else {
-            log::warn!("settings.toml is not valid TOML: using the defaults");
-            return Self::default();
-        };
-        // try each key on its own against the defaults; keep the ones that still parse
-        let keys: Vec<String> = table.keys().cloned().collect();
-        let mut good = toml::Table::new();
-        for k in keys {
-            let Some(v) = table.remove(&k) else { continue };
-            let mut probe = good.clone();
-            probe.insert(k.clone(), v.clone());
-            if toml::Value::Table(probe.clone()).try_into::<Self>().is_ok() {
-                good = probe;
-            } else {
-                log::warn!("settings.toml: dropping unreadable value of {k:?}");
-            }
-        }
-        toml::Value::Table(good).try_into::<Self>().unwrap_or_default().sanitized()
+        crate::settings_file::read(text).settings()
     }
 
     /// Clamps numbers to what the UI can show.
@@ -511,14 +486,6 @@ impl Settings {
 
     pub fn to_toml(&self) -> String {
         toml::to_string_pretty(self).unwrap_or_default()
-    }
-
-    /// `turn`: when the settings were read from the app's state (see `latest`).
-    pub fn save(&self, turn: crate::latest::Turn) -> std::io::Result<()> {
-        let Some(path) = crate::paths::settings_file() else {
-            return Ok(());
-        };
-        crate::latest::in_turn(&path, turn, || crate::paths::write_atomic(&path, self.to_toml().as_bytes()))
     }
 
     /// The editor font size after zoom.

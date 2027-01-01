@@ -237,6 +237,7 @@
  "Line operations": "行の操作",
  "Line spacing": "行間",
  "Line {line} of {name} has bytes that are not text. They are shown as �.": "{name} の {line} 行目にテキストではないバイトがあります。� と表示されます。",
+ "Lines of settings.toml that can't be read and were left out: {lines}. The file as it was is kept as settings.damaged.toml.": "settings.toml の読み取れない行を除外しました: {lines}。元のファイルは settings.damaged.toml として残してあります。",
  "Ln {line}, Col {col}": "{line} 行、{col} 列",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "長い行は横にスクロールせず次の行に続けて表示します。タブごとに変更できます (Alt+Z)。",
  "Looking for printers…": "プリンターを検索しています…",

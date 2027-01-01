@@ -237,6 +237,7 @@
  "Line operations": "Satır işlemleri",
  "Line spacing": "Satır aralığı",
  "Line {line} of {name} has bytes that are not text. They are shown as �.": "{name} dosyasının {line}. satırında metin olmayan baytlar var. Bunlar � olarak gösterilir.",
+ "Lines of settings.toml that can't be read and were left out: {lines}. The file as it was is kept as settings.damaged.toml.": "settings.toml dosyasında okunamayan ve atlanan satırlar: {lines}. Dosyanın önceki hâli settings.damaged.toml olarak saklandı.",
  "Ln {line}, Col {col}": "St {line}, Sü {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "Uzun satırlar yana kaydırmak yerine bir sonraki satırda devam eder. Her sekme bunu değiştirebilir (Alt+Z).",
  "Looking for printers…": "Yazıcılar aranıyor…",

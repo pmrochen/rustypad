@@ -41,7 +41,7 @@ pub fn run(asked: Result<Export, String>) -> i32 {
             return 2;
         }
     };
-    let settings = Settings::load();
+    let settings = crate::settings::load().settings();
     crate::i18n::activate(&settings.language);
     let mut exporter = Exporter { settings, export, pages: None };
     let mut code = 0;

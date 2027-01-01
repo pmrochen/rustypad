@@ -237,6 +237,7 @@
  "Line operations": "Regelbewerkingen",
  "Line spacing": "Regelafstand",
  "Line {line} of {name} has bytes that are not text. They are shown as �.": "Regel {line} van {name} bevat bytes die geen tekst zijn. Ze worden weergegeven als �.",
+ "Lines of settings.toml that can't be read and were left out: {lines}. The file as it was is kept as settings.damaged.toml.": "Regels in settings.toml die niet gelezen kunnen worden en zijn weggelaten: {lines}. Het oorspronkelijke bestand is bewaard als settings.damaged.toml.",
  "Ln {line}, Col {col}": "Rg {line}, Kol {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "Lange regels gaan verder op de volgende rij in plaats van horizontaal te schuiven. Elk tabblad kan dit wijzigen (Alt+Z).",
  "Looking for printers…": "Printers zoeken…",

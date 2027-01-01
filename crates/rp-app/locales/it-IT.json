@@ -237,6 +237,7 @@
  "Line operations": "Operazioni sulle righe",
  "Line spacing": "Interlinea",
  "Line {line} of {name} has bytes that are not text. They are shown as �.": "La riga {line} di {name} contiene byte che non sono testo. Sono mostrati come �.",
+ "Lines of settings.toml that can't be read and were left out: {lines}. The file as it was is kept as settings.damaged.toml.": "Righe di settings.toml che non possono essere lette e sono state ignorate: {lines}. Il file originale è conservato come settings.damaged.toml.",
  "Ln {line}, Col {col}": "Ri {line}, Col {col}",
  "Long lines continue on the next row instead of scrolling sideways. Each tab can change it (Alt+Z).": "Le righe lunghe proseguono nella riga successiva invece di scorrere di lato. Ogni scheda può cambiarlo (Alt+Z).",
  "Looking for printers…": "Ricerca delle stampanti…",
