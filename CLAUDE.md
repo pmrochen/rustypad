@@ -114,6 +114,7 @@ crates/rp-app    the GPUI app (binary `rustypad`)
                       View › Preview and its shortcut; `Settings::preview` is only what a newly opened document starts with
   src/document.rs     one document: EditorState + path/encoding/EOL/dirty, markers, recovery, reload, the
                       paler selection of an inactive window (`mark_inactive_selection`)
+  src/later.rs        tabs of the last session that are read when they are first shown ("Restored tabs", below)
   src/editor_view.rs  editor + minimap + preview; minimap.rs, preview.rs
   src/minimap.rs      the minimap. Its marked part and its clicks are worked out in lines of the file
                       (`Geometry`), from the editor's rows, as a wrapped line is one line there. A press on
@@ -392,6 +393,15 @@ a separate single-instance group.
   (`Document::changed_on_disk`, looked at right before writing). `session.json` is only the list of tabs: when it
   is damaged, gone or older than a recovery copy, `Session::recover` gives the copies their tabs back (and keeps
   the damaged file as `session.damaged.json`). A start on the Home page still brings back unsaved text.
+- **Restored tabs** (January 2027, `later.rs`): a tab without unsaved text comes back as `TabKind::Later`, its entry in
+  the session, and becomes a document when it is first shown. Until then it is no `Document`, so `active_doc` has none
+  and nothing can be saved over its file: what looks at all tabs must think of both (`Tab::path`, `Tab::id`). Six files
+  of 31 MB: the window answers after 0.4 s instead of 0.85 s, with 246 MB of memory instead of 598 MB. Files that no longer exist are
+  left out at the start (`rp_core::paths::gone`, which waits 50 ms at most); one whose drive is away, or that cannot be
+  read, keeps its tab, which says why and has Try again. Tabs with unsaved text are read at the start, as before.
+- **The encoding of a large file** (over 512 KB) is guessed from parts of it (`encoding::telling_parts`: words with letters
+  beyond ASCII, from 32 places), as chardetng takes 30 ms for each megabyte. To compare that with the whole for a folder of
+  texts: `RP_TEXTS=folder cargo test --profile fast -p rp-core recognise -- --ignored --nocapture`.
 - **settings.toml is also the person's** (January 2027, `rp_core::settings_file`): a line that cannot be read costs
   only itself, not the file. rustypad says which lines were left out and keeps the file as
   `settings.damaged.toml`. Before each write, and when a window is activated, it looks whether the file was edited
@@ -669,7 +679,7 @@ release build and a start-up check (PORTING.md).
     `pretty_assertions = "1"` as upstream; run the same against crates.io's `markdown = "=1.0.0"`
     for a baseline. The copy goes once markdown-rs releases a fix (issue 113; PR 197 is the same
     change, PR 233 another) and gpui-base uses that release.
-  - `vendor/gpui-component` (1.2.0, through gpui-kit, the editor), four changes. 1) In
+  - `vendor/gpui-component` (1.2.0, through gpui-kit, the editor), five changes. 1) In
     `src/theme/mono_font.rs` (December 2026): at
     `init` gpui-component checks that its default monospace family (Consolas on Windows) is installed
     by comparing it with a family that cannot exist, and on Windows each family that fails to load
@@ -681,9 +691,10 @@ release build and a start-up check (PORTING.md).
     window buttons; without the copy rustypad would draw the three itself (`window_controls(false)`).
     3) Its `highlight_code` is public, for the code blocks of the printed preview and of the HTML export,
     without which they are in one colour. 4) Its syntect highlighter tells the editor which text is a string or
-    a comment (`syntax_contexts`), so that matching brackets passes over the brackets in it. The copy goes once
+    a comment (`syntax_contexts`), so that matching brackets passes over the brackets in it. 5) `highlight_code` parses a large
+    text in several threads (`parse_in_parts`), the result being that of one pass. The copy goes once
     gpui-kit has fixed the font check; moving to another gpui-kit before that means vendoring that version again
-    with the four changes. Up to 1.1.0 there
+    with the five changes. Up to 1.1.0 there
     was another, one background highlighting pass at a time; 1.2.0 highlights only what an edit changed
     ("After the move to gpui-kit 1.2").
 - Testing the UI on Windows from a script: when the desktop is locked, SendInput and screen capture
@@ -856,6 +867,8 @@ release build and a start-up check (PORTING.md).
   - *Large pages* (Chromium, this sandbox): 1 MB of Rust shows after 1.4 s, 100,000 rows after 4 s, 3.7 MB of
     JSON after 5 s. Never put `dir="auto"` on the body: Chromium looks for the first letter again with each
     element it reads, which took over 30 s for that table (`html::direction` writes `ltr` or `rtl`).
+  - *Time to make one* (Windows 11 x64, `--profile fast`, January 2027): 2 MB of Rust 3 s (9 s before its colours were
+    worked out in several threads, the page the same to the byte).
   - *Colours*: each theme's rules are in a media query of their own. A name with a colour in the light theme
     only (`variable`) otherwise keeps it in the dark one, nearly black.
   - **Copy and Cut** (`export::copy`, before the editor's own, which put only text on the clipboard) add the

@@ -24,6 +24,7 @@ pub mod formats;
 pub mod home;
 pub mod i18n;
 pub mod installer;
+pub mod later;
 pub mod menu_metrics;
 pub mod menus;
 pub mod minimap;

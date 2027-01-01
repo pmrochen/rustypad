@@ -126,8 +126,117 @@ fn find_syntax(language: &str) -> Option<&'static SyntaxReference> {
 }
 
 /// Runs syntect over `text` and keeps the spans that map to a highlight name.
+// (rustypad: a large text in several threads)
 fn parse(syntax: &SyntaxReference, text: &str) -> Highlights {
-    let mut state = LineState::new(syntax);
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get() / 2);
+    let parts = (text.len() / MIN_PART_BYTES).min(threads).min(MAX_PARTS);
+    parse_in_parts(syntax, text, parts)
+}
+
+/// (rustypad) The smallest part of a text worth a thread of its own, and the
+/// most threads one text gets.
+const MIN_PART_BYTES: usize = 64 * 1024;
+const MAX_PARTS: usize = 8;
+/// (rustypad) How often all the parts that began in a wrong state are parsed
+/// again at the same time. After that only the first one is, as syntax that goes
+/// wrong in every part would keep all the threads busy for nothing.
+const PARALLEL_ROUNDS: usize = 3;
+
+/// (rustypad) The same as parsing the lines one after another. Where the text is
+/// cut, the next part supposes that nothing is open there, which is so in most
+/// code between two blocks at its margin. A part that was wrong about it, since
+/// it begins in a long comment for one, is parsed again from the state that the
+/// part before it ended in.
+fn parse_in_parts(syntax: &SyntaxReference, text: &str, parts: usize) -> Highlights {
+    struct Part<'a> {
+        text: &'a str,
+        offset: usize,
+        from: LineState,
+        parsed: Option<(Highlights, LineState)>,
+    }
+    let fresh = LineState::new(syntax);
+    // The state behind the first line, as syntect tells that one from the others.
+    let mut nothing_open = fresh.clone();
+    nothing_open.parse_line("\n", &mut ScopeNames::new());
+    let mut list = vec![];
+    let mut offset = 0;
+    for part in 1..=parts.max(1) {
+        let end = if part >= parts {
+            text.len()
+        } else {
+            cut_near(text, text.len() / parts * part).max(offset)
+        };
+        list.push(Part {
+            text: &text[offset..end],
+            offset,
+            from: if part == 1 { fresh.clone() } else { nothing_open.clone() },
+            parsed: None,
+        });
+        offset = end;
+    }
+    for round in 0.. {
+        let ends: Vec<_> = list
+            .iter()
+            .map(|part| part.parsed.as_ref().map(|parsed| parsed.1.clone()))
+            .collect();
+        for (part, before) in list[1..].iter_mut().zip(ends) {
+            if let Some(state) = before.filter(|state| *state != part.from) {
+                part.from = state;
+                part.parsed = None;
+            }
+        }
+        let wrong = list.iter_mut().filter(|part| part.parsed.is_none());
+        let at_once = if round < PARALLEL_ROUNDS { MAX_PARTS } else { 1 };
+        let wrong: Vec<_> = wrong.take(at_once).collect();
+        if wrong.is_empty() {
+            break;
+        }
+        std::thread::scope(|scope| {
+            let mut wrong = wrong.into_iter();
+            let first = wrong.next();
+            for part in wrong {
+                scope.spawn(|| part.parsed = Some(parse_from(part.from.clone(), part.text)));
+            }
+            if let Some(part) = first {
+                part.parsed = Some(parse_from(part.from.clone(), part.text));
+            }
+        });
+    }
+    let mut highlights = Highlights::new();
+    for part in list {
+        for (range, name) in part.parsed.into_iter().flat_map(|parsed| parsed.0) {
+            let range = part.offset + range.start..part.offset + range.end;
+            push_highlight(&mut highlights, range, name);
+        }
+    }
+    highlights
+}
+
+/// (rustypad) The start of a line near `offset`: of one at the margin after an
+/// empty line when there is one soon.
+fn cut_near(text: &str, offset: usize) -> usize {
+    const SOON: usize = 32 * 1024;
+    let bytes = text.as_bytes();
+    let Some(line) = bytes[offset..].iter().position(|b| *b == b'\n') else {
+        return text.len();
+    };
+    let line = offset + line + 1;
+    let soon = &bytes[line..bytes.len().min(line + SOON)];
+    let mut empty = false;
+    let mut start = 0;
+    for part in soon.split_inclusive(|b| *b == b'\n') {
+        let blank = part.iter().all(u8::is_ascii_whitespace);
+        if empty && !blank && !part[0].is_ascii_whitespace() {
+            return line + start;
+        }
+        empty = blank;
+        start += part.len();
+    }
+    line
+}
+
+/// Parses `text` from `state`, and returns the state after it too.
+fn parse_from(mut state: LineState, text: &str) -> (Highlights, LineState) {
     let mut names = ScopeNames::new();
     let mut highlights = Highlights::new();
     let mut offset = 0;
@@ -141,7 +250,7 @@ fn parse(syntax: &SyntaxReference, text: &str) -> Highlights {
         }
         offset += line.len();
     }
-    highlights
+    (highlights, state)
 }
 
 /// Adds a highlight after the others, joining it to one of the same name that
@@ -929,6 +1038,33 @@ mod tests {
             .into_iter()
             .map(|(range, name)| (name, code[range].to_owned()))
             .collect()
+    }
+
+    /// (rustypad) Cut anywhere, a text has the highlights it has as a whole.
+    #[test]
+    fn a_text_in_parts_is_highlighted_as_a_whole_one() {
+        let rust = include_str!("syntect_backend.rs");
+        let open = format!("/* {rust}\n\nfn a() {{}}\n */\n{rust}");
+        let markdown = format!("# A\n\n```rust\n{rust}\n```\n\n- b\n\n  > c *d*\n");
+        let json = format!("[{}1]", "{\"a\": [1, \"b\", {\"c\": null}]},\n".repeat(3000));
+        let nested = format!("{}{}", "[\n".repeat(400), "\"a\",\n\n".repeat(3000));
+        let html = "<div>\n<p class=\"a\">b\n\n<script>\nlet c = '<p>';\n</script>\n".repeat(1000);
+        let python = "def a(b):\n    \"\"\"c\n\nd\n    \"\"\"\n    return 1\n\n".repeat(1000);
+        for (language, text) in [
+            ("rust", rust),
+            ("rust", &open),
+            ("markdown", &markdown),
+            ("json", &json),
+            ("json", &nested),
+            ("html", &html),
+            ("python", &python),
+        ] {
+            let syntax = find_syntax(language).unwrap();
+            let whole = parse_in_parts(syntax, text, 1);
+            for parts in [2, 5, MAX_PARTS] {
+                assert!(whole == parse_in_parts(syntax, text, parts), "{language} in {parts}");
+            }
+        }
     }
 
     #[test]

@@ -36,6 +36,16 @@ pub struct AppState {
 
 impl Global for AppState {}
 
+impl AppState {
+    /// Keeps a closed tab for Ctrl+Shift+T.
+    pub fn note_closed(&mut self, tab: TabSession) {
+        self.closed.push(tab);
+        if self.closed.len() > 30 {
+            self.closed.remove(0);
+        }
+    }
+}
+
 /// A window asked for and not made yet.
 #[derive(Debug, Default)]
 pub struct OpeningWindow {

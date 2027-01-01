@@ -7,9 +7,11 @@
 //! build (Velopack's portable zip: `<root>\current\rustypad.exe` beside a `<root>\.portable`
 //! marker) keeps everything in `<root>\data`.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{OnceLock, mpsc};
+use std::time::{Duration, Instant};
 
 pub const ENV_CONFIG_DIR: &str = "RUSTYPAD_CONFIG_DIR";
 
@@ -43,6 +45,36 @@ pub fn config_dir() -> Option<PathBuf> {
 /// Machine-local folder: session, recovery copies, logs.
 pub fn local_dir() -> Option<PathBuf> {
     override_dir().or_else(portable_dir).or_else(|| dirs::data_local_dir().map(|d| d.join(crate::APP_NAME)))
+}
+
+/// Which of these files do not exist any more. One that is only out of reach, as its drive or network folder is away,
+/// is not among them, nor one whose drive has not answered after `wait`.
+pub fn gone(files: Vec<PathBuf>, wait: Duration) -> HashSet<PathBuf> {
+    let until = Instant::now() + wait;
+    // (a drive that does not answer holds up only its own files)
+    let mut drives: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
+    for file in files {
+        let drive = file.ancestors().last().unwrap_or(&file).to_path_buf();
+        drives.entry(drive).or_default().push(file);
+    }
+    let (found, heard) = mpsc::channel();
+    for (drive, files) in drives {
+        let found = found.clone();
+        std::thread::spawn(move || {
+            for file in files.into_iter().filter(|file| is_gone(file, &drive)) {
+                let _ = found.send(file);
+            }
+        });
+    }
+    drop(found);
+    std::iter::from_fn(|| heard.recv_timeout(until.saturating_duration_since(Instant::now())).ok()).collect()
+}
+
+fn is_gone(file: &Path, drive: &Path) -> bool {
+    // (where Linux and macOS have their other drives: an empty folder there may be one that is away)
+    const DRIVES: [&str; 5] = ["/media", "/run/media", "/run/user", "/mnt", "/Volumes"];
+    let missing = std::fs::metadata(file).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    missing && drive.exists() && !(cfg!(unix) && DRIVES.iter().any(|drives| file.starts_with(drives)))
 }
 
 /// Linux: the folder of applications menu entries (`$XDG_DATA_HOME/applications`).
@@ -212,6 +244,18 @@ mod tests {
         assert_eq!(file_uri(Path::new("/home/a/notes.txt")), "file:///home/a/notes.txt");
         assert_eq!(file_uri(Path::new("/home/a/my notes #1.md")), "file:///home/a/my%20notes%20%231.md");
         assert_eq!(file_uri(Path::new("/tmp/zażółć")), "file:///tmp/za%C5%BC%C3%B3%C5%82%C4%87");
+    }
+
+    #[test]
+    fn a_file_out_of_reach_is_not_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (here, deleted) = (dir.path().join("here.txt"), dir.path().join("deleted.txt"));
+        std::fs::write(&here, "x").unwrap();
+        let away =
+            if cfg!(windows) { ('D'..='Z').map(|c| PathBuf::from(format!("{c}:\\"))).find(|d| !d.exists()) } else { Some("/mnt".into()) };
+        let away = away.map(|drive| drive.join("rustypad-away").join("notes.txt"));
+        let files = [here, deleted.clone()].into_iter().chain(away).collect();
+        assert_eq!(gone(files, Duration::from_secs(10)), HashSet::from([deleted]));
     }
 
     #[test]
