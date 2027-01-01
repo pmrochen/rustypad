@@ -796,7 +796,7 @@ pub fn tab_context_menu<E: InteractiveElement>(el: E, ix: usize, ws: WeakEntity<
         // (else the title bar under the tab opens the window's own menu as well)
         cx.stop_propagation();
         let Some(entity) = ws.upgrade() else { return };
-        let path = entity.read(cx).tabs.get(ix).and_then(|t| t.doc()).and_then(|d| d.read(cx).path.clone());
+        let path = entity.read(cx).tabs.get(ix).and_then(|t| t.path(cx));
         let on = |f: fn(&mut Workspace, usize, &mut Window, &mut Context<Workspace>)| -> Run {
             let ws = ws.clone();
             Rc::new(move |window, cx| {

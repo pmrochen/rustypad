@@ -24,6 +24,7 @@ use rp_core::text_ops;
 use crate::actions::*;
 use crate::controls::{Act as _, Look as _, square};
 use crate::document::{self, DocEvent, Document, Saving};
+use crate::later::Later;
 use crate::question::Answer;
 use crate::t;
 use crate::theme::{self, Palette};
@@ -41,6 +42,8 @@ enum WindowMenuBy {
 
 pub enum TabKind {
     Doc(Entity<Document>),
+    /// A document of the last session that is not read yet.
+    Later(Box<Later>),
     /// The Home page (`crate::home`), once in a window.
     Home,
     Settings,
@@ -54,8 +57,25 @@ impl Tab {
     pub fn doc(&self) -> Option<&Entity<Document>> {
         match &self.kind {
             TabKind::Doc(d) => Some(d),
-            TabKind::Home | TabKind::Settings => None,
+            TabKind::Later(_) | TabKind::Home | TabKind::Settings => None,
         }
+    }
+
+    pub fn later(&self) -> Option<&Later> {
+        match &self.kind {
+            TabKind::Later(later) => Some(later),
+            _ => None,
+        }
+    }
+
+    /// The document's id.
+    fn id(&self, cx: &App) -> Option<u64> {
+        self.doc().map(|d| d.read(cx).id).or_else(|| self.later().map(|later| later.entry.id))
+    }
+
+    /// The document's file.
+    pub fn path(&self, cx: &App) -> Option<PathBuf> {
+        self.doc().map_or_else(|| self.later().map(Later::path), |d| d.read(cx).path.clone())
     }
 }
 
@@ -100,6 +120,13 @@ impl Tab {
         match &self.kind {
             TabKind::Home => page(t!("Home"), L::House),
             TabKind::Settings => page(t!("Settings"), L::Settings),
+            TabKind::Later(later) => TabFace {
+                name: later.title().into(),
+                icon: doc_icon(&later.language()),
+                unsaved: false,
+                path: Some(later.path()),
+                preview: None,
+            },
             TabKind::Doc(doc) => {
                 let doc = doc.read(cx);
                 TabFace {
@@ -439,7 +466,7 @@ impl Workspace {
         self.tabs.iter().filter_map(Tab::doc).map(|d| d.read(cx)).filter(|d| d.is_untitled()).map(|d| d.untitled.max(1)).collect()
     }
 
-    fn make_doc(&mut self, id: u64, untitled: u32, window: &mut Window, cx: &mut Context<Self>) -> Entity<Document> {
+    pub fn make_doc(&mut self, id: u64, untitled: u32, window: &mut Window, cx: &mut Context<Self>) -> Entity<Document> {
         let doc = cx.new(|cx| Document::new(id, untitled, window, cx));
         let sub = cx.subscribe_in(&doc, window, |this, doc, ev: &DocEvent, window, cx| this.on_doc_event(doc, ev, window, cx));
         self._subs.push(sub);
@@ -480,6 +507,7 @@ impl Workspace {
             self.maybe_autosave(&d, Trigger::EditorBlurred, window, cx);
         }
         self.active = ix;
+        self.read_later(ix, window, cx);
         self.focus_active(window, cx);
         let doc = self.active_doc().cloned();
         self.find.update(cx, |f, cx| f.retarget(doc.as_ref(), window, cx));
@@ -633,12 +661,11 @@ impl Workspace {
             }
             // only files can be reopened (the text of an untitled tab is gone)
             if entry.path.is_some() {
-                let st = crate::app::state(cx);
-                st.closed.push(TabSession { dirty: false, ..entry });
-                if st.closed.len() > 30 {
-                    st.closed.remove(0);
-                }
+                crate::app::state(cx).note_closed(TabSession { dirty: false, ..entry });
             }
+        }
+        if let TabKind::Later(later) = tab.kind {
+            crate::app::state(cx).note_closed(later.entry);
         }
         if self.tabs.is_empty() {
             // Notepad: closing the last tab closes the window
@@ -698,6 +725,7 @@ impl Workspace {
                 let d = d.read(cx);
                 format!("{}{} - rustypad", if d.dirty { "*" } else { "" }, d.title())
             }
+            Some(TabKind::Later(later)) => format!("{} - rustypad", later.title()),
             Some(TabKind::Home) => format!("{} - rustypad", t!("Home")),
             Some(TabKind::Settings) => format!("{} - rustypad", t!("Settings")),
             None => "rustypad".into(),
@@ -720,11 +748,14 @@ impl Workspace {
         }
     }
 
-    fn tab_of(&self, real_path: &std::path::Path, cx: &App) -> Option<usize> {
+    pub fn tab_of(&self, real_path: &std::path::Path, cx: &App) -> Option<usize> {
         self.tabs.iter().position(|t| t.doc().is_some_and(|d| d.read(cx).real_path.as_deref() == Some(real_path)))
     }
 
     fn go_to_open(&mut self, ix: usize, at: Option<(u32, u32)>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(at) = at {
+            self.go_to_later(ix, at);
+        }
         self.activate(ix, window, cx);
         if let (Some((l, c)), Some(d)) = (at, self.active_doc().cloned()) {
             d.update(cx, |d, cx| d.go_to(l, c, window, cx));
@@ -735,7 +766,7 @@ impl Workspace {
         let OpenFile { path, at, enc } = file;
         let path = std::path::absolute(&path).unwrap_or(path);
         // already open in this window: go there
-        if let Some(ix) = self.tabs.iter().position(|t| t.doc().is_some_and(|d| d.read(cx).path.as_deref() == Some(path.as_path()))) {
+        if let Some(ix) = self.tabs.iter().position(|t| t.path(cx).as_deref() == Some(path.as_path())) {
             self.go_to_open(ix, at, window, cx);
             let mut b = batch.borrow_mut();
             b.went_to = b.ids.len();
@@ -787,7 +818,7 @@ impl Workspace {
             Ok(loaded) => {
                 // the same file by another name: its tab
                 if let Some(ix) = loaded.real_path.as_ref().and_then(|real| self.tab_of(real, cx)) {
-                    let ids: Vec<Option<u64>> = self.tabs.iter().map(|t| t.doc().map(|d| d.read(cx).id)).collect();
+                    let ids: Vec<Option<u64>> = self.tabs.iter().map(|t| t.id(cx)).collect();
                     let mut batch = batch.borrow_mut();
                     if batch.shows(id, &ids, None, true) {
                         batch.went_to = batch.order(id) + 1;
@@ -827,7 +858,7 @@ impl Workspace {
     fn replace_or_insert(&mut self, doc: Entity<Document>, batch: &Rc<RefCell<Batch>>, window: &mut Window, cx: &mut Context<Self>) {
         let focus = crate::settings::get(cx).focus_new_tab;
         let id = doc.read(cx).id;
-        let ids: Vec<Option<u64>> = self.tabs.iter().map(|t| t.doc().map(|d| d.read(cx).id)).collect();
+        let ids: Vec<Option<u64>> = self.tabs.iter().map(|t| t.id(cx)).collect();
         let mut batch = batch.borrow_mut();
         if let Some(at) = batch.place(id, &ids) {
             let show = batch.shows(id, &ids, ids.get(self.active).copied().flatten(), focus);
@@ -864,15 +895,24 @@ impl Workspace {
 
     fn restore(&mut self, ws: WindowSession, window: &mut Window, cx: &mut Context<Self>) {
         let store = Backups::default_store();
+        let files = ws.tabs.iter().filter(|tab| !tab.dirty).filter_map(|tab| tab.path.as_ref()).map(PathBuf::from);
+        let gone = rp_core::paths::gone(files.collect(), Duration::from_millis(50));
         for tab in &ws.tabs {
             if tab.home {
                 self.tabs.push(Tab { kind: TabKind::Home });
                 continue;
             }
+            if let Some(path) = tab.path.as_ref().filter(|_| !tab.dirty) {
+                if !gone.contains(std::path::Path::new(path)) {
+                    self.tabs.push(Tab { kind: TabKind::Later(Box::new(Later::new(tab.clone()))) });
+                }
+                continue;
+            }
             let file = tab.path.as_ref().and_then(|p| document::read_file(std::path::Path::new(p), Document::encoding_to_read(tab)).ok());
             let backup = if tab.dirty || tab.path.is_none() { store.as_ref().and_then(|s| s.read(tab.id)) } else { None };
-            // a file that is gone and had no unsaved text: nothing to bring back
+            // (without its unsaved text, and its file gone or out of reach)
             if tab.path.is_some() && file.is_none() && backup.is_none() {
+                self.tabs.push(Tab { kind: TabKind::Later(Box::new(Later::new(tab.clone()))) });
                 continue;
             }
             if tab.path.is_none() && backup.as_deref().is_none_or(str::is_empty) {
@@ -902,6 +942,11 @@ impl Workspace {
                     active = tabs.len();
                 }
                 tabs.push(d.session_entry(cx));
+            } else if let Some(later) = t.later() {
+                if i == self.active {
+                    active = tabs.len();
+                }
+                tabs.push(later.entry.clone());
             } else if matches!(t.kind, TabKind::Home) {
                 if i == self.active {
                     active = tabs.len();
@@ -1221,6 +1266,10 @@ impl Workspace {
             crate::settings::look(cx);
             if let Some(d) = self.active_doc().cloned() {
                 self.check_disk(&d, window, cx);
+            }
+            // (its drive may be back)
+            if self.active_later().is_some() {
+                self.activate(self.active, window, cx);
             }
             self.look_at_recent_files(cx);
         } else {
@@ -2075,11 +2124,12 @@ impl Render for Workspace {
                     el.child(if crate::i18n::rtl() { bar.left_4() } else { bar.right(px(24.)) })
                 })
                 .into_any_element(),
+            Some(TabKind::Later(later)) => crate::later::render(later, &p, cx),
             Some(TabKind::Home) => crate::home::render(&p, self, window, cx),
             Some(TabKind::Settings) => crate::settings_view::render(&p, &self.settings_scroll, window, cx),
             None => div().into_any_element(),
         };
-        let on_doc = matches!(self.tabs.get(self.active).map(|t| &t.kind), Some(TabKind::Doc(_)));
+        let on_doc = self.active_doc().is_some() || self.active_later().is_some();
         // (where the shortcuts work: `actions::bind_keys`)
         let keys_in = if self.covered() { format!("Workspace {}", crate::actions::COVERED_CONTEXT) } else { "Workspace".into() };
         let content = v_flex()

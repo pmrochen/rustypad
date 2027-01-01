@@ -395,6 +395,8 @@ impl Document {
         self.untitled = tab.untitled;
         self.path = tab.path.as_ref().map(PathBuf::from);
         self.word_count = None;
+        // (when the file is out of reach now: whether it is the same is asked before it is written over)
+        self.file_stamp = (tab.file_mtime_ms, tab.file_len);
         if let Some(f) = file {
             self.read_from(&f);
             self.baseline = f.text;

@@ -21,7 +21,8 @@ use crate::workspace::{OnPress as _, Workspace};
 
 pub fn render(p: &Palette, ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     let Some(doc) = ws.active_doc().cloned() else {
-        return div().into_any_element();
+        // (a file being read: the bar keeps its place)
+        return div().h(px(28.)).border_t_1().border_color(p.divider).into_any_element();
     };
     let me = cx.entity().downgrade();
     let d = doc.read(cx);
